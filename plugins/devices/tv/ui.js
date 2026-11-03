@@ -105,7 +105,7 @@
     const card = () => { const sc = Home.el('section', 'tvset'); sc.innerHTML = '<div></div>'; box.append(sc); return sc.lastElementChild; };
     const head = (into, title, id, plug, ip) => {                // the first row's label: the name over where, plug-in, address, state
       const lb = into.querySelector('.row .rlabel'), was = lb ? lb.innerHTML.trim() : '';
-      const meta = E([Home.roomOf(id), plug, ip].filter(Boolean).join(' · ')) + (was ? ' · ' + was : '');
+      const meta = E([Home.roomOf(id), plug, ip].filter(Boolean).join(' \u00b7 ')) + (was ? ' \u00b7 ' + was : '');
       const html = `<b style="font-size:16px">${E(title)}</b><br><span class="bindcaption">${meta}</span>`;
       if(lb){ lb.classList.remove('bindcaption'); lb.innerHTML = html; }
       else into.insertAdjacentHTML('afterbegin', `<div class="row"><span class="rlabel">${html}</span></div>`);
@@ -123,7 +123,7 @@
         HomePlugins.safe(p.card, t, into, reload);
         head(into, dev.name || t.name || t.id, t.id, p.transport, t.live_host || t.host);
         const ir = (dev.parts || {}).ir;                                                  // its IR remote, a part of the same TV
-        if(ir) into.insertAdjacentHTML('beforeend', `<div class="row"><span class="rlabel bindcaption">${E(i18n('IR remote: {0}, through {1}', ir.remote_name || ir.remote || '—', (Home.devices().find(x => x.id === ir.blaster || x.ir_blaster === ir.blaster) || {}).name || ir.blaster || '—'))}</span>
+        if(ir) into.insertAdjacentHTML('beforeend', `<div class="row"><span class="rlabel bindcaption">${E(i18n('IR remote: {0}, through {1}', ir.remote_name || ir.remote || '\u2014', (Home.devices().find(x => x.id === ir.blaster || x.ir_blaster === ir.blaster) || {}).name || ir.blaster || '\u2014'))}</span>
           <button class="dlg-btn" data-tvir="1">${E(i18n('Keys'))}</button></div>`);
         const go = into.querySelector('[data-tvir]'); if(go) go.onclick = () => openSettings('ir');
       }
