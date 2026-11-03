@@ -18,14 +18,14 @@ an input renamed on the TV ("PC") is picked by hand.
 
 Every computer that got a server from its card also gets the hello responder (`helper/roles/hello-install.sh`, run by
 the helper after each install or remove; not in WSL: its NAT hides it): the system unit `yashome-hello`, UDP 7708,
-private askers only. This plug-in's discovery module `discover.py` (run by the core's `discover` container, host network) broadcasts `? yashome 1`
+private askers only. The companion `computers-discover` (`setup/compose.yml`, host network) broadcasts `? yashome 1`
 there every 30 s; each computer answers `{"yashome": 1, "name", "servers": [...], "ports": {"touchmouse": 7709}}`,
 and who answered is `plugin-state/computers/discovered.json` (`discovered()`, dropped 5 min after the last answer).
 The plug-ins of those servers take it from there: touchmouse lists every receiver found so, without a hand entry.
 Keep 7708/udp closed to everything but the house's LAN: where ufw is active the installer opens it to the computer's own
-LAN only. The module asks from UDP 7707 and the answers come back there: on the house's host with ufw,
+LAN only. The companion asks from UDP 7707 and the answers come back there: on the house's host with ufw,
 `sudo ufw allow from <LAN>/24 to any port 7707 proto udp` (a reply to a broadcast matches no connection the firewall knows).
-The ports are fixed in practice; tests move them with `YASHOME_HELLO_PORT` (7708, both ends) and `YASHOME_DISCOVER_PORT` (7707, the module).
+The ports are fixed in practice; tests move them with `YASHOME_HELLO_PORT` (7708, both ends) and `YASHOME_DISCOVER_PORT` (7707, the companion).
 
 ## Servers (roles)
 
@@ -69,16 +69,13 @@ points the tunnel there; the card shows whether it is up. The helper keeps its t
   `-L 127.0.0.1:11435:127.0.0.1:11434`, running `serve` there for a WSL one), `yashome-llm-health` (`llm-health.py`,
   `127.0.0.1:11436/health`: available / busy / off; an NVIDIA card's owner gets it back at once) and
   `yashome-llm-follow.path` (llm.json changed: the tunnel restarts). Their environment (`~/.config/yashome/llm.env`):
-  `HOUSE_DIR`, `YASHOME_SSH_KEY` (the house's key), `YASHOME_HOSTS_KNOWN` (the helper's known hosts), `LLM_LISTEN` (from
-  `.env`: more IPv4 addresses for :11435 and :11436, e.g. the gateway of the voice service's Docker bridge, so a container
-  there reaches both without a relay; a host firewall must let that bridge in); `LLM_JOBS_DIR`: a file `job.<name>` there =
-  a training job of ours owns the card (busy). Ollama is never opened to the network.
+  `HOUSE_DIR`, `YASHOME_SSH_KEY` (the house's key), `YASHOME_HOSTS_KNOWN` (the helper's known hosts); `LLM_JOBS_DIR`: a
+  file `job.<name>` there = a training job of ours owns the card (busy). Ollama is never opened to the network. The voice
+  service reaches :11435 and :11436 through its relays.
 
 - **yashGen firmware builder** (Linux only, not a WSL): Install (`helper/roles/yashgen-install.sh`) prepares
   `/opt/yashome-yashgen` (docker, rsync, a compose.yml on the official ESPHome image of the builder's version - start.sh
-  writes it as `ESPHOME_VERSION` in its `.env` - with its own healthcheck on the builder's port 8090, not the image's on
-  ESPHome's 6052, and start.sh / stop.sh); nothing runs yet. A compose.yml there without that healthcheck shows the
-  container as unhealthy: Install again. Use (the Servers tab, or the card) writes `plugin-data/computers/yashgen.json` {host, user};
+  writes it as `ESPHOME_VERSION` in its `.env` - and start.sh / stop.sh); nothing runs yet. Use (the Servers tab, or the card) writes `plugin-data/computers/yashgen.json` {host, user};
   the house's own computer: empty = its own builder. Remove: not the one in use.
 
   The host piece, when `YASHGEN_SRC` is in `.env` (the builder's folder on the house's computer): the user units
@@ -94,17 +91,6 @@ points the tunnel there; the card shows whether it is up. The helper keeps its t
   (`helper/roles/player-install.sh`) puts mpv and the player plug-in's user unit there, Remove takes them off (mpv stays).
   The house drives it through the helper over ssh: the player plug-in's README.
 
-- **Thread border router** (Linux only, not a WSL): on every computer with a Thread radio that should be one (no Use; the
-  thread plug-in uses them all, its main one picked on its page). Install picks the radio among the computer's
-  `/dev/serial/by-id` devices the probe lists (likely Thread radios first) and its baud rate (guessed from the name);
-  `helper/roles/thread-install.sh` puts the pinned OTBR container in `/opt/yashome-thread`, Remove takes it off. The house's
-  own computer takes it the same way. The network, the tunnels and the rest: the thread plug-in's README.
-
-- **Matter controller** (Linux only, not a WSL): one per house, used where it is installed (no Use; Install refuses a
-  second computer). `helper/roles/matter-install.sh` puts the pinned python-matter-server in `/opt/yashome-matter` (host
-  network, the computer's Bluetooth for new devices, its WebSocket on its loopback); Remove takes it off and keeps its
-  fabric in `/var/backups`. The house's own computer takes it the same way. The tunnel and the rest: the matter plug-in's README.
-
 - **Touchmouse receiver**: like the player, on every Linux computer that wants one (no Use; not in a WSL): Install
   (`helper/roles/touchmouse-install.sh`) puts the touchmouse plug-in's receiver there, Remove takes it off. The hello
   responder then names it with its port, so the touchmouse plug-in lists it: that plug-in's README.
@@ -118,14 +104,11 @@ The arguments reach a script inside it (`set -- ...` at its top), never on a com
 |---|---|
 | `__init__.py` | the list (`plugin-data/computers/computers.json`), `/api/computers` (list, add, edit, remove, check, scan, roles, forget-key), a check of every computer every 5 minutes |
 | `ui.js` | the Settings page |
-| `setup/env.example` | `COMPUTERS_SSH_USER`; `LLM_LISTEN` and `YASHGEN_*` for the host piece (`YASHGEN_RESPEAKER`: a folder of node YAMLs outside the house that also goes to the builder) |
+| `setup/env.example` | `COMPUTERS_SSH_USER`; `YASHGEN_*` for the host piece (`YASHGEN_RESPEAKER`: a folder of node YAMLs outside the house that also goes to the builder) |
 | `host/` | the host piece: `install.sh`, the big model's tunnel and health, yashGen's tunnel and stop, `llm-target.py` (reads `llm.json` / `yashgen.json` for the tunnels) |
-| `discover.py` | the discovery module (the broadcast above), run by the core's `discover` container |
+| `discover/discoverd.py`, `setup/compose.yml` | the `computers-discover` companion (the broadcast above) |
+| `setup/secrets.sh` | makes the companion's `plugin-state/computers/` folder as the house's user |
 | `i18n.json` | the page's words |
 
 A computer found at another address with the same host name moves there when its old address does not answer.
 Owner only (the house token).
-
-A role of many computers (`thread`, `player`, `touchmouse`) shows as running (green) when its own plug-in says so:
-`role_active(computer)` in that plug-in (thread: the router answers and is on the network); without it, never. So does
-the one-per-house `matter` (the house is connected to the controller there).

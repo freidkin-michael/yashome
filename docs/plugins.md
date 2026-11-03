@@ -20,7 +20,7 @@ and recreates what changed); for one without it a restart is enough: `docker com
 
 Every sub-directory with an `__init__.py` is a plug-in, directly in `plugins/` or in a group
 folder (a directory without `__init__.py`). The shipped ones are grouped by role:
-`transports/` (how devices are reached: zigbee, thread, matter, webos, tizen, ir), `devices/` (a kind of device on the
+`transports/` (how devices are reached: zigbee, webos, tizen, ir), `devices/` (a kind of device on the
 dashboard over any transport: climate, tv, cameras, panels, switchbot), `sources/` (data and events: weather,
 nfc, presence, fwdesc), `tools/` (the rest: map, voice, family, history, watchdog, player, stats ...;
 `plugins/README.md` lists them all). The group is only a folder: the name is unique across all of them, and
@@ -36,7 +36,7 @@ so does a `requires` file that cannot be read or holds anything but one name per
 plug-in whose requirement is off. One resolver, `tools/pluginlib.py`, decides for the backend,
 `make install` / `make update` (python3 on the host, which `make check` asks for) and the broker
 accounts; install and update print why a plug-in stays off. In `/api/plugins` a
-plug-in switched on this way has `required_by`. Of the shipped plug-ins only `player`, `thread` and `matter` require another
+plug-in switched on this way has `required_by`. Of the shipped plug-ins only `player` requires another
 (`computers`). A shared tab is declared by each plug-in that fills it (`tabs` with the same `id` become one tab).
 
 **Always on: map.** The rooms of the house are the map's (`pluginlib.REQUIRED`): it loads whether
@@ -56,7 +56,6 @@ plugins/
       ui.js           # optional, public: the dashboard side
       i18n.json       # optional, public: {"ru": {"English text": "translation"}}
       static/         # optional, public: icons, css, pages ... (.js .mjs .css .json .png .svg .html)
-      discover.py     # optional, never served: a discovery module for the core's discover container
       setup/          # optional, never served: containers, broker account, secrets, install steps
       anything_else   # private: source, templates - never served
 ```
@@ -119,8 +118,6 @@ PLUGIN = {"name": "Hello", "version": "1.0.0", "icon": "puzzle"}   # shown in Se
 | `core.ON_REPORT.append(fn(dev_id, values, ts))` | called inline with every report a device makes itself (not a command's echo): the channels it carries and their values now, and when; keep it fast, it must not raise (the watchdog learns from it how fast each channel answers its commands) |
 | `core.room_reading(room id, "temperature" \| "humidity") -> {dev, code, value} \| None`, `core.room_sensor_order(room id, kind) -> {pick, order}` | a room's temperature or humidity as the dashboard shows it: the owner's hand choice alone (silent: None, Settings -> Overview says why), else auto - the room's channels of that kind but never a module's own board (`advanced`, an AC's built-in one), a sensor outdoors (a device marked `outdoor`, or one with a wind or rain channel) nor a copy of a sensor the room has; an AC's room channel with no value is no option; marked `preferred` first, then by id. `order` is what is tried, the first live one reads |
 | ui.js `deviceSettings: [{category, transport, label, list(), card(item, box, reload), actions?(box, reload)}]` | a kind's own settings of its devices on one page per category: Settings -> TVs draws a card per TV with the kind in its title (the TV plug-in) |
-| ui.js `window.MapMarks.push(fn(device id) -> {glyph, title} \| null)` | a mark on a device's icon of the home map (the map plug-in's README); the thread plug-in marks Thread routers |
-| ui.js `windows: [{id, open(arg)}]` | a window of this plug-in that another one opens by name: `HomePlugins.openWindow(id, arg)` (false when none has it); the IR plug-in has `ir.remote` (a remote's keys) and `ir.appliance` (which remote and blaster) |
 | a device's `virtual: "person" \| "presence" \| "tag"` | no thing in the house: All devices does not list it, its window says what it is and opens its page (Family, NFC), with no room, favourite, press log or answer time |
 | `core.extend_device(dev_id, part, channels, transport, info=None, cfg=None, map=None)`, `core.drop_part(dev_id, part)`, `core.PARTS` | a part of a device another plug-in owns (an IR remote of a TV, a tablet's microphone and speaker): docs/devices.md |
 | `core.MERGE_PLAN.append(fn(old, new) -> {what: count})`, `core.DEVICE_MERGED.append(fn(old, new))`, `core.merge_plan(old, new)`, `core.aliases(dev_id)`, `core.merged(old)` | merging two devices of one thing: a plug-in's own references in the dry run, its move after the merge (the owner of old stops registering it), the former ids (docs/devices.md) |
@@ -226,33 +223,6 @@ devices of zigbee2mqtt's retained `bridge/devices`) uses these on top:
 
 Device ids come from the other system, so register them as they are (see `register_device`) and
 never re-key them silently: a rename there is a rename here, through `migrate_device_key`.
-
-## Discovery module
-
-What must run in the host's network - a UDP broadcast, the host's neighbour table - is a discovery
-module, not a container of its own: a broadcast from the backend's bridge network reaches nobody. A
-plug-in ships `discover.py` next to its `__init__.py`; the core's `discover` container
-(`docker-compose.yml`, `discover/runner.py`, always there) runs the module of every enabled plug-in
-(`PLUGINS` and `requires`, resolved by `tools/pluginlib.py` as for the backend). Turning the plug-in
-on or off and `make update` (Settings: Apply) recreates the container with the new set; none on: it idles.
-
-| part | what |
-|---|---|
-| `run(ctx)` | the module's only entry point; it loops until `ctx.stop` is set, then returns |
-| `ctx.name` | the plug-in's name |
-| `ctx.state` | `Path` of `plugin-state/<name>/` (made before the start): the files it writes for the backend, which reads them with `core.plugin_state(name)` |
-| `ctx.stop` | a `threading.Event`, set when the container stops |
-| `ctx.wait(s)` | sleeps up to `s` seconds; True = stopping, return now |
-| `ctx.log(msg)` | one line in `docker compose logs discover`, prefixed `discover[<name>]` |
-
-Each module runs in a thread of its own and is read again at every start. One that raises or returns is
-logged and started again after 5 s, the pause doubling up to 5 minutes (back to 5 s after a run of a
-minute or more); the other modules go on. The module is standard library only (`python:3.12-alpine`), never
-imports the backend (`app`, `core`) and reads its settings from the environment the container has
-(`PLUGINS`, `DASHBOARD_PORT`, `TZ`); the container runs as the house's user with no capabilities, a
-read-only root, the code read-only and `plugin-state/` as the only writable folder. Ports and wire formats
-are the module's own; keep them fixed, the devices on the network expect them. Examples:
-`plugins/tools/computers/discover.py`, `plugins/devices/panels/discover.py`.
 
 ## Setup: containers, broker account, secrets, install steps
 

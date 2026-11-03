@@ -3,10 +3,10 @@
 // first render; a script registers what it adds. Helpers a plug-in may use are on `Home`.
 const HomePlugins = {
   list: [], failed: [], off: [], tabs: [], addMenu: [], addFlow: [], cards: [], ruleActions: [], toolbar: [], onReload: [],
-  header: [], onState: [], cardFaces: [], modalSections: [], holds: [], hides: [], settings: [], help: [], ask: [], deviceSettings: [], windows: [],
+  header: [], onState: [], cardFaces: [], modalSections: [], holds: [], hides: [], settings: [], help: [], ask: [], deviceSettings: [],
   register(m){
     for(const k of ['tabs', 'addMenu', 'addFlow', 'cards', 'ruleActions', 'toolbar', 'onReload',
-                    'header', 'onState', 'cardFaces', 'modalSections', 'holds', 'hides', 'settings', 'help', 'ask', 'deviceSettings', 'windows'])
+                    'header', 'onState', 'cardFaces', 'modalSections', 'holds', 'hides', 'settings', 'help', 'ask', 'deviceSettings'])
       if(Array.isArray(m && m[k])) this[k].push(...(k === 'settings' ? m[k].map(x => Object.assign(x, {_plugin: this._cur})) : m[k]));
   },
   // one plug-in's bug must not blank the dashboard: every call into a plug-in goes through this
@@ -45,8 +45,6 @@ const HomePlugins = {
     inp.onblur = () => setTimeout(() => { drop(false); if(!inp.value.trim()) f.classList.remove('open'); }, 150);
     inp.onkeydown = ev => { if(ev.key === 'Escape'){ inp.value = ''; inp.blur(); } };
   },
-  // a plug-in's window another one opens by name (windows: [{id, open(arg)}]); false when no plug-in has it
-  openWindow(id, arg){ const w = this.windows.find(x => x.id === id); if(!w || !arg) return false; this.safe(w.open, arg); return true; },
   safe(fn, ...args){
     try{
       const r = fn(...args);
@@ -150,7 +148,6 @@ const Home = {
   openTab(id){ if(!allTabs().some(t => t.id === id) && !(id.startsWith('room:') && roomById(id.slice(5)))) return; activeTab = id; gridEditMode = false;
     rememberTab(activeTab); renderTabs(); render(); },
   openEsphomeAdd: () => openEsphomeAdd(),   // the core's "Add ESPHome" dialog
-  esphomeCategory: n => espCategory(n),     // the category Add ESPHome gives a discovered node (switch, sensor, other)
   openAdd: () => openAddDevice(),           // the header's Add button: a plug-in's addFlow window, else the Add menu
   roomClimate: id => { const r = roomById(id), c = r ? roomClimate(r) : null; return c ? {value: c.value, humidity: c.humidity, note: c.note} : null; },     // the temperature the room's tab shows (same rule), or null
   // what a device does when it is pressed or fires (its bindings and the rules it triggers), each runnable now
