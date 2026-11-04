@@ -63,6 +63,18 @@ address and Wi-Fi name (`plugin-state/family/home_wifi.json`; the name is learne
 plug-in: the phone's window on the Family page -> "Also at home when" -> that presence device (`PUT /api/family/<phone>/presence`). After the last such moment the phone stays home for 600 seconds
 (default 600). After a house restart nothing is published, and no event fires, until a report is read back or the grace has passed.
 
+## The room of a phone: the house's Bluetooth beacons
+
+Nodes with Bluetooth send the house's iBeacon (`provision/firmware/beacon.yaml` in a house node, the `yash_beacon` part of a
+yashGen Yash build) and say the address they send from on `<node>/beacon/mac` (retained). Only nodes PLACED ON THE MAP count:
+a node's room is the room of its device on the map; a node that is not on the map is ignored, and moving it on the map moves
+its room without a new firmware. The app's Settings has "Find my room by the house beacons" (off by default; on asks Android
+for the Bluetooth scan, the location on Android 11 and older): once a minute it listens 4 s for the house's UUID
+(`GET /api/family/me/beacons`) and sends what it hears (`POST /api/family/me/near {heard: [{mac, rssi}]}`); the house takes the
+loudest placed node and answers the room. The Family page shows "in <room>" for 3 minutes after the last answer.
+`GET /api/family/beacon` (dashboard): the UUID (made once, `plugin-state/family/beacon.json`; firmware builds take it as the
+secret `beacon_uuid`) and which nodes send, from where.
+
 ## Updating the app from the house
 
 Build the app (Build the app, or `app/build.sh`): the APK in `plugin-state/family/yash.apk` is the one

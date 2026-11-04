@@ -119,6 +119,7 @@ def start(monkeypatch, pr):
     monkeypatch.setattr(core, "node_broker_host", lambda request: ("192.0.2.5", ""))
     monkeypatch.setattr(core, "node_broker_port", lambda: 1883)
     monkeypatch.setattr(me, "_finish", lambda node: None)
+    monkeypatch.setitem(me._window, "until", time.time() + 600)   # the pairing window is open
     calls = []
     monkeypatch.setattr(me, "_host_call", lambda body, timeout: calls.append(body) or {"ok": True, "reply": {"ok": True, "node": "air", "hash": "3f9a1c07be52"}, "steps": ["x"]})
     return calls

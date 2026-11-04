@@ -222,6 +222,15 @@ object HomeApi {
 
     /** TEMPORARY (rotation guard): one line for the house log. */
     /** The app's debug log to the house (Settings -> Send log); the family page shows it. */
+    /** The house's beacon UUID (room finding). */
+    fun beaconUuid(ctx: Context): String = JSONObject(call(req(ctx, "/api/family/me/beacons").build())).getString("uuid")
+
+    /** What the phone hears of the house's beacons [{mac, rssi}]; the room the house makes of it, or null. */
+    fun near(ctx: Context, heard: JSONArray): String? {
+        val r = JSONObject(call(req(ctx, "/api/family/me/near").post(jsonBody(JSONObject().put("heard", heard))).build()))
+        return if (r.isNull("room")) null else r.getString("room")
+    }
+
     fun sendLog(ctx: Context, text: String) { call(req(ctx, "/api/family/me/log").post(jsonBody(JSONObject().put("text", text))).build()) }
 
     fun note(ctx: Context, text: String) { call(req(ctx, "/api/family/me/note").post(jsonBody(JSONObject().put("text", text.take(300)))).build()) }

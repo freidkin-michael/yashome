@@ -1,0 +1,41 @@
+# Room beacon (family plug-in): this node sends the house iBeacon (UUID = secrets.yaml beacon_uuid, from the house
+# GET /api/family/beacon) and says its BLE address on ${name}/beacon/mac (retained). A phone with room finding on
+# reports what it hears; the house takes the loudest node PLACED ON THE MAP. ESP32 with Bluetooth only (not S2).
+# Include as `packages: {beacon: !include provision/beacon.yaml}`, beside base.yaml.
+esphome:
+  includes:
+    - provision/beacon_mac.h
+
+esp32_ble_beacon:
+  type: iBeacon
+  uuid: !secret beacon_uuid
+
+globals:
+  - id: beacon_said
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+mqtt:
+  on_connect:
+    - globals.set:
+        id: beacon_said
+        value: "false"
+
+# Bluetooth may come up after MQTT: the address goes out once per connect, as soon as there is one
+interval:
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            and:
+              - mqtt.connected:
+              - lambda: "return !id(beacon_said) && !beacon_mac().empty();"
+          then:
+            - mqtt.publish:
+                topic: ${name}/beacon/mac
+                retain: true
+                payload: !lambda "return beacon_mac();"
+            - globals.set:
+                id: beacon_said
+                value: "true"

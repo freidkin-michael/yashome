@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- pair: the pairing window (`POST /api/pair/window`, 10 min; the Pair dialog opens and closes it): only while it is open
+  the house finds (`POST /api/pair/find`: every relay scans once) and pairs; each device is paired by hand with its code.
+  `via: auto` pairs through the loudest relay node that heard it (own broker account only), the host last; the node adds
+  its own Wi-Fi, none travels over MQTT. Relay accounts: `POST /api/pair/relays/<node>/account` (`kind: relay`).
+- provision: relay firmware pairs on `<node>/provision/pair` (host-tested `provision_pair.h`); no scan at an MQTT connect.
+- family: the room of a phone by the house's Bluetooth beacons (nodes placed on the map only): `beacon.yaml` for house
+  nodes, `<node>/beacon/mac`, `GET /api/family/me/beacons`, `POST /api/family/me/near`, "in <room>" on the Family page;
+  Yash! 0.38.8: Settings -> "Find my room by the house beacons" (off by default).
 - family: Yash! 0.38.6 - the ring stops by itself once the phone is in hand (the screen unlocked, a touch in the app, the
   app or the ring's notification opened; not in its first 3 seconds); Settings without Test ring, Stop and Advanced (the
   house's address and key come only from the pairing QR); "Debug log" (300 events instead of 10, shown there) and "Send

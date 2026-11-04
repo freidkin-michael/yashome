@@ -27,6 +27,14 @@ ran on before (manual IP, hidden, BSSID kept) without saving anything: its flash
 reboot when it does not get back brings its own networks back. The durable fix
 is an OTA build with the current `HOUSE_WIFI_*` (the plug-in's README, "When the house Wi-Fi changes").
 
+A relay also pairs Yash devices for the pair plug-in (`<node>/provision/pair`, see the plug-in README, "Bus"); that needs
+the node on its own broker account (`relay_<node>_mqtt_user` / `_password` in the secrets, made by
+`POST /api/pair/relays/<node>/account`), because the command carries the new device's account.
+
+`beacon.yaml` (with `beacon_mac.h`) makes a node with Bluetooth a room beacon of the family plug-in: the house iBeacon
+(`beacon_uuid` in `secrets.yaml`, from the house's `GET /api/family/beacon`) and its BLE address on `${name}/beacon/mac`.
+Not on an ESP32-S2 (no Bluetooth). Bluetooth costs a classic ESP32 about 300 KB of flash and 18 KB of static RAM.
+
 `provision.yaml` reads `ap_password` from `secrets.yaml` too: an empty key in the command means "this
 node's own key" for a `*-setup` AP, so the shared key never goes on MQTT. A `*-setup` AP is never joined
 open. When this package changes, OTA the relays before updating the core: a relay on a firmware that

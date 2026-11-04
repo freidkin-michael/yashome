@@ -111,8 +111,10 @@ firmware does not know an empty `ap_password` in `do` takes a `*-setup` AP as op
 ## Firmware packages
 
 `firmware/` holds ESPHome packages for your own node configs: `base.yaml` (Wi-Fi with the fallback AP
-`${name}-setup`, captive portal, MQTT), `provision.yaml` (makes the node a relay) and
-`provision_scan.h` (its C++ helpers). See `firmware/README.md`.
+`${name}-setup`, captive portal, MQTT), `provision.yaml` (makes the node a relay: recovery and the pair plug-in's
+pairing), `provision_scan.h` and `provision_pair.h` (its C++ helpers; the pair command is host-tested by
+`tests/plugins/test_provision_pair.py`) and `beacon.yaml` + `beacon_mac.h` (the family plug-in's room beacon).
+See `firmware/README.md`.
 
 ## Bus
 
@@ -124,6 +126,13 @@ The plug-in owns the namespace `provision/`:
 | `provision/seen/<node>` | node, retained | `{"node", "aps": [{"ssid", "rssi", "ch", "open", "setup"}]}` |
 | `provision/<node>/do` | backend | `ap\|host\|METHOD\|path\|ssid_field\|psk_field\|bssid\|id\|ap_password` |
 | `provision/<node>/result` | node | `{"node", "ap", "id", "ok", "busy", "detail"}` |
+| `<node>/provision/pair` | backend (pair plug-in) | `ap\|bssid\|code\|id\|form`: pair the Yash device behind `ap` (the node's own account only) |
+| `<node>/provision/pair_result` | node | `{"node", "ap", "id", "ok", "busy", "status", "detail", "reply"}` (`reply` = the device's answer) |
+
+A relay scans only when the house asks (the Pair dialog's Find, the recovery dialog's scan); at an MQTT connect it publishes
+its last list without scanning. The pair `form` is urlencoded and carries no Wi-Fi field: the node adds the network it runs on
+(it refuses a form with `ssid=` or `wifi_password=`), joins only the given MAC, posts to `http://192.168.4.1/yash/pair`, goes
+home and reports; not back within 30 s it reboots, as after a recovery. A `do` and a `pair` exclude each other ("busy").
 
 `do` always has 9 fields; `bssid` (`AA:BB:CC:DD:EE:FF`) and `ap_password` may be empty; `id` is the
 attempt, echoed in `result`: the backend takes only the result of its own attempt and AP, so a late one

@@ -4,6 +4,9 @@
 #   provision/scan -> scan; provision/seen/${name} <- report (retained; also once per MQTT connect)
 #   provision/${name}/do "ap|host|METHOD|path|ssid_field|psk_field|bssid|id|ap_password" -> relay
 #   provision/${name}/result <- {"node","ap","id","ok","busy","detail"}: busy at once, else once back
+#   ${name}/provision/pair "ap|bssid|code|id|form" -> pair a Yash device behind its setup AP (own account only)
+#   ${name}/provision/pair_result <- {"node","ap","id","ok","busy","status","detail","reply"}
+# A scan runs only when the house asks (its pairing or recovery window); a connect reports the last list.
 # An empty ap_password for a "*-setup" AP = this node's own ap_password (secrets.yaml, the house key).
 substitutions:
   prov_own_ap_key: !secret ap_password
@@ -11,6 +14,7 @@ substitutions:
 esphome:
   includes:
     - provision/provision_scan.h
+    - provision/provision_pair.h
 
 http_request:
   id: prov_http
@@ -71,6 +75,21 @@ globals:
     restore_value: no
     initial_value: "false"
   - id: prov_pending
+    type: bool
+    restore_value: no
+    initial_value: "false"
+  # the pair command as received; parsed again where needed (its form holds the new device's account)
+  - id: prov_pair_raw
+    type: std::string
+    restore_value: no
+  - id: prov_pair_status
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: prov_pair_reply
+    type: std::string
+    restore_value: no
+  - id: prov_pair_pending
     type: bool
     restore_value: no
     initial_value: "false"
@@ -176,18 +195,145 @@ script:
                 ESP_LOGW("provision", "not back on the network, rebooting");
                 App.safe_reboot();
 
+  - id: prov_pair
+    mode: single
+    then:
+      - globals.set:
+          id: prov_ok
+          value: "false"
+      - globals.set:
+          id: prov_pair_status
+          value: "0"
+      - lambda: 'id(prov_pair_reply).clear();'
+      - globals.set:
+          id: prov_detail
+          value: '"this node does not know the Wi-Fi it runs on"'
+      - if:
+          condition:
+            lambda: 'return home_provision::capture_creds(id(prov_ssid_live), id(prov_psk_live));'
+          then:
+            - wifi.configure:
+                ssid: !lambda 'return home_provision_pair::parse_pair(id(prov_pair_raw)).ap;'
+                password: !lambda 'return home_provision_pair::parse_pair(id(prov_pair_raw)).code;'
+                save: false
+                timeout: 40s
+            - wait_until:
+                condition:
+                  lambda: 'return home_provision::on_ssid(home_provision_pair::parse_pair(id(prov_pair_raw)).ap);'
+                timeout: 40s
+            - if:
+                condition:
+                  lambda: |-
+                    auto s = home_provision_pair::parse_pair(id(prov_pair_raw));
+                    return home_provision::on_ssid(s.ap) && !home_provision::on_bssid(s.bssid);
+                then:
+                  - lambda: |-
+                      auto s = home_provision_pair::parse_pair(id(prov_pair_raw));
+                      id(prov_detail) = "joined " + s.ap + " at " + home_provision::current_bssid() + ", not " +
+                                        s.bssid + ": refusing (another AP with this name)";
+            - if:
+                condition:
+                  lambda: |-
+                    auto s = home_provision_pair::parse_pair(id(prov_pair_raw));
+                    return home_provision::on_ssid(s.ap) && home_provision::on_bssid(s.bssid);
+                then:
+                  - delay: 2s        # the portal needs a moment after DHCP
+                  - globals.set:
+                      id: prov_detail
+                      value: '"the device did not answer the pair request"'
+                  - http_request.post:
+                      url: http://192.168.4.1/yash/pair
+                      capture_response: true
+                      max_response_buffer_size: 512
+                      request_headers:
+                        Content-Type: application/x-www-form-urlencoded
+                      # the Wi-Fi this node runs on goes in here: it never travels over MQTT
+                      body: !lambda |-
+                        return home_provision_pair::parse_pair(id(prov_pair_raw)).form + "&ssid=" +
+                               home_provision::urlenc(id(prov_ssid_live)) + "&wifi_password=" +
+                               home_provision::urlenc(id(prov_psk_live));
+                      on_response:
+                        - lambda: |-
+                            id(prov_pair_status) = response->status_code;
+                            id(prov_ok) = response->status_code == 200;
+                            id(prov_pair_reply) = body;
+                            id(prov_detail) = id(prov_ok) ? std::string("the device took the pair request")
+                                                         : "the device answered HTTP " +
+                                                               std::to_string(response->status_code);
+            - if:
+                condition:
+                  lambda: 'return !home_provision::on_ssid(home_provision_pair::parse_pair(id(prov_pair_raw)).ap);'
+                then:
+                  - lambda: |-
+                      std::string cur = home_provision::current_ssid();
+                      id(prov_detail) = "could not join " + home_provision_pair::parse_pair(id(prov_pair_raw)).ap +
+                                        " in 40 s" + (cur.empty() ? std::string(", no network") : ", still on " + cur);
+            - lambda: |-
+                id(prov_psk_live).clear();
+                home_provision::go_home();
+      - globals.set:
+          id: prov_pair_pending
+          value: "true"
+      - wait_until:
+          condition:
+            wifi.connected:
+          timeout: 30s
+      - if:
+          condition:
+            lambda: |-
+              return !esphome::wifi::global_wifi_component->is_connected() ||
+                     home_provision::on_ssid(home_provision_pair::parse_pair(id(prov_pair_raw)).ap);
+          then:
+            - lambda: |-
+                ESP_LOGW("provision", "not back on the network after a pair, rebooting");
+                App.safe_reboot();
+
 mqtt:
   on_connect:
-    - script.execute: prov_scan
+    # no scan here: only the house's windows scan; the list of the last scan says this node exists
+    - mqtt.publish:
+        topic: provision/seen/${name}
+        retain: true
+        payload: !lambda 'return home_provision::scan_report("${name}", "-setup");'
   on_message:
     - topic: provision/scan
       then:
         - script.execute: prov_scan
+    - topic: ${name}/provision/pair
+      then:
+        - if:
+            condition:
+              or:
+                - script.is_running: prov_relay
+                - script.is_running: prov_pair
+            then:
+              - mqtt.publish:
+                  topic: ${name}/provision/pair_result
+                  payload: !lambda |-
+                    auto s = home_provision_pair::parse_pair(x);
+                    s.form.clear();
+                    return home_provision_pair::pair_result("${name}", s, false, true, 0, "busy with another relay", "");
+            else:
+              - lambda: 'id(prov_pair_raw) = x;'
+              - if:
+                  condition:
+                    lambda: 'return home_provision_pair::parse_pair(id(prov_pair_raw)).error.empty();'
+                  then:
+                    - script.execute: prov_pair
+                  else:
+                    - mqtt.publish:
+                        topic: ${name}/provision/pair_result
+                        payload: !lambda |-
+                          auto s = home_provision_pair::parse_pair(id(prov_pair_raw));
+                          id(prov_pair_raw).clear();
+                          return home_provision_pair::pair_result("${name}", s, false, false, 0, s.error, "");
     - topic: provision/${name}/do
       then:
         - if:
             condition:
-              script.is_running: prov_relay
+              or:
+                - script.is_running: prov_relay
+                - script.is_running: prov_pair
             then:
               # mode single would drop it silently: say so, with this command's id
               - mqtt.publish:
@@ -232,3 +378,19 @@ interval:
             - globals.set:
                 id: prov_pending
                 value: "false"
+      - if:
+          condition:
+            and:
+              - lambda: 'return id(prov_pair_pending);'
+              - mqtt.connected:
+          then:
+            - mqtt.publish:
+                topic: ${name}/provision/pair_result
+                payload: !lambda |-
+                  return home_provision_pair::pair_result("${name}", home_provision_pair::parse_pair(id(prov_pair_raw)),
+                                                          id(prov_ok), false, id(prov_pair_status), id(prov_detail),
+                                                          id(prov_pair_reply));
+            - lambda: |-
+                id(prov_pair_raw).clear();      // the new device's account leaves RAM with the answer
+                id(prov_pair_reply).clear();
+                id(prov_pair_pending) = false;

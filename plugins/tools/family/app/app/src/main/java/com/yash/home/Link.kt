@@ -138,6 +138,7 @@ class ReportWorker(ctx: Context, params: WorkerParameters) : LinkWorker(ctx, par
         return try {
             HomeApi.report(applicationContext, NetInfo.report(applicationContext))
             LogOutbox.flush(applicationContext)
+            Beacons.tick(applicationContext)
             applicationContext.getSharedPreferences("yash", Context.MODE_PRIVATE).edit().putLong("report_at", System.currentTimeMillis()).apply()
             Result.success()
         } catch (e: Exception) { if (runAttemptCount < 4) Result.retry() else Result.failure() }

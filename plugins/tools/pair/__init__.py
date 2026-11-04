@@ -129,7 +129,26 @@ def _taken(node: str) -> str:
     return ""
 
 
-PANEL_READS = ["home/state/#", "home/weather", "home/clock/#"]      # what a panel shows: the same as the accounts the panels plug-in makes
+PANEL_READS = ["home/state/#", "home/weather", "home/clock/#"]
+RELAY_TOPICS = lambda n: [f"provision/seen/{n}", f"provision/{n}/result"]   # what a relay writes besides <node>/#
+RELAY_READS = lambda n: ["provision/scan", f"provision/{n}/do"]
+
+
+def _prov():
+    return sys.modules.get("yashome_plugins.provision")
+
+
+def _relay_known(node: str) -> bool:
+    pm = _prov()
+    if pm is None:
+        return False
+    with pm._lock:
+        return node in pm._relays
+
+
+def relay_has_own_account(node: str) -> bool:
+    """A pair command carries the new device's account: it goes only to a relay that alone reads its topic."""
+    return any(a.get("user") == f"dev-{node}" and a.get("kind") == "relay" for a in (_load(ACCOUNTS) or []))      # what a panel shows: the same as the accounts the panels plug-in makes
 
 
 def _panel_exists(node: str) -> bool:
@@ -142,8 +161,10 @@ def make_account(node: str, reads=(), kind: str = "device") -> tuple:
     Made once and confirmed by the broker; a second call for the same node gives the same account."""
     if not NODE_RE.fullmatch(node or ""):
         raise HTTPException(400, "node: a small latin letter first, then letters, digits, - or _, at most 28")
-    if kind not in ("device", "panel"):
-        raise HTTPException(400, "kind: device or panel")
+    if kind not in ("device", "panel", "relay"):
+        raise HTTPException(400, "kind: device, panel or relay")
+    if kind == "relay" and not _relay_known(node):
+        raise HTTPException(409, "a relay account is for a relay node of the provision plug-in (it announced on provision/seen)")
     bad = [r for r in reads if r not in READABLE]
     if bad and kind == "device":
         raise HTTPException(400, f"a device account may read only {', '.join(READABLE)}")
@@ -157,11 +178,14 @@ def make_account(node: str, reads=(), kind: str = "device") -> tuple:
             if a.get("kind", "device") != kind:
                 raise HTTPException(409, f"this node was paired as a {a.get('kind', 'device')}")
             return user, a["password"]
-        why = _taken(node)
+        why = "" if kind == "relay" else _taken(node)      # a relay is a node the house has already
         if why:
             raise HTTPException(409, f"a device cannot be paired under that name: {why}")
         a = {"user": user, "password": secrets.token_urlsafe(24), "kind": kind,
              "topics": [f"panel/{node}/#"] if kind == "panel" else [f"{node}/#"], "read": PANEL_READS if kind == "panel" else list(reads)}
+        if kind == "relay":
+            a["topics"] += RELAY_TOPICS(node)
+            a["read"] = RELAY_READS(node)
         _save(ACCOUNTS, lst + [a])
         try:
             ok = _broker([{"command": "deleteClient", "username": user}, {"command": "deleteRole", "rolename": user},
@@ -314,6 +338,12 @@ def pair_form(rec: dict, code: str, mqtt_host: str, mqtt_port) -> dict:
             "mqtt_port": str(mqtt_port), "mqtt_user": rec["mqtt_user"], "mqtt_password": rec["mqtt_password"], "ota_password": rec["ota_password"]}
 
 
+def node_form(rec: dict, code: str, mqtt_host: str, mqtt_port) -> dict:
+    """The pair request for a relay node: no Wi-Fi in it (the node adds the network it runs on itself)."""
+    return {"code": code, "house_id": rec["house_id"], "mqtt_host": mqtt_host, "mqtt_port": str(mqtt_port),
+            "mqtt_user": rec["mqtt_user"], "mqtt_password": rec["mqtt_password"], "ota_password": rec["ota_password"]}
+
+
 def thread_form(rec: dict, mqtt_host: str, mqtt_port) -> dict:
     """The fields of the pair request to a Thread node (docs/pairing.md): no code (it comes from inside the Thread network,
     which only the house lets a device into), no Wi-Fi."""
@@ -347,6 +377,94 @@ def pair_with(node: str, deliver, house_id: str = "yashome", reads=(), kind: str
             "steps": [str(x) for x in out.get("steps") or []][:20]}
 
 
+WINDOW_S = 600.0
+_window = {"until": 0.0, "found": {}, "found_at": 0.0}     # found: ap -> its entry of the last find
+
+
+def window_open() -> bool:
+    return time.time() < _window["until"]
+
+
+class WindowBody(core.Body):
+    open: bool = True
+
+
+@core.app.get("/api/pair/window")
+def pair_window_get(request: Request):
+    core.house_token_only(request)
+    return {"open": window_open(), "left": max(0, int(_window["until"] - time.time()))}
+
+
+@core.app.post("/api/pair/window")
+def pair_window_set(body: WindowBody, request: Request):
+    """Opens the pairing window for WINDOW_S (again: from now) or closes it. Only while it is open the house scans
+    for setup APs and pairs; a pairing already sent finishes."""
+    core.house_token_only(request)
+    with _lock:
+        _window["until"] = time.time() + WINDOW_S if body.open else 0.0
+        if not body.open:
+            _window["found"], _window["found_at"] = {}, 0.0
+    return {"open": window_open(), "left": max(0, int(_window["until"] - time.time()))}
+
+
+def _need_window():
+    if not window_open():
+        raise HTTPException(409, "open the pairing window first")
+
+
+@core.app.post("/api/pair/find")
+def pair_find(request: Request):
+    """Every relay (node or host) scans once; the setup APs of devices that can be paired, each with who hears it. A
+    relay node takes part in the pairing only with its own broker account. Nothing is paired here."""
+    core.house_token_only(request)
+    _need_window()
+    pm = _prov()
+    if pm is None:
+        raise HTTPException(409, "the provision plug-in is off: it runs the relays")
+    rep = pm._scan()
+    with _lock:
+        pairs = _load(PAIRINGS) or {}
+    out = []
+    for a in rep.get("aps") or []:
+        if not a.get("setup") or not a.get("secured") or a.get("conflict") or len(a.get("bssids") or []) != 1:
+            continue                                     # a Yash setup AP is secured with the code, one MAC
+        node = a.get("node") or ""
+        bssid = a["bssids"][0]
+        relays = [{"via": c["via"], "rssi": c.get("rssi"),
+                   "ready": c["via"] == pm.SERVER or relay_has_own_account(c["via"])} for c in a.get("candidates") or []]
+        out.append({"ap": a["ssid"], "node": node, "bssid": bssid, "espressif": (a.get("espressif") or {}).get(bssid),
+                    "relays": relays, "paired": (pairs.get(node) or {}).get("state") == "paired"})
+    with _lock:
+        _window["found"], _window["found_at"] = {e["ap"]: e for e in out}, time.time()
+    return {"devices": out, "relays": rep.get("relays") or [], "server": rep.get("server")}
+
+
+def _route(ap: str, via: str) -> list:
+    """Who delivers, in turn: the chosen one, or (auto) the ready relays that heard it in the last find, loudest first
+    (at most two), the host last when it is there."""
+    pm = _prov()
+    host = bool(pm and pm._host_there()) or core.hostsock.there("provision")
+    if via == "server":
+        return ["server"]
+    if via != "auto":
+        if not relay_has_own_account(via):
+            raise HTTPException(409, f"{via[:64]!r} is not a relay node with its own broker account")
+        return [via]
+    e = _window["found"].get(ap) or {}
+    ready = [r for r in e.get("relays") or [] if r["via"] != "server" and r["ready"]]
+    nodes = [r["via"] for r in sorted(ready, key=lambda r: -(r["rssi"] if isinstance(r.get("rssi"), int) else -100))]
+    return list(dict.fromkeys(nodes))[:2] + (["server"] if host else [])
+
+
+@core.app.post("/api/pair/relays/{node}/account")
+def pair_relay_account(node: str, request: Request):
+    """The own broker account of a relay node (made once; the same answer later), for its firmware build: the house's
+    ESPHome secrets take it (tools/relay-account.sh), then the node is built and flashed with it."""
+    core.house_token_only(request)
+    user, password = make_account(node, kind="relay")
+    return {"user": user, "password": password}
+
+
 class StartBody(core.Body):
     ap: str                      # <node>-setup
     code: str                    # the pairing code: the AP's key and the proof of owning the device
@@ -354,6 +472,7 @@ class StartBody(core.Body):
     bssid: str = ""
     reads: list = []
     kind: str = "device"         # "panel": an existing panel of the house (its account reads the house state)
+    via: str = "server"          # "server" (the host relay), "auto" (the last find's relays, then the host) or a relay node
 
 
 @core.app.post("/api/pair/start")
@@ -361,6 +480,7 @@ def pair_start(body: StartBody, request: Request):
     """Pair the device behind its setup AP: its account and OTA password are made, the host relay joins the AP and posts the
     request; a failed request leaves no account behind."""
     core.house_token_only(request)
+    _need_window()
     node = body.ap[:-len(SETUP)] if body.ap.endswith(SETUP) else ""
     code = body.code.strip().upper()
     if not NODE_RE.fullmatch(node):
@@ -368,16 +488,39 @@ def pair_start(body: StartBody, request: Request):
     if not CODE_RE.fullmatch(code):
         raise HTTPException(400, "code: 8 characters, letters A-Z and digits 2-7")
     host, _warning = core.node_broker_host(request)
+    route = _route(body.ap, body.via)
+    bssid = (body.bssid or (_window["found"].get(body.ap) or {}).get("bssid") or "").upper()
+    if not route:
+        raise HTTPException(409, "no relay can reach it: find it first (a relay node needs its own account) or install the host relay")
+    if any(r != "server" for r in route) and not bssid:
+        raise HTTPException(400, "bssid: a relay node pairs only the AP of the MAC the find saw")
 
-    def relay(rec):
+    def via_host(rec):
         out = {"ap": body.ap, "ap_password": code, "form": pair_form(rec, code, host, core.node_broker_port())}
-        if body.bssid:
-            out["bssid"] = body.bssid
+        if bssid:
+            out["bssid"] = bssid
         try:
             return _host_call(out, HOST_WAIT_S)
         except RuntimeError as e:
             raise RuntimeError(f"host relay: {e}") from None
-    return pair_with(node, relay, body.house_id, body.reads, body.kind)
+
+    def deliver(rec):
+        steps = []
+        for r in route:
+            if r == "server":
+                try:
+                    out = via_host(rec)
+                except RuntimeError as e:
+                    steps.append(str(e))
+                    continue
+                return {**out, "steps": steps + list(out.get("steps") or [])}
+            res = _prov().pair_via_node(r, body.ap, bssid, code, node_form(rec, code, host, core.node_broker_port()))
+            steps.append(res["detail"])
+            if res["ok"] or res.get("answered"):          # the device itself said yes or no: another relay hears the same
+                return {"ok": res["ok"], "reply": res.get("reply") or {}, "steps": steps,
+                        **({} if res["ok"] else {"error": "the device refused the pairing"})}
+        raise RuntimeError("no relay delivered it: " + "; ".join(steps)[:400])
+    return pair_with(node, deliver, body.house_id, body.reads, body.kind)
 
 
 def _finish(node: str) -> None:

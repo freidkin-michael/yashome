@@ -37,6 +37,7 @@ function phoneTile(p){
   return `<div class="card pface" data-phone="${esc(p.uid)}" style="${tint}min-height:110px;align-items:center;text-align:center;justify-items:center">
     <div style="font-size:15px;display:flex;align-items:center;gap:8px">${dotOf(p)}<b>${esc(p.name||p.uid)}</b></div>
     <div class="bindcaption">${esc(i18n(p.home === true ? 'at home' : p.home === false ? 'away' : 'not known yet'))}${
+      p.near ? ' \u00b7 ' + esc(i18n('in {0}', p.near.room)) : ''}${
       p.update ? ' \u00b7 ' + i18n('update available') : ''}${p.state !== 'active' ? ' \u00b7 ' + esc(i18n(p.state)) : ''}</div>
   </div>`;
 }
@@ -45,7 +46,7 @@ function openPhone(uid){
   const p = phonesNow.find(x => x.uid === uid);
   if(!p) return;
   // what a family needs: home or away, reachable, an update; the push and app details are under Advanced
-  const info = [i18n(p.home === true ? 'at home' : p.home === false ? 'away' : 'not known yet'),
+  const info = [i18n(p.home === true ? 'at home' : p.home === false ? 'away' : 'not known yet'), p.near ? i18n('in {0}', p.near.room) : '',
                 p.live ? i18n('reachable now') : i18n('not reachable now'), p.update ? i18n('update available') : ''].filter(Boolean).map(esc).join(' \u00b7 ');
   const more = [p.link ? i18n(p.link) : '', p.ack ? i18n('last ring ack') + ' ' + when(p.ack) : '', p.cloud && !p.token ? i18n('no push token') : '',
                 p.app ? i18n('app') + ' ' + p.app : '', p.server ? '' : i18n('only in Firebase: a leftover')].filter(Boolean).map(esc).join(' \u00b7 ');
@@ -160,7 +161,7 @@ function memberLevel(p){
 
 // a member: its name, its level, at home or away (and when it was seen), an update; what can be done with it
 function memberRow(p){
-  const st = [memberLevel(p), i18n(p.home === true ? 'at home' : p.home === false ? 'away' : 'not known yet'), p.home_ts ? i18n('seen {0}', when(p.home_ts)) : '',
+  const st = [memberLevel(p), i18n(p.home === true ? 'at home' : p.home === false ? 'away' : 'not known yet'), p.near ? i18n('in {0}', p.near.room) : '', p.home_ts ? i18n('seen {0}', when(p.home_ts)) : '',
               p.update ? i18n('update available') : '',
               p.state !== 'active' ? i18n(p.state) : ''].filter(Boolean).join(' \u00b7 ');
   return `<div class="row" data-member="${esc(p.uid)}" style="flex-wrap:wrap"><span class="rlabel" style="display:flex;gap:10px;align-items:center">${dotOf(p)}<span><b>${esc(p.name || p.uid)}</b><br><span class="bindcaption">${esc(st)}</span></span></span>

@@ -31,6 +31,19 @@
     "This device is unpaired; its card stays offline until it is paired here again.": "Устройство отвязано; карточка остаётся без связи, пока его снова не привяжут здесь.",
     "Unpair this device from the house?": "Отвязать устройство от дома?",
     "Done: the device is unpaired.": "Готово: устройство отвязано.",
-    "After a question the device forgets this house (its account and update password are revoked); its card stays here, offline. Pairing it again brings it back.": "После вопроса устройство забудет этот дом (его учётка и пароль обновлений отзываются); карточка останется здесь, без связи. Новая привязка вернёт его."
+    "After a question the device forgets this house (its account and update password are revoked); its card stays here, offline. Pairing it again brings it back.": "После вопроса устройство забудет этот дом (его учётка и пароль обновлений отзываются); карточка останется здесь, без связи. Новая привязка вернёт его.",
+    "the house computer": "компьютер дома",
+    "heard by {0}": "слышит {0}",
+    "cannot pair (no own account)": "привязать не может (нет своей учётки)",
+    "Searching through the house relays (about 10 s)...": "Ищу через ретрансляторы дома (около 10 с)...",
+    "already paired": "уже привязано",
+    "not an Espressif MAC: maybe a fake network": "MAC не от Espressif: возможно, поддельная сеть",
+    "Find devices": "Найти устройства",
+    "While this window is open the house looks for new devices through its relays; each one is paired only when you press Pair with its code.": "Пока это окно открыто, дом ищет новые устройства через свои ретрансляторы; каждое привязывается, только когда вы нажмёте «Привязать» с его кодом.",
+    "Every relay of the house (its nodes and its computer) looks for setup networks once, a few seconds off its own network; a tap on a device fills Setup network.": "Каждый ретранслятор дома (его узлы и компьютер) один раз ищет сети настройки, на несколько секунд уходя из своей сети; нажатие на устройство заполняет «Сеть настройки».",
+    "A found device": "Найденное устройство",
+    "Its setup network, who hears it and how loud, its MAC (red: not an Espressif one, maybe a fake network). A tap puts its name into Setup network.": "Его сеть настройки, кто его слышит и насколько громко, его MAC (красный: не Espressif, возможно, поддельная сеть). Нажатие подставляет имя в «Сеть настройки».",
+    "A found device is paired by the loudest relay that heard it (the house computer last), a typed one by the house computer: its setup network, the Wi-Fi, its own account and an update password; about a minute.": "Найденное устройство привязывает самый громкий ретранслятор, который его слышал (компьютер дома последним), введённое вручную - компьютер дома: сеть настройки, Wi-Fi, своя учётка и пароль обновления; около минуты.",
+    "open the pairing window first": "сначала откройте окно привязки"
   }
 }

@@ -95,6 +95,7 @@ class SetupActivity : AppCompatActivity() {
         pairBtn.setOnClickListener { launchScan() }
         setupLanguage()
         setupDebugLog()
+        setupBeacons()
         findViewById<Button>(R.id.check_update).setOnClickListener { checkUpdate() }
         findViewById<Button>(R.id.nfc_write).setOnClickListener { NfcWriteActivity.open(this) }
         batteryBtn.visibility = android.view.View.GONE                    // the app no longer asks to be exempt from battery optimisation
@@ -136,6 +137,16 @@ class SetupActivity : AppCompatActivity() {
 
     private fun launchScan() = scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
         .setPrompt(getString(R.string.scan_prompt)).setBeepEnabled(false).setOrientationLocked(false))
+
+    /** Room finding by the house beacons: off by default; on asks Android for the scan permission (12+: Bluetooth, else location). */
+    private fun setupBeacons() {
+        val sw = findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.beacon_room)
+        sw.isChecked = Beacons.enabled(this)
+        sw.setOnCheckedChangeListener { _, on ->
+            Beacons.setEnabled(this, on)
+            if (on && !Beacons.allowed(this)) requestPermissions(arrayOf(Beacons.permission()), 11)
+        }
+    }
 
     private fun setupDebugLog() {
         val sw = findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.debug_log)

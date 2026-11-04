@@ -181,6 +181,8 @@
     <string name="mouse_voldown">Тише</string>
     <string name="mouse_mute">Без звука</string>
     <string name="mouse_volup">Громче</string>
+    <string name="beacon_room">Определять комнату по маякам дома</string>
+    <string name="beacon_room_hint">Раз в минуту телефон несколько секунд слушает Bluetooth-маяки дома; дом определяет, в какой он комнате (считаются только устройства, расставленные на карте). Выключено: ничего не сканируется.</string>
     <string name="debug_log">Журнал отладки</string>
     <string name="send_log">Отправить журнал</string>
     <string name="log_sent">Отправлено в дом</string>

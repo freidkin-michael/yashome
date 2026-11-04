@@ -15,9 +15,25 @@ its Wi-Fi and its OTA password. This plug-in holds the accounts and the password
 - `GET /api/pair` lists the paired nodes (no secrets) and the ones marked as moved, `DELETE /api/pair/{node}` revokes one,
   `POST /api/pair/{node}/moved` revokes one and keeps its card (offline): Unpair in the device window (house token).
   A record keeps `via` (wifi | thread): the window says what the device does after (setup AP / blue blink).
-- `POST /api/pair/start {ap, code}` (house token): pairs the device behind its setup AP `<node>-setup` (the AP key is the pairing code):
-  makes its account and OTA password, asks the host relay of the provision plug-in (`/run/yashome/provision.sock`) to join the AP and POST the form to `/yash/pair`
+- The pairing window: `POST /api/pair/window {open}` (house token) opens it for 10 minutes (again: from now) or closes it,
+  `GET /api/pair/window` says if it is open. Only while it is open the house looks for devices and pairs; the Pair dialog opens it
+  and closes it when it closes. A pairing already sent finishes.
+- `POST /api/pair/find` (house token, window open): every relay of the provision plug-in (its relay nodes and the host relay) scans
+  once, a few seconds off its network; the answer lists the Yash setup APs (secured, one MAC) with who hears each and how loud,
+  whether that relay may pair (a relay node only with its own broker account), the MAC and whether it is an Espressif one,
+  and whether the node is paired already. Nothing is paired by a find: each device needs Pair with its code.
+- `POST /api/pair/start {ap, code, via, bssid}` (house token, window open): pairs the device behind its setup AP `<node>-setup` (the
+  AP key is the pairing code): makes its account and OTA password and has a relay join the AP and POST the form to `/yash/pair`
   (the house Wi-Fi, the broker as nodes reach it, the account, the OTA password); a refused or unreachable request leaves no account.
+  `via`: `server` (the host relay, `/run/yashome/provision.sock`; the default), a relay node by name, or `auto`: the ready relay
+  nodes that heard the AP in the last find, loudest first (at most two), the host last. A relay node gets the request on its own
+  topic `<node>/provision/pair` (only its own account reads it), without the Wi-Fi: it adds the network it runs on itself, so no
+  Wi-Fi password travels over MQTT; it joins only the MAC the find saw. A device's own answer (yes or no) ends the round; a
+  relay that is busy or does not report hands over to the next.
+- `POST /api/pair/relays/<node>/account` (house token): the own broker account of a relay node (`kind: relay`, made once, the same
+  answer later): `<node>/#` plus its recovery topics (`provision/seen/<node>`, `provision/<node>/result`; reads `provision/scan`,
+  `provision/<node>/do`). Its firmware build takes it from the house ESPHome secrets (`relay_<node>_mqtt_user` / `_password`,
+  `-` as `_`), then the node is flashed with it; until then the node cannot pair devices (find shows it as not ready).
   After the device is online and has described itself (fwdesc) its card is made from the description (`POST /api/pair/{node}/card` does
   it by hand): sensor, binary_sensor, text_sensor and switch entities, topics expanded with the node's prefix.
 - The house's name a paired device stores: `yashome` (or the one a request names).
@@ -33,7 +49,7 @@ A paired node is skipped by the Add ESPHome discovery; unpair also empties its `
 | file | what |
 |---|---|
 | `__init__.py` | the accounts, the passwords, the routes above |
-| `ui.js`, `i18n.json` | Add -> Pair a device: the setup network `<name>-setup` and its code (or the QR of its label, `YASHPAIR:1:<name>-setup:<code>`) |
+| `ui.js`, `i18n.json` | Add -> Pair a device: opens the pairing window, Find devices through the relays, the setup network `<name>-setup` and its code (or the QR of its label, `YASHPAIR:1:<name>-setup:<code>`) |
 | `setup/broker.json` | names `mqtt_accounts.json`, so `tools/mkpasswd.py` adds the paired devices' accounts to the broker's file |
 
 Setup: turn `pair` on (it needs the `provision` plug-in's host relay, `sudo sh tools/host-sockets.sh`,

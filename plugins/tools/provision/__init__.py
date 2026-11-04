@@ -11,6 +11,7 @@ import re
 import secrets
 import threading
 import time
+import urllib.parse
 from typing import Optional
 
 from fastapi import HTTPException, Request
@@ -30,6 +31,7 @@ RELAY_WAIT_S = 110.0
 HOST_WAIT_S = 150.0
 CONFIRM_S = 60.0
 MAX_NODE_RELAYS = 2
+PAIR_WAIT_S = 120.0
 GONE_AFTER = 3
 # the longest a Send Wi-Fi can take: a scan (host leg included), every relay timing out, the confirmation
 WORST_S = int(SCAN_WAIT_S + 30 + MAX_NODE_RELAYS * RELAY_WAIT_S + HOST_WAIT_S + CONFIRM_S)
@@ -57,6 +59,7 @@ PORTAL_PRESETS = {
 _lock = threading.Lock()
 _relays: dict = {}
 _results: dict = {}
+_pair_results: dict = {}   # node -> its last pair_result
 _host_seen: dict = {"aps": [], "ts": 0.0, "error": None}
 _last_scan = {"ts": 0.0}
 _slots = threading.BoundedSemaphore(2)
@@ -181,6 +184,55 @@ def _scan(wait: "float | None" = None) -> dict:
         _host_seen.update(aps=host_box.get("aps") or [], ts=time.time(), error=host_box.get("error"))
     _last_scan["ts"] = max(_last_scan["ts"], start)
     return _report(start, bool(url), mqtt_error)
+
+
+def _on_node_topic(parts, payload, retain):
+    """<node>/provision/pair_result: a relay's answer to a pair command; the command topic itself is ignored."""
+    if len(parts) != 3 or parts[2] != "pair_result" or retain or not _node_ok(parts[0]):
+        return
+    raw = payload.decode("utf-8", "replace").strip() if isinstance(payload, (bytes, bytearray)) else str(payload or "")
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return
+    if not isinstance(data, dict):
+        return
+    try:
+        reply = json.loads(str(data.get("reply") or ""))
+    except ValueError:
+        reply = None
+    res = {"ap": data.get("ap"), "id": str(data.get("id") or ""), "ok": data.get("ok") is True, "busy": data.get("busy") is True,
+           "status": data.get("status") if isinstance(data.get("status"), int) else 0,
+           "detail": str(data.get("detail") or "")[:200], "reply": reply if isinstance(reply, dict) else None, "ts": time.time()}
+    with _lock:
+        _pair_results[parts[0]] = res
+    core.log.info(f"[provision] {parts[0]} pair: {res['detail']}")
+
+
+def pair_via_node(node: str, ap: str, bssid: str, code: str, form: dict) -> dict:
+    """A relay node pairs the device behind `ap` (pair plug-in): the command goes on the node's own topic (its own broker
+    account reads it), the form carries no Wi-Fi (the node adds the network it runs on). {ok, busy, answered, detail,
+    reply}: answered = the device itself said yes or no (another relay would hear the same answer)."""
+    attempt = secrets.token_hex(4)
+    payload = "|".join([ap, bssid, code, attempt, urllib.parse.urlencode(form)])
+    with _lock:
+        _pair_results.pop(node, None)
+    try:
+        if core.mqtt_client is None:
+            raise RuntimeError("MQTT unavailable")
+        core.mqtt_pub(core.mqtt_client, f"{node}/provision/pair", payload)
+    except Exception as e:
+        return {"ok": False, "detail": f"the command did not reach {node}: {e}"}
+    deadline = time.time() + PAIR_WAIT_S
+    while time.time() < deadline:
+        with _lock:
+            res = _pair_results.get(node)
+        if res and res["id"] == attempt and res["ap"] == ap:
+            if res["busy"]:
+                return {"ok": False, "busy": True, "detail": f"{node} is busy with another relay"}
+            return {"ok": res["ok"], "answered": res["status"] > 0, "detail": f"{node}: {res['detail']}", "reply": res["reply"]}
+        time.sleep(RELAY_POLL_S)
+    return {"ok": False, "detail": f"{node} did not report within {int(PAIR_WAIT_S)} s (it reboots itself if lost)"}
 
 
 def _observations(since: float) -> dict:
@@ -524,5 +576,6 @@ def _health() -> list:
 
 core.MQTT_NAMESPACES.add("provision")
 core.MQTT_SUBSCRIPTIONS.extend(["provision/seen/+", "provision/+/result"])
+core.NODE_SUBTOPICS["provision"] = _on_node_topic    # <node>/provision/pair_result
 core.MQTT_HANDLERS.append((("provision",), _on_message))
 core.HEALTH_CHECKS.append(_health)

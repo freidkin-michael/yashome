@@ -34,6 +34,14 @@
                 android:text="  &#x203A;" android:textSize="22sp" android:textColor="@color/brand_muted" />
         </LinearLayout>
 
+        <!-- Room finding by the house's Bluetooth beacons: off by default -->
+        <androidx.appcompat.widget.SwitchCompat android:id="@+id/beacon_room"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="56dp" android:text="@string/beacon_room" android:textSize="18sp"
+            style="@style/Yash.Heading" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/beacon_room_hint" android:textSize="13sp" android:layout_marginBottom="12dp" />
+
         <!-- Debugging: a longer event log on the phone, and a way to send it -->
         <androidx.appcompat.widget.SwitchCompat android:id="@+id/debug_log"
             android:layout_width="match_parent" android:layout_height="wrap_content"

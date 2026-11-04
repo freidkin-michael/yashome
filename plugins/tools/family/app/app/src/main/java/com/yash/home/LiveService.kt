@@ -64,6 +64,7 @@ class LiveService : Service() {
             if (Lock.stale(this@LiveService)) Lock.refreshSurfaces(this@LiveService)
             val w = ws
             if (w != null) Thread { w.send(NetInfo.report(this@LiveService).toString()) }.start()     // the name read may wait: not on the main thread
+            Thread { Beacons.tick(this@LiveService) }.start()                       // room finding, when it is on (a 4 s scan)
             main.postDelayed(this, 60_000L)
         }
     }
