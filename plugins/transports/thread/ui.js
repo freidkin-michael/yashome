@@ -11,7 +11,7 @@
 
   const routerLine = (r, v) => {
     const s = r.status || {}, n = r.node || {};
-    const bad = !r.rest ? i18n('its border router does not answer') : !r.rcp ? i18n('no radio (RCP)') : r.net === 'other' ? i18n('on another Thread network') : r.why ? i18n(r.why) : '';
+    const bad = r.note ? i18n(r.note) : !r.rest ? i18n('its border router does not answer') : !r.rcp ? i18n('no radio (RCP)') : r.net === 'other' ? i18n('on another Thread network') : r.why ? i18n(r.why) : '';
     const bits = [n.state ? i18n(ROLE[n.state] || n.state) : '', s.trel_peers !== undefined && v.routers.length > 1 ? i18n('TREL peers: {0}', s.trel_peers) : '',
                   s.leaderweight ? i18n('leader weight {0}', s.leaderweight) : '',
                   s.txpower ? i18n('TX power {0} dBm', s.txpower) : '',          // what the radio was told; an nRF52840 RCP sends at its own top, +8

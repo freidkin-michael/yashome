@@ -292,6 +292,38 @@ def test_a_router_whose_agent_died_with_its_radio_back_is_restarted_at_the_first
     assert restarts() == ["192.0.2.33"]                           # radio there, agent dead: the first check restarts it
 
 
+def test_a_router_unreached_while_its_agent_runs_is_the_tunnel_and_is_restarted_only_after_the_cap(net, monkeypatch):
+    """After a helper or home restart the REST tunnel comes back late: ssh ctl.sh says the agent runs, so no restart (a
+    healthy leader once came one check from it); a REST silent past TUNNEL_CAP_S with agent=up is a hung agent: restarted."""
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    net.otbrs[2].dataset, net.otbrs[2].state = NET_A, "router"
+    me.tick()
+    restarts = lambda: [b["host"] for p, b in net.calls if p == "/v1/hosts/thread" and b["cmd"] == "restart"]
+    clock = [1_000_000.0]
+    monkeypatch.setattr(me.time, "time", lambda: clock[0])
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(running="true", agent="up", radio="yes")
+    for _ in range(me.STUCK_CHECKS + 3):
+        clock[0] += me.CHECK_S
+        me.tick()
+    assert restarts() == []
+    row = next(r for r in me._health() if r["id"] == "thread:bedroom")
+    assert row["state"] == "warn" and "tunnel" in row["detail"]
+    clock[0] += me.TUNNEL_CAP_S
+    me.tick()
+    assert restarts() == ["192.0.2.33"]                            # silent past the cap: the agent hangs
+    for _ in range(int(me.TUNNEL_CAP_S / me.CHECK_S) + 5):        # still silent after it, the agent up again: the tunnel
+        clock[0] += me.CHECK_S
+        me.tick()
+    assert restarts() == ["192.0.2.33"]                            # one restart in one outage, never a loop
+    row = next(r for r in me._health() if r["id"] == "thread:bedroom")
+    assert row["state"] == "bad" and row["detail"] == me.TUNNEL_BAD
+    net.otbrs[2].up = True                                         # the REST answers: a new outage may restart again
+    clock[0] += me.CHECK_S
+    me.tick()
+    assert me._routers["bedroom"]["outage_restarts"] == 0
+
+
 def test_health_rows_trel_and_the_leader(net):
     net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
     net.otbrs[2].dataset, net.otbrs[2].state = NET_A, "router"

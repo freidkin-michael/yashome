@@ -29,6 +29,9 @@ CHECK_S = 60                       # every router's REST read this often
 STATUS_S = 300                     # ctl.sh status (leader weight, TREL peers) this often; at once when the REST fails
 NODES_S = 300                      # the node list asked anew this often
 STUCK_CHECKS = 2                   # checks in a row a router is stuck before it is restarted
+TUNNEL_CAP_S = 600                 # REST silent while ssh says the agent runs: the tunnel, no restart - until this long (a hung agent)
+TUNNEL = "the house does not reach its REST; its agent runs (the tunnel?)"      # the note for that time
+TUNNEL_BAD = "the house cannot reach its REST (the tunnel)"         # still so after the one restart: no more restarts
 RESTART_GAP_S = 180                # at most one restart of a router in this time (a hanging radio comes back fast)
 RESTART_SHOWN_S = 1800             # a restart stays on the health page this long
 PAIR_S = 180
@@ -293,16 +296,27 @@ def _check_router(r: dict, now: float) -> dict:
         except OSError as e:
             st["error"] = f"the dataset file: {e.strerror}"
     _leader_weight(r, st)
-    why = _stuck(st)
+    s = st.get("status") or {}
+    st["rest_down"] = None if st["rest"] else (old.get("rest_down") or now)
+    # the REST does not answer but ctl.sh over ssh says the agent runs: the helper's tunnel (it comes back after a helper or
+    # home restart), not the router - no restart for TUNNEL_CAP_S; longer than that the agent hangs: restart at once
+    tunnel = not st["rest"] and s.get("running") == "true" and s.get("agent") == "up"
+    st["outage_restarts"] = 0 if st["rest"] else (old.get("outage_restarts") or 0)   # one REST outage: at most one restart
+    if tunnel and now - st["rest_down"] < TUNNEL_CAP_S:
+        st["note"] = TUNNEL
+    elif tunnel and st["outage_restarts"]:
+        st["note"] = TUNNEL_BAD                                      # silent again after that restart, the agent up: the tunnel
+    else:
+        st["note"] = None
+    why = "" if st["note"] else _stuck(st)
     st["bad"] = (old.get("bad") or 0) + 1 if why else 0
     st["why"] = why
-    s = st.get("status") or {}
-    need = 1 if s.get("agent") == "down" and s.get("radio") == "yes" else STUCK_CHECKS      # its agent died, its radio is back: now
+    need = 1 if (s.get("agent") == "down" and s.get("radio") == "yes") or tunnel else STUCK_CHECKS      # agent dead with its radio, or hung past the cap
     if why and st["bad"] >= need and now - (old.get("restarted") or 0) > RESTART_GAP_S:
         try:
             res = _ctl(r, "restart", timeout=150)
             if res.get("rc") == 0:
-                st.update(restarted=now, restart_why=why, bad=0)
+                st.update(restarted=now, restart_why=why, bad=0, outage_restarts=st["outage_restarts"] + (1 if tunnel else 0))
                 core.log.warning(f"[thread] {r['name']} restarted: {why}")
             else:
                 st["error"] = "the restart did not work"
@@ -885,7 +899,9 @@ def _health() -> list:
     for r in sorted(routers, key=lambda r: (not r["main"], r["name"])):
         rid, title = f"thread:{r['id']}", "Thread border router {0}"
         s = r.get("status") or {}
-        if not r["rest"]:
+        if r.get("note"):
+            rows.append(core.health_row(rid, "bad" if r["note"] == TUNNEL_BAD else "warn", title, r["note"], "", (r["name"],), link="thread"))
+        elif not r["rest"]:
             rows.append(core.health_row(rid, "bad", title, "its border router does not answer", "The house restarts it; still so: is the computer on?",
                                         (r["name"],), link="computers", cmd="sudo journalctl -t otbr-agent -n 50"))
         elif not r["rcp"]:
