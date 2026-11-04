@@ -26,7 +26,11 @@
   only the backend commands the house; `make update` adds the key empty to a `.env` that lacks it, and the owner sets it. Never give a node the backend account `home`: it
   may write everything, the state mirror included - nodes use a device account. `make
   secrets` writes `config/mosquitto/dynamic-security.json` from `.env`; rotate by editing `.env`
-  and running `make update` (it restarts the broker).
+  and running `make update` (it restarts the broker). The broker reads that directory read-only. A change at run time
+  (an account pair or panels make, switchbot's key-hiding rule) goes to the running broker over
+  `$CONTROL/dynamic-security` and to the file the house's way: `tools/mkpasswd.py --accounts-only` after each account
+  change, a plug-in's `setup/broker.json` for fixed rules. mosquitto's own save after such a change then logs
+  "Error saving Dynamic security plugin config ... Read-only file system": expected, nothing is lost.
 - **The helper holds the docker socket.** That is root on the host. It is a container of its own (not the
   backend), on a network it shares only with the backend, every call needs `HELPER_KEY`, and it does a
   fixed list of things (`helper/README.md`): write `PLUGINS` and the keys a plug-in's `setup/env.example`
