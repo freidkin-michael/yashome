@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- family: Yash! 0.38.13 - room finding after every pull of every phone (Firebase or not, on a charger or not), at most
+  once a minute; Settings shows its state under the switch (the last room and time, or why it does not run);
+  phones_in_rooms() for the map. provision firmware: beacon.yaml uses fwgen's yash_beacon (own iBeacon, always on air).
 - pair: the pairing window (`POST /api/pair/window`, 10 min; the Pair dialog opens and closes it): only while it is open
   the house finds (`POST /api/pair/find`: every relay scans once) and pairs; each device is paired by hand with its code.
   `via: auto` pairs through the loudest relay node that heard it (own broker account only), the host last; the node adds

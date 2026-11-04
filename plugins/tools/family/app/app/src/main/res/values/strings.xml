@@ -183,7 +183,12 @@
     <string name="mouse_mute">Mute</string>
     <string name="mouse_volup">Volume up</string>
     <string name="beacon_room">Find my room by the house beacons</string>
-    <string name="beacon_room_hint">Once a minute the phone listens a few seconds for the house\'s Bluetooth beacons; the house tells the room it is in (only devices placed on its map count). Off: nothing is scanned.</string>
+    <string name="beacon_room_hint">At most once a minute, when the app talks to the house, the phone listens a few seconds for the house\'s Bluetooth beacons; the house tells the room it is in (only devices placed on its map count). Off: nothing is scanned.</string>
+    <string name="beacon_off">Off</string>
+    <string name="beacon_no_perm">No Bluetooth scan permission: turn the switch off and on, or allow it in the app settings</string>
+    <string name="beacon_waiting">On: the first scan comes with the next update from the house</string>
+    <string name="beacon_no_room">no room (%1$d beacon(s) heard; only devices placed on the map count)</string>
+    <string name="beacon_failed">room finding failed: %1$s</string>
     <string name="debug_log">Debug log</string>
     <string name="send_log">Send log</string>
     <string name="log_sent">Sent to the house</string>

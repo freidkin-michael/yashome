@@ -27,6 +27,17 @@ object Beacons {
     fun permission(): String = if (Build.VERSION.SDK_INT >= 31) Manifest.permission.BLUETOOTH_SCAN else Manifest.permission.ACCESS_FINE_LOCATION
     fun allowed(ctx: Context) = ctx.checkSelfPermission(permission()) == PackageManager.PERMISSION_GRANTED
 
+    /** What Settings shows under the switch: the last room and when, or why it does not run. */
+    fun state(ctx: Context): String {
+        if (!enabled(ctx)) return ctx.getString(R.string.beacon_off)
+        if (!allowed(ctx)) return ctx.getString(R.string.beacon_no_perm)
+        if (!HomeApi.configured(ctx)) return ctx.getString(R.string.log_not_paired)
+        return p(ctx).getString("beacon_state", null) ?: ctx.getString(R.string.beacon_waiting)
+    }
+
+    private fun note(ctx: Context, s: String) =
+        p(ctx).edit().putString("beacon_state", java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date()) + "  " + s).apply()
+
     /** Blocking (call off the main thread): scan, tell the house, log the room when it changes. */
     fun tick(ctx: Context) {
         if (!enabled(ctx) || !allowed(ctx) || !HomeApi.configured(ctx)) return
@@ -38,8 +49,10 @@ object Beacons {
             val heard = scan(ctx, uuid)
             val room = HomeApi.near(ctx, JSONArray(heard.map { (mac, rssi) -> JSONObject().put("mac", mac).put("rssi", rssi) }))
             Prefs.logChange(ctx, "room", "room: ${room ?: "-"} (${heard.size} beacon(s))")
+            note(ctx, room ?: ctx.getString(R.string.beacon_no_room, heard.size))
         } catch (e: Exception) {
             Prefs.logChange(ctx, "room", "room finding failed: ${e.message}")
+            note(ctx, ctx.getString(R.string.beacon_failed, e.message ?: "?"))
         }
     }
 
@@ -48,9 +61,11 @@ object Beacons {
     private fun scan(ctx: Context, uuid: String): Map<String, Int> {
         val scanner = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter?.bluetoothLeScanner ?: return emptyMap()
         val hex = uuid.replace("-", "")
+        val bytes = ByteArray(16) { i -> hex.substring(2 * i, 2 * i + 2).toInt(16).toByte() }
+        val mask = ByteArray(18) { 0xFF.toByte() }
         val data = ByteArray(18).also { it[0] = 0x02; it[1] = 0x15 }
-        for (i in 0 until 16) data[2 + i] = hex.substring(2 * i, 2 * i + 2).toInt(16).toByte()
-        val filter = ScanFilter.Builder().setManufacturerData(0x004C, data, ByteArray(18) { 0xFF.toByte() }).build()
+        bytes.copyInto(data, 2)
+        val filters = listOf(ScanFilter.Builder().setManufacturerData(0x004C, data, mask).build())
         val best = java.util.concurrent.ConcurrentHashMap<String, Int>()
         val cb = object : ScanCallback() {
             override fun onScanResult(type: Int, r: ScanResult) {
@@ -59,7 +74,7 @@ object Beacons {
             }
         }
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        scanner.startScan(listOf(filter), settings, cb)
+        scanner.startScan(filters, settings, cb)
         try { Thread.sleep(SCAN_MS) } finally { scanner.stopScan(cb) }
         return best
     }

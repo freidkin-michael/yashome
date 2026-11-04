@@ -14,8 +14,8 @@ me = sys.modules["yashome_plugins.family"]
 mp = sys.modules["yashome_plugins.map"]
 REQ = SimpleNamespace(headers={})
 M = lambda n: "00:11:22:33:44:" + f"{n:02X}"     # placeholder MACs, built (the lint allows no other)
-ROOMS = [{"id": "r1", "name": "Salon", "devices": ["iotorero"]}, {"id": "r2", "name": "Bedroom", "devices": ["blaster:ir-blaster-2"]},
-         {"id": "r3", "name": "Yard", "devices": ["lockbridge-74f100"]}]
+ROOMS = [{"id": "r1", "name": "Salon", "devices": ["node-salon"]}, {"id": "r2", "name": "Bedroom", "devices": ["blaster:node-bed"]},
+         {"id": "r3", "name": "Yard", "devices": ["node-yard"]}]
 
 
 @pytest.fixture
@@ -24,13 +24,13 @@ def bc(monkeypatch, tmp_path):
     monkeypatch.setattr(me, "_beacon_macs", {})
     monkeypatch.setattr(me, "_near", {})
     monkeypatch.setattr(me, "_caller", lambda request: "phone1")
-    for k in ("iotorero", "blaster:ir-blaster-2", "lockbridge-74f100"):
+    for k in ("node-salon", "blaster:node-bed", "node-yard"):
         monkeypatch.setitem(core.DEVICES, k, {"id": k})
     monkeypatch.setattr(core, "get_rooms", lambda: ROOMS)
     monkeypatch.setattr(core, "served_room", lambda dev: next((r["id"] for r in ROOMS if dev in r["devices"]), ""))
-    placed = [{"kind": "device", "dev": "iotorero"}, {"kind": "device", "dev": "blaster:ir-blaster-2"}]   # not the lockbridge
+    placed = [{"kind": "device", "dev": "node-salon"}, {"kind": "device", "dev": "blaster:node-bed"}]   # not the lockbridge
     monkeypatch.setattr(mp, "_load", lambda: {"items": placed})
-    for node, mac in (("iotorero", M(1).lower()), ("ir-blaster-2", M(2)), ("lockbridge-74f100", M(3))):
+    for node, mac in (("node-salon", M(1).lower()), ("node-bed", M(2)), ("node-yard", M(3))):
         me._on_beacon([node, "beacon", "mac"], mac.encode(), True)
 
 
@@ -45,7 +45,7 @@ def test_one_uuid_made_once(bc):
 
 def test_the_loudest_placed_node_decides(bc):
     assert near((M(1), -70), (M(2).lower(), -55)) == "Bedroom"
-    assert me._near["phone1"]["node"] == "ir-blaster-2"
+    assert me._near["phone1"]["node"] == "node-bed"
 
 
 def test_a_node_off_the_map_counts_for_nothing(bc):
@@ -55,7 +55,7 @@ def test_a_node_off_the_map_counts_for_nothing(bc):
 
 def test_strangers_and_bad_readings_are_ignored(bc):
     assert near((M(9), -20), (M(2), 99)) is None
-    me._on_beacon(["ir-blaster-2", "beacon", "mac"], b"", True)                       # it sends no more
+    me._on_beacon(["node-bed", "beacon", "mac"], b"", True)                       # it sends no more
     assert near((M(2), -40)) is None
 
 
@@ -66,7 +66,7 @@ def test_the_dashboard_sees_the_room_while_fresh(bc, monkeypatch):
     assert me._near_now("phone1", now + me.NEAR_FRESH_S + 1) is None
     monkeypatch.setattr(me, "_dashboard_only", lambda request: None)
     out = me.family_beacon(REQ)
-    assert {n["node"]: n["room"] for n in out["nodes"]} == {"iotorero": "Salon", "ir-blaster-2": "Bedroom", "lockbridge-74f100": None}
+    assert {n["node"]: n["room"] for n in out["nodes"]} == {"node-salon": "Salon", "node-bed": "Bedroom", "node-yard": None}
 
 
 def test_only_a_family_phone_asks(bc, monkeypatch):
@@ -76,3 +76,11 @@ def test_only_a_family_phone_asks(bc, monkeypatch):
             call()
         assert e.value.status_code == 404
     assert ("POST", "/api/family/me/near") in me._OPEN_FOR_RESTRICTED and ("GET", "/api/family/me/beacons") in me._OPEN_FOR_RESTRICTED
+
+
+def test_phones_in_rooms_lists_fresh_rooms_only(bc, monkeypatch):
+    monkeypatch.setattr(me, "_load", lambda: {"phone1": {"name": "Anna"}})
+    near((M(1), -60))
+    now = time.time()
+    assert me.phones_in_rooms(now) == [{"uid": "phone1", "name": "Anna", "room_id": "r1"}]
+    assert me.phones_in_rooms(now + me.NEAR_FRESH_S + 1) == []

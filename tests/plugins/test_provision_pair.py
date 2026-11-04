@@ -21,7 +21,7 @@ int main() {
 }
 """
 FORM = "code=ABCDEFGH&house_id=yashome&mqtt_host=192.0.2.10&mqtt_port=1883&mqtt_user=dev-x&mqtt_password=p%26q"
-GOOD = f"lockbridge-74f100-setup|00:11:22:33:44:55|ABCDEFGH|a1b2|{FORM}"
+GOOD = f"air-3f2a1c-setup|00:11:22:33:44:55|ABCDEFGH|a1b2|{FORM}"
 
 
 @pytest.fixture(scope="module")
@@ -41,13 +41,13 @@ def run(tmp_path_factory):
 
 def test_a_good_command_parses_and_the_result_has_no_form(run):
     (r,) = run(GOOD)
-    assert r["ok"] and r["detail"] == "" and r["ap"] == "lockbridge-74f100-setup" and r["id"] == "a1b2"
+    assert r["ok"] and r["detail"] == "" and r["ap"] == "air-3f2a1c-setup" and r["id"] == "a1b2"
     assert r["status"] == 200 and json.loads(r["reply"]) == {"node": "x"}
     assert "mqtt_password" not in json.dumps(r)
 
 
 @pytest.mark.parametrize("bad,why", [
-    ("lockbridge-74f100|AA:BB:CC:DD:EE:FF|ABCDEFGH|a1|code=1", "AP must be"),
+    ("air-3f2a1c|AA:BB:CC:DD:EE:FF|ABCDEFGH|a1|code=1", "AP must be"),
     ("x-setup|00:11:22:33:44|ABCDEFGH|a1|code=1", "bssid"),
     ("x-setup||ABCDEFGH|a1|code=1", "bssid"),
     ("x-setup|AA:BB:CC:DD:EE:FF|abcdefgh|a1|code=1", "pairing code"),

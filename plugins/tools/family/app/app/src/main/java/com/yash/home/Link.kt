@@ -50,6 +50,7 @@ object Link {
         ctx.getSharedPreferences("yash", Context.MODE_PRIVATE).edit().putLong("pull_ack", r.optLong("t", 0L)).apply()
         HomeApi.adopt(ctx, r.optString("srv"))                       // the house got another address for the phones: move to it
         LogOutbox.flush(ctx)                                         // the house answered: a log that waited goes now
+        Beacons.tick(ctx)        // last, after the commands: any pull of any phone, at most once a minute (Beacons.EVERY_MS)
     }
     private val NET = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 

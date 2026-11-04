@@ -1703,6 +1703,19 @@ def _near_now(uid: str, now: float):
     return n if n and now - n["ts"] < NEAR_FRESH_S else None
 
 
+def phones_in_rooms(now: float) -> list:
+    """[{uid, name, room_id}]: the phones placed in a room by the beacons they hear, fresh only (the map draws them)."""
+    with _lock:
+        uids = list(_near)
+    names = _load()
+    out = []
+    for uid in uids:
+        n = _near_now(uid, now)
+        if n and n.get("room_id"):
+            out.append({"uid": uid, "name": str((names.get(uid) or {}).get("name") or uid), "room_id": n["room_id"]})
+    return out
+
+
 @core.app.get("/api/family/beacon")
 def family_beacon(request: Request):
     """For the firmware builds: the house's beacon UUID; and which nodes send and where they stand."""

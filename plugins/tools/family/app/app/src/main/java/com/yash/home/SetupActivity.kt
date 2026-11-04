@@ -114,7 +114,10 @@ class SetupActivity : AppCompatActivity() {
         handleLink(intent)
     }
 
-    override fun onResume() { super.onResume(); refresh() }
+    override fun onResume() {
+        super.onResume(); refresh()
+        findViewById<TextView>(R.id.beacon_state).text = Beacons.state(this)   // e.g. after the permission was granted
+    }
 
     private fun setupLanguage() {
         val current = androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().toLanguageTags()
@@ -141,10 +144,14 @@ class SetupActivity : AppCompatActivity() {
     /** Room finding by the house beacons: off by default; on asks Android for the scan permission (12+: Bluetooth, else location). */
     private fun setupBeacons() {
         val sw = findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.beacon_room)
+        val st = findViewById<TextView>(R.id.beacon_state)
         sw.isChecked = Beacons.enabled(this)
+        st.text = Beacons.state(this)
         sw.setOnCheckedChangeListener { _, on ->
             Beacons.setEnabled(this, on)
             if (on && !Beacons.allowed(this)) requestPermissions(arrayOf(Beacons.permission()), 11)
+            st.text = Beacons.state(this)
+            if (on) PullWorker.enqueue(this, false)                 // a first scan now, not at the next pull
         }
     }
 
