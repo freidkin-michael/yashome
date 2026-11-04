@@ -2,6 +2,7 @@
 their cards, say/play/stop/volume (API, MQTT home/cmd/<id>/say|play|stop|volume, the stateless channels), the stop and the listening
 chime on a wake and the reply to the satellite that heard (voice/heard from the voice service)."""
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -15,7 +16,7 @@ from typing import Optional
 
 from fastapi import Body, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator
 
 import app as core
 
@@ -716,6 +717,32 @@ class ConfigBody(core.Body):
     big_url: Optional[str] = Field(default=None, pattern=URL_RE)         # the big model's Ollama on another computer ("" = none)
     big_health: Optional[str] = Field(default=None, pattern=URL_RE)      # its health: {state, loaded}
     tv_device: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9._-]{0,64}$")   # the TV of the TV commands ("" = none)
+    # listening and recognition (Advanced): voice-vad applies each one while it runs; the bounds are its own (TUNABLES there)
+    vad_gain: Optional[float] = Field(default=None, ge=1, le=50)         # gain of the sound the speech detector judges
+    norm_peak: Optional[float] = Field(default=None, ge=1000, le=32767)  # a phrase is raised to this peak for the recogniser
+    vad_aggr: Optional[int] = Field(default=None, ge=0, le=3)            # speech detector strictness (webrtcvad mode)
+    pad_ms: Optional[int] = Field(default=None, ge=90, le=3000)          # speech in a row that starts a phrase
+    max_ms: Optional[int] = Field(default=None, ge=1000, le=30000)       # a phrase is cut after this
+    preroll_ms: Optional[int] = Field(default=None, ge=0, le=5000)       # the start of a satellite stream: its wake word
+    idle_timeout: Optional[int] = Field(default=None, ge=5, le=600)      # seconds a silent satellite connection is kept
+    room_window: Optional[float] = Field(default=None, ge=0, le=10)      # seconds: a second satellite of the room is a duplicate
+    vosk_minconf: Optional[float] = Field(default=None, ge=0, le=1)      # least confidence of the command recognition
+    vosk_agree: Optional[float] = Field(default=None, ge=0, le=1)        # share of command words the free pass also hears
+    nowake_peers: Optional[list[str]] = Field(default=None, max_length=40)   # addresses that check the wake word themselves
+
+    @field_validator("nowake_peers")
+    @classmethod
+    def _peers(cls, v):
+        """IP addresses only, one each."""
+        if v is None:
+            return v
+        out = []
+        for p in v:
+            try:
+                out.append(str(ipaddress.ip_address(str(p).strip())))
+            except ValueError:
+                raise ValueError(f"nowake_peers: {str(p)[:45]!r} is not an IP address")
+        return sorted(set(out))
 
 
 def _voice_config() -> dict:
@@ -724,6 +751,8 @@ def _voice_config() -> dict:
 
 
 CONFIG_KEYS = set(ConfigBody.model_fields) - {"need_wake_peers"} | {"seeded", "need_wake_env"}
+LATE_SEED = {"vad_gain", "norm_peak", "vad_aggr", "pad_ms", "max_ms", "preroll_ms", "idle_timeout", "room_window", "vosk_minconf",
+             "vosk_agree", "nowake_peers"}                                    # fields a newer voice-vad seeds into a house seeded before
 for _k in set(_cfg["config"]) - CONFIG_KEYS:                                  # a field an older version stored (big_timeout): gone
     _cfg["config"].pop(_k)
 
@@ -793,7 +822,11 @@ def put_voice_config(request: Request, raw: dict = Body(...), seed: bool = False
     with _config_lock:
         conf = _cfg["config"]
         if seed:
-            if conf.get("seeded"):
+            if conf.get("seeded"):                                             # once; later only the listening fields never set
+                late = {k: v for k, v in vals.items() if k in LATE_SEED and k not in conf}
+                if late:
+                    conf.update(late)
+                    core.save_settings()
                 return _voice_config()
             peers = sorted({str(p) for p in body.need_wake_peers or ()})
             for s in _sats():

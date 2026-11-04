@@ -431,7 +431,7 @@ WAKE_ON_DEVICE = "*" in NOWAKE_IPS                    # Settings -> Voice "wake_
 AGGR     = int(os.environ.get("VA_AGGR", "2"))
 PAD_MS   = int(os.environ.get("VA_PAD_MS", "500"))   # pre-roll before VAD trigger; bigger = keeps the wake-word onset
 MAX_MS   = int(os.environ.get("VA_MAX_MS", "6000"))
-PREROLL_BYTES = int(os.environ.get("VA_PREROLL_MS", "1500")) * 32         # 16 kHz s16le: what a node sends first, before its stream reaches the live audio
+PREROLL_MS = int(os.environ.get("VA_PREROLL_MS", "1500"))                # what a node sends first, before its stream reaches the live audio
 NEEDWAKE_IPS = set(x.strip() for x in os.environ.get("VA_NEEDWAKE_IPS", "").split(",") if x.strip())   # trusted peers whose transcript must still hold a wake phrase (a tablet that wakes by mistake)
 # Reap a connection that has delivered no data for this long. The ESP satellite
 # streams continuously, so a live mic connection is never silent this long; a
@@ -500,6 +500,7 @@ def _save_capture(pcm):
 
 _rooms = {"at": 0.0, "by_ip": {}}
 _gate = None
+ROOM_WINDOW = float(os.environ.get("VA_ROOM_WINDOW", "1.5"))     # s: a second satellite of the room within it is a duplicate
 
 
 def _room_of(ip):
@@ -519,7 +520,8 @@ def _admit(ip):
     global _gate
     import voice_room
     if _gate is None:
-        _gate = voice_room.RoomGate(float(os.environ.get("VA_ROOM_WINDOW", "1.5")))
+        _gate = voice_room.RoomGate(ROOM_WINDOW)
+    _gate.window = ROOM_WINDOW                                                 # the page may change it while the service runs
     room = _room_of(ip)
     ok = _gate.admit(room, ip, time.time())
     if not ok:
@@ -600,6 +602,22 @@ VARIANT = re.compile(r"[a-z\u0430-\u044f\u0451]{3,20}\*|[a-z\u0430-\u044f\u0451]
 MODEL = re.compile(r"[A-Za-z0-9._:/-]{0,80}")
 URL = re.compile(r"(https?://[A-Za-z0-9._:/\[\]-]{1,200})?")          # as the page asks; "" = off
 ID = re.compile(r"[A-Za-z0-9._-]{0,64}")
+# The listening and recognition fields of the page: field -> (global, type, low, high), the same bounds as the page's.
+# The env above is only their first value (the seed); all of them apply while the service runs, none needs a restart.
+TUNABLES = {"vad_gain": ("VAD_GAIN", float, 1, 50), "norm_peak": ("NORM_PEAK", float, 1000, 32767), "vad_aggr": ("AGGR", int, 0, 3),
+            "pad_ms": ("PAD_MS", int, 90, 3000), "max_ms": ("MAX_MS", int, 1000, 30000), "preroll_ms": ("PREROLL_MS", int, 0, 5000),
+            "idle_timeout": ("IDLE_TO", int, 5, 600), "room_window": ("ROOM_WINDOW", float, 0, 10),
+            "vosk_minconf": ("VOSK_MINCONF", float, 0, 1), "vosk_agree": ("VOSK_AGREE", float, 0, 1)}
+TUNE_KEYS = tuple(TUNABLES) + ("nowake_peers",)
+
+
+def _ip_ok(v):
+    import ipaddress
+    try:
+        ipaddress.ip_address(v)
+        return True
+    except ValueError:
+        return False
 
 
 def _env_config():
@@ -631,6 +649,12 @@ def _env_config():
         out["tv_device"] = TV_DEVICE
     for k, m in (("llm_model", LLM_MODEL), ("big_model", BIG_MODEL)):
         (out.__setitem__(k, m) if MODEL.fullmatch(m) else fit.append("%s %r dropped" % (k, m)))
+    for k, (g, typ, lo, hi) in TUNABLES.items():
+        out[k] = typ(bound(k, globals()[g], lo, hi))
+    peers = sorted(p for p in NOWAKE_IPS if _ip_ok(p))                       # "*" is wake_on_device
+    if len(peers) != len(NOWAKE_IPS - {"*"}) or len(peers) > 40:
+        fit.append("nowake addresses %s -> %s" % (sorted(NOWAKE_IPS), peers[:40]))
+    out["nowake_peers"] = peers[:40]
     if fit:
         print("[vad] settings seed fitted to the page: %s" % "; ".join(fit), flush=True)
     return out
@@ -640,7 +664,7 @@ def apply_config(c):
     """Take the page's values (a field that is absent keeps the current one). A changed model reaches the live clients and is warmed at once;
     smart answers turned off stop the big model's poller (the other PC is left alone), turned on start the models again."""
     global WAKE, WAKE_MAXDIST, WAKE_PREFIX, LLM_ON, LLM_MODEL, BIG_MODEL, LLM_TIMEOUT, LLM_CONFIRM_ALL_OFF, ASK_TTL, NEEDWAKE_IPS, HOUSE_LANG
-    global LLM_URL, BIG_URL, BIG_HEALTH, WAKE_ON_DEVICE, TV_DEVICE
+    global LLM_URL, BIG_URL, BIG_HEALTH, WAKE_ON_DEVICE, TV_DEVICE, NOWAKE_IPS, pad_frames
     import voice_rules
     was_on, was_model, was_urls = LLM_ON, LLM_MODEL, (LLM_URL, BIG_URL, BIG_HEALTH)
     LLM_URL, BIG_URL, BIG_HEALTH = (str(c.get(k, v) or "") for k, v in (("llm_url", LLM_URL), ("big_url", BIG_URL), ("big_health", BIG_HEALTH)))
@@ -661,6 +685,19 @@ def apply_config(c):
     if c.get("seeded") and isinstance(c.get("need_wake"), list):          # before the seed no satellite carries the mark yet
         NEEDWAKE_IPS = set(map(str, c["need_wake"]))
     HOUSE_LANG = str(c.get("lang") or HOUSE_LANG)
+    was_aggr = AGGR
+    for k, (g, typ, lo, hi) in TUNABLES.items():                             # the page checked them; out of bounds is clamped all the same
+        try:
+            v = typ(c[k])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(v):
+            globals()[g] = min(max(v, typ(lo)), typ(hi))
+    pad_frames = max(1, PAD_MS // 30)
+    if vad is not None and AGGR != was_aggr:
+        vad.set_mode(AGGR)
+    if isinstance(c.get("nowake_peers"), list):
+        NOWAKE_IPS = {str(p) for p in c["nowake_peers"] if _ip_ok(str(p))}
     if (LLM_URL, BIG_URL, BIG_HEALTH) != was_urls:                         # another model host: the clients are made again
         with _brains_lock:
             if _llm["brains"] is not None:
@@ -686,11 +723,17 @@ def apply_config(c):
         threading.Thread(target=_llm_start, daemon=True, name="llm-start").start()
 
 
+_late_seed = {"sent": False}
+
+
 def config_tick():
-    """One read of the page's values (the seed first when the house has none) -> the config applied."""
+    """One read of the page's values (the seed first when the house has none) -> the config applied. A house seeded before
+    the listening fields existed gets them by one more seed, at most once a run: a plug-in that keeps them out is not asked again."""
     base = AC_API.rsplit("/", 1)[0]
     c = requests.get(base + "/voice/config", headers=_AUTH, timeout=4).json()
-    if isinstance(c, dict) and "lang" in c and not c.get("seeded"):
+    late = isinstance(c, dict) and c.get("seeded") and any(k not in c for k in TUNE_KEYS) and not _late_seed["sent"]
+    if isinstance(c, dict) and "lang" in c and (not c.get("seeded") or late):
+        _late_seed["sent"] = bool(late or _late_seed["sent"])
         c = requests.put(base + "/voice/config", params={"seed": 1}, headers=_AUTH, json=_env_config(), timeout=4).json()
     if not (isinstance(c, dict) and "lang" in c):                         # an error (the plug-in is older or off, a refused seed): nothing changes
         raise ValueError("no voice config: %s" % str(c)[:200])
@@ -705,9 +748,9 @@ def _config_loop():
             c = config_tick()
             err = None
             if c != last:
-                print("[vad] settings: wake=%r maxdist=%d prefix=%r variants=%d llm=%s model=%s big=%s ask_ttl=%.0f lang=%s need_wake=%s" % (
+                print("[vad] settings: wake=%r maxdist=%d prefix=%r variants=%d llm=%s model=%s big=%s ask_ttl=%.0f lang=%s need_wake=%s %s" % (
                     WAKE, WAKE_MAXDIST, WAKE_PREFIX, len(c.get("wake_variants") or ()), LLM_ON, LLM_MODEL, BIG_MODEL, ASK_TTL, HOUSE_LANG,
-                    sorted(NEEDWAKE_IPS)), flush=True)
+                    sorted(NEEDWAKE_IPS), " ".join("%s=%s" % (k, globals()[g]) for k, (g, *_r) in TUNABLES.items())), flush=True)
             last = c
         except Exception as e:                                                 # noqa: BLE001  the dashboard is restarting: keep the values
             why = "%s: %s" % (type(e).__name__, e)
@@ -1581,6 +1624,8 @@ def process(chunk, st):
         st["rx"] = st.get("rx", 0) + FBYTES
         is_sp = vad.is_speech(vad_frame(raw), RATE)
         if not st["triggered"]:
+            if st["ring"].maxlen != pad_frames:                                # the page changed the start length: this stream takes it now
+                st["ring"] = collections.deque(st["ring"], maxlen=pad_frames)
             st["ring"].append((raw, is_sp))
             if sum(1 for _, s in st["ring"] if s) > 0.9 * st["ring"].maxlen:
                 st["triggered"] = True
@@ -1597,7 +1642,7 @@ def process(chunk, st):
             over = (len(st["voiced"]) // 2) * 1000 // RATE >= MAX_MS
             st["quiet"] = 0 if is_sp else st.get("quiet", 0) + 1
             import voice_rules
-            if is_sp and st["rx"] > PREROLL_BYTES:                     # speech after the node's preroll: the command has begun
+            if is_sp and st["rx"] > PREROLL_MS * 32:                        # speech after the preroll (32 bytes a ms): the command began
                 st["cmd_ms"] = st.get("cmd_ms", 0) + 30
             if st["quiet"] >= voice_rules.end_quiet_frames(st.get("cmd_ms", 0)) or over:
                 st["done"] = True                                       # the node ends its own stream: closing it here left the ReSpeaker mic on the I2S bus (no reply)

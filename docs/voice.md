@@ -137,9 +137,14 @@ reads it every 10 s.
   `need_wake`. A save without the field keeps it.
 - `llm_url`, `big_url`, `big_health`: the model hosts ("" = off); `wake_on_device`: the satellites check the wake word
   themselves (a satellite with `need_wake` still needs it in the phrase); `tv_device`: the TV of the TV commands ("" = none).
+- Listening and recognition (Advanced): `vad_gain` (1..50), `vad_aggr` (speech detector strictness, 0..3), `norm_peak`
+  (1000..32767), `pad_ms` (speech that starts a phrase, 90..3000), `max_ms` (longest phrase, 1000..30000), `preroll_ms`
+  (the wake word part of a satellite stream, 0..5000), `room_window` (s, 0..10), `idle_timeout` (s, 5..600),
+  `vosk_minconf` and `vosk_agree` (0..1), `nowake_peers` (up to 40 addresses that check the wake word themselves). Each
+  applies while the service runs; a value out of bounds is refused (422).
 - `lang` in the GET is the house language (Settings -> House language): the answers' language.
 - The voice service's first read seeds every field once from what it runs (`PUT ?seed=1`). A page save before that is
-  refused (409).
+  refused (409). A house seeded before the listening fields existed gets those, and only those, by one more seed.
 
 ## Ask the house
 
@@ -199,15 +204,16 @@ there is a field. The MQTT and dashboard keys (`MQTT_*`, `DASHBOARD_TOKEN`) are 
 | `VA_CAPTURES / VA_CAPTURES_DIR / VA_CAPTURES_KEEP` | 0, /house/captures, 200 | keep raw utterances for debugging (off) |
 | `VA_VOSK_DIR` | /vosk | the Vosk models (volume voice-vosk) |
 | `VA_WAKE / VA_WAKE_PREFIX / VA_WAKE_VARIANTS / VA_WAKE_MAXDIST` | the house's wake word, 3 | the wake word, its accepted prefix and spellings, edit distance |
-| `VA_NOWAKE_IPS / VA_NEEDWAKE_IPS` | empty | per-address wake gate; Settings -> Voice (wake on device, per satellite) set them |
+| `VA_NOWAKE_IPS / VA_NEEDWAKE_IPS` | empty | first value of the per-address wake gate (`*` = wake on device); set in Settings -> Voice |
 | `VA_LLM_URL / VA_LLM_MODEL / VA_LLM_THREADS / VA_LLM_TIMEOUT` | Settings -> Voice, 4, 5 | the house's small model for the LLM fallback |
 | `VA_BIG_URL / VA_BIG_HEALTH / VA_BIG_MODEL / VA_BIG_POLL` | Settings -> Voice, 30 | the big model on another computer and its health |
 | `VA_LLM_CONFIRM_ALL_OFF` | 1 | ask before an LLM-made 'everything off' |
 | `VA_ASK_TTL` | 12 | seconds a question waits for the answer |
-| `VA_AGGR / VA_VAD_GAIN / VA_NORM_PEAK` | 2, 12, 29000 | voice activity detection aggressiveness, its gain, the utterance peak |
-| `VA_PAD_MS / VA_PREROLL_MS / VA_MAX_MS / VA_IDLE_TIMEOUT` | 500, 1500, 6000, 30 | audio around an utterance, its maximum, an idle stream's timeout |
-| `VA_ROOM_WINDOW` | 1.5 | seconds in which two satellites hearing one phrase are one phrase |
-| `VA_VOSK_AGREE / VA_VOSK_MINCONF / VA_VOSK_GUARD` | 0.7, 0.5, 1 | how sure the recognizer must be |
+| `VA_AGGR / VA_VAD_GAIN / VA_NORM_PEAK` | 2, 12, 29000 | first value of the speech detector strictness, its gain, the utterance peak; set in Settings -> Voice |
+| `VA_PAD_MS / VA_PREROLL_MS / VA_MAX_MS / VA_IDLE_TIMEOUT` | 500, 1500, 6000, 30 | first value of the audio around an utterance, its maximum, an idle stream's timeout; set in Settings -> Voice |
+| `VA_ROOM_WINDOW` | 1.5 | first value of the seconds in which two satellites hearing one phrase are one phrase; set in Settings -> Voice |
+| `VA_VOSK_AGREE / VA_VOSK_MINCONF` | 0.7, 0.5 | first value of how sure the recognizer must be; set in Settings -> Voice |
+| `VA_VOSK_GUARD` | 1 | check the grammar pass against the free pass |
 | `VOICE_TTS_PORT / VOICE_TTS_DATA / VOICE_TTS_MODELS / VOICE_TTS_THREADS` | 8092, /data, /models, 2 | the TTS server inside the container |
 | `VOICE_TTS_KEY / VOICE_TTS_OPEN` | empty | the TTS key (a TTS on another computer); open only for tests |
 | `CLOCK_LANG` | ru | the language until the house says its own |

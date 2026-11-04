@@ -121,3 +121,87 @@ def test_no_house_of_its_own_in_the_service(vad):
     assert '"VA_VOSK_DIR", "/vosk"' in src["voice_vosk.py"]                                  # /models is the TTS's volume
     assert '"/house/wake-samples"' in src["voice_record.py"] and '"/house/wake_phrases.json"' in src["voice_record.py"]
     assert '"/house/phraselog"' in src["voice_phraselog.py"] and '"/house/voice_glossary.json"' in src["voice_state.py"]
+
+
+def _tune_state(vad):
+    return {g: getattr(vad, g) for g, *_r in vad.TUNABLES.values()} | {"NOWAKE_IPS": vad.NOWAKE_IPS, "pad_frames": vad.pad_frames}
+
+
+def test_the_listening_fields_of_the_page_apply_while_the_service_runs(vad):
+    with mock.patch.multiple(vad, **_tune_state(vad)), mock.patch.object(vad, "vad", mock.Mock()) as det:
+        vad.apply_config({"vad_gain": 8.5, "norm_peak": 25000, "vad_aggr": 3, "pad_ms": 300, "max_ms": 8000, "preroll_ms": 1200,
+                          "idle_timeout": 60, "room_window": 2.0, "vosk_minconf": 0.6, "vosk_agree": 0.8, "nowake_peers": ["192.0.2.5"]})
+        assert (vad.VAD_GAIN, vad.NORM_PEAK, vad.AGGR, vad.PAD_MS, vad.MAX_MS, vad.PREROLL_MS, vad.IDLE_TO, vad.ROOM_WINDOW,
+                vad.VOSK_MINCONF, vad.VOSK_AGREE) == (8.5, 25000, 3, 300, 8000, 1200, 60, 2.0, 0.6, 0.8)
+        assert vad.pad_frames == 10 and vad.NOWAKE_IPS == {"192.0.2.5"}
+        det.set_mode.assert_called_once_with(3)                                               # the detector takes its strictness at once
+        vad.apply_config({"vad_gain": 500, "max_ms": "x", "vosk_agree": float("nan")})        # clamped, a bad one skipped
+        assert (vad.VAD_GAIN, vad.MAX_MS, vad.VOSK_AGREE) == (50, 8000, 0.8) and det.set_mode.call_count == 1
+        st = vad.new_state()
+        assert st["ring"].maxlen == 10
+        vad.apply_config({"pad_ms": 600})
+        with mock.patch.object(vad, "_admit", return_value=True), mock.patch.object(vad, "vad_frame", lambda raw: raw):
+            det.is_speech.return_value = False
+            vad.process(b"\0" * vad.FBYTES, st)
+        assert st["ring"].maxlen == 20                                                        # a running stream takes the new length
+
+
+def test_the_room_window_of_the_page_is_the_gates(vad):
+    with mock.patch.multiple(vad, ROOM_WINDOW=0.5, _gate=None), mock.patch.object(vad, "_room_of", return_value="hall"):
+        assert vad._admit("192.0.2.1") and not vad._admit("192.0.2.2")
+        vad.ROOM_WINDOW = 0.0
+        assert vad._admit("192.0.2.2")                                                         # 0 = every satellite of the room is taken
+
+
+def test_the_seed_carries_the_listening_fields_fitted_to_the_page(vad):
+    with mock.patch.multiple(vad, VAD_GAIN=200.0, AGGR=2, NOWAKE_IPS={"*", "192.0.2.5", "tablet"}):
+        seed = vad._env_config()
+    assert (seed["vad_gain"], seed["vad_aggr"], seed["nowake_peers"]) == (50, 2, ["192.0.2.5"])
+    assert set(vad.TUNE_KEYS) <= set(seed)
+
+
+def test_a_house_without_the_listening_fields_is_seeded_again(vad):
+    got = {"lang": "ru", "seeded": True, "wake": "x"}
+    put = mock.Mock(return_value=mock.Mock(json=lambda: {**got, **{k: None for k in vad.TUNE_KEYS}}))
+    req = mock.Mock(get=mock.Mock(return_value=mock.Mock(json=lambda: got)), put=put)
+    with mock.patch.object(vad, "requests", req), mock.patch.object(vad, "apply_config"), mock.patch.dict(vad._late_seed, sent=False):
+        vad.config_tick()
+        assert put.call_count == 1 and put.call_args.kwargs["params"] == {"seed": 1}
+        got.update({k: 1 for k in vad.TUNE_KEYS})
+        vad.config_tick()
+        assert put.call_count == 1                                                            # all there: only the read
+
+
+def test_the_late_seed_is_sent_once_a_run_even_when_the_plugin_keeps_a_field_out(vad):
+    got = {"lang": "ru", "seeded": True}
+    put = mock.Mock(return_value=mock.Mock(json=lambda: got))                                # an older plug-in: the fields stay absent
+    req = mock.Mock(get=mock.Mock(return_value=mock.Mock(json=lambda: got)), put=put)
+    with mock.patch.object(vad, "requests", req), mock.patch.object(vad, "apply_config"), mock.patch.dict(vad._late_seed, sent=False):
+        for _ in range(3):
+            vad.config_tick()
+    assert put.call_count == 1
+
+
+def test_the_service_and_the_page_know_the_same_listening_fields():
+    import re
+    with open(os.path.join(VOICE, "__init__.py"), encoding="utf-8") as f:
+        src = f.read()
+    late = re.search(r"LATE_SEED = \{([^}]*)\}", src).group(1)
+    assert set(re.findall(r'"([a-z_]+)"', late)) == set(vad_keys())
+
+
+def vad_keys():
+    with open(os.path.join(VAD, "voice_vad.py"), encoding="utf-8") as f:
+        src = f.read()
+    import re
+    table = re.search(r"TUNABLES = \{(.*?)\}\n", src, re.S).group(1)
+    return re.findall(r'"([a-z_]+)": \(', table) + ["nowake_peers"]
+
+
+def test_an_env_star_stays_wake_on_device_after_the_page_sends_the_addresses(vad):
+    with mock.patch.multiple(vad, NOWAKE_IPS={"*"}, NEEDWAKE_IPS=set(), WAKE_ON_DEVICE=True, LLM_URL="", BIG_URL="", BIG_HEALTH=""), \
+            mock.patch.object(vad.threading, "Thread"):
+        seed = vad._env_config()
+        assert (seed["wake_on_device"], seed["nowake_peers"]) == (True, [])                    # the "*" travels as the switch
+        vad.apply_config({"wake_on_device": seed["wake_on_device"], "nowake_peers": seed["nowake_peers"]})
+        assert vad.NOWAKE_IPS == set() and vad.wake_checked_on_device("192.0.2.8")         # still trusted without the wake word

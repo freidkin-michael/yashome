@@ -988,3 +988,44 @@ def test_the_voice_service_settings_that_were_its_env_lines_are_kept_and_checked
         assert c.put("/api/voice/config", headers=HOUSE, json=bad).status_code == 422, bad
     r = c.put("/api/voice/config", headers=HOUSE, json={"llm_url": "", "tv_device": ""}).json()
     assert (r["llm_url"], r["tv_device"]) == ("", "")                                       # empty = off
+
+
+TUNE = {"vad_gain": 8.5, "norm_peak": 25000, "vad_aggr": 3, "pad_ms": 300, "max_ms": 8000, "preroll_ms": 1200, "idle_timeout": 60,
+        "room_window": 2.0, "vosk_minconf": 0.6, "vosk_agree": 0.8, "nowake_peers": ["192.0.2.7", " 192.0.2.5", "192.0.2.7"]}
+
+
+def test_the_listening_fields_saved_on_the_page_reach_what_the_voice_service_reads(conf):
+    conf.put("/api/voice/config?seed=1", headers=HOUSE, json=SEED)
+    r = conf.put("/api/voice/config", headers=HOUSE, json=TUNE)
+    assert r.status_code == 200
+    got = conf.get("/api/voice/config", headers=HOUSE).json()                             # what voice-vad reads every 10 s
+    assert {k: got[k] for k in TUNE} == {**TUNE, "nowake_peers": ["192.0.2.5", "192.0.2.7"]}
+    r = conf.put("/api/voice/config", headers=HOUSE, json={"vad_gain": 12}).json()
+    assert (r["vad_gain"], r["max_ms"]) == (12, 8000)                                       # a field left out stays
+
+
+def test_a_listening_field_out_of_its_bounds_is_refused(conf):
+    conf.put("/api/voice/config?seed=1", headers=HOUSE, json={**SEED, **TUNE})
+    for bad in ({"vad_gain": 0.5}, {"vad_gain": 51}, {"norm_peak": 999}, {"norm_peak": 40000}, {"vad_aggr": -1}, {"vad_aggr": 4},
+                {"pad_ms": 80}, {"pad_ms": 3001}, {"max_ms": 999}, {"max_ms": 30001}, {"preroll_ms": -1}, {"preroll_ms": 5001},
+                {"idle_timeout": 4}, {"idle_timeout": 601}, {"room_window": -0.1}, {"room_window": 10.5}, {"vosk_minconf": 1.1},
+                {"vosk_agree": -0.1}, {"pad_ms": 300.5}, {"vad_gain": "loud"}, {"nowake_peers": ["kitchen"]}, {"nowake_peers": ["192.0.2.1"] * 41}):
+        assert conf.put("/api/voice/config", headers=HOUSE, json=bad).status_code == 422, bad
+    assert conf.get("/api/voice/config", headers=HOUSE).json()["vad_gain"] == 8.5               # nothing of a refused save is kept
+
+
+def test_a_house_seeded_before_gets_the_listening_fields_once_and_nothing_else(conf):
+    conf.put("/api/voice/config?seed=1", headers=HOUSE, json=SEED)
+    conf.put("/api/voice/config", headers=HOUSE, json={"wake": "домовой"})   # i18n
+    r = conf.put("/api/voice/config?seed=1", headers=HOUSE, json={**SEED, **TUNE, "vad_gain": 99, "tv_device": "tv_9"}).json()
+    assert r["wake"] == "домовой" and "tv_device" not in r                   # i18n: what was set, and what is not a listening field, stay
+    assert "vad_gain" not in r and r["max_ms"] == 8000                                     # a value out of bounds is dropped, the others taken
+    r = conf.put("/api/voice/config?seed=1", headers=HOUSE, json={**TUNE, "max_ms": 9000}).json()
+    assert (r["max_ms"], r["vad_gain"]) == (8000, 8.5)                                    # a field once seeded stays; one never set is filled
+
+
+def test_after_the_late_seed_the_read_has_every_listening_field_an_empty_list_too(conf):
+    conf.put("/api/voice/config?seed=1", headers=HOUSE, json=SEED)
+    conf.put("/api/voice/config?seed=1", headers=HOUSE, json={**SEED, **TUNE, "nowake_peers": []})
+    got = conf.get("/api/voice/config", headers=HOUSE).json()
+    assert me.LATE_SEED <= set(got) and got["nowake_peers"] == []                          # voice-vad finds them all: it seeds no more

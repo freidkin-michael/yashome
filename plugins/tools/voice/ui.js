@@ -259,9 +259,22 @@
       ${row('TV of the voice commands', 'The TV that "turn on the TV" and the volume commands drive', `<select class="askin" data-c="tv_device">${tvs.map(([v, n]) => `<option value="${esc(v)}"${v === (c.tv_device || '') ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`)}
       ${row('Wait for the model (s)', '', num('llm_timeout', 1, 60, 0.5))}
       ${row('A question waits (s)', 'How long the house waits for yes or no', num('ask_ttl', 3, 120, 1))}
+      <div class="bindcaption">${esc(i18n('Listening and recognition'))}</div>
+      ${row('Speech detection gain', 'The sound is raised this much before it is judged as speech; more = a quiet voice still counts', num('vad_gain', 1, 50, 'any'))}
+      ${row('Speech detection strictness', '0 = most sounds count as speech, 3 = only clear speech', num('vad_aggr', 0, 3, 1))}
+      ${row('Loudness for the recogniser', 'A phrase is raised to this peak before recognition (32767 = full scale)', num('norm_peak', 1000, 32767, 1))}
+      ${row('Speech to start a phrase (ms)', 'This much speech in a row starts a phrase; it is kept as its start', num('pad_ms', 90, 3000, 10))}
+      ${row('Longest phrase (ms)', 'A phrase is cut after this', num('max_ms', 1000, 30000, 100))}
+      ${row('Wake word part of a stream (ms)', 'A satellite first sends the wake word it heard; speech after this is the command', num('preroll_ms', 0, 5000, 100))}
+      ${row('Same room (s)', 'Another satellite of the room that starts within this time is ignored', num('room_window', 0, 10, 'any'))}
+      ${row('Close a silent connection (s)', 'A satellite connection that sends nothing this long is closed', num('idle_timeout', 5, 600, 1))}
+      ${row('Recognition confidence', 'The least confidence of a recognised command, 0 to 1; lower = more is taken', num('vosk_minconf', 0, 1, 0.05))}
+      ${row('Second pass agreement', 'The share of the command words the free recognition must also hear, 0 to 1', num('vosk_agree', 0, 1, 0.05))}
+      ${row('Addresses that check the wake word', 'Satellites at these addresses send only what follows their own wake word, comma separated', `<textarea class="askin" data-c="nowake_peers" rows="2">${esc((c.nowake_peers || []).join(', '))}</textarea>`)}
       </details>
       <div class="row" style="justify-content:flex-end;gap:6px"><span data-c="msg" class="bindcaption"></span><button class="dlg-btn primary" data-c="save">${esc(i18n('Save'))}</button></div>`;
     const q = f => box.querySelector(`[data-c="${f}"]`);
+    const TUNE = ['vad_gain', 'vad_aggr', 'norm_peak', 'pad_ms', 'max_ms', 'preroll_ms', 'room_window', 'idle_timeout', 'vosk_minconf', 'vosk_agree'];
     const out = () => { q('maxdist_out').textContent = q('wake_maxdist').value; };
     q('wake_maxdist').oninput = out; out();
     q('wake').oninput = () => { q('wake_maxdist').max = maxDist(q('wake').value.trim()); out(); };   // the range clamps its value itself
@@ -286,7 +299,7 @@
       Object.assign(c, n);
       if(!touched.has('wake')) q('wake_maxdist').max = maxDist(n.wake || '');
       for(const f of ['wake', 'wake_maxdist', 'wake_prefix', 'wake_variants', 'llm', 'llm_model', 'big_model', 'llm_timeout', 'confirm_all_off', 'ask_ttl',
-                      'wake_on_device', 'llm_url', 'big_url', 'big_health', 'tv_device']) setF(f, n[f]);
+                      'wake_on_device', 'llm_url', 'big_url', 'big_health', 'tv_device', ...TUNE, 'nowake_peers']) setF(f, n[f]);
       out();
       if(q('wait')) q('wait').remove();
       q('save').disabled = false;
@@ -300,13 +313,18 @@
       }
     }).catch(() => { /* the service is down: the current names stay */ });
     q('save').onclick = async () => {
+      const bad = [...box.querySelectorAll('input[type="number"]')].find(el => el.validity.badInput || el.validity.rangeUnderflow || el.validity.rangeOverflow);
+      if(bad){ bad.focus(); q('msg').textContent = `${i18n('Out of bounds')}: ${bad.min} - ${bad.max}`; return; }   // the server checks the same
       const n = f => q(f).value === '' ? null : Number(q(f).value);
       const body = {wake: q('wake').value.trim().toLowerCase() || null, wake_maxdist: Number(q('wake_maxdist').value), wake_prefix: q('wake_prefix').value.trim().toLowerCase(),
                     wake_variants: q('wake_variants').value.split(',').map(x => x.trim().toLowerCase()).filter(Boolean),
                     llm: q('llm').classList.contains('on'), llm_model: q('llm_model').value || null, big_model: q('big_model').value || null,
                     llm_timeout: n('llm_timeout'), confirm_all_off: q('confirm_all_off').classList.contains('on'), ask_ttl: n('ask_ttl'),
                     wake_on_device: q('wake_on_device').classList.contains('on'), llm_url: q('llm_url').value.trim(), big_url: q('big_url').value.trim(),
-                    big_health: q('big_health').value.trim(), tv_device: q('tv_device').value};
+                    big_health: q('big_health').value.trim(), tv_device: q('tv_device').value,
+                    nowake_peers: c.nowake_peers == null && !touched.has('nowake_peers') ? null    // not reported yet: left as it is
+                      : q('nowake_peers').value.split(',').map(x => x.trim()).filter(Boolean)};
+      for(const f of TUNE) body[f] = n(f);
       try {
         await Home.api('/api/voice/config', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
         for(const s of mics){
@@ -385,6 +403,27 @@
       {id: 'voiceset.alloff', screen: 'settings:voice', sel: '[data-c="confirm_all_off"]', at: 'label', title: 'Ask before "turn everything off"',
        text: 'When the model understood "turn everything off", the house asks first.'},
       {id: 'voiceset.askttl', screen: 'settings:voice', sel: '[data-c="ask_ttl"]', at: 'label', title: 'A question waits (s)', text: 'After it the question lapses and nothing is done.'},
+      {id: 'voiceset.vadgain', screen: 'settings:voice', sel: '[data-c="vad_gain"]', at: 'label', title: 'Speech detection gain',
+       text: 'Only for the decision whether a sound is speech; the phrase itself is not changed by it.'},
+      {id: 'voiceset.vadaggr', screen: 'settings:voice', sel: '[data-c="vad_aggr"]', at: 'label', title: 'Speech detection strictness',
+       text: 'Higher if noise starts phrases, lower if quiet commands are missed.'},
+      {id: 'voiceset.normpeak', screen: 'settings:voice', sel: '[data-c="norm_peak"]', at: 'label', title: 'Loudness for the recogniser',
+       text: 'Every phrase is made this loud before the recogniser hears it.'},
+      {id: 'voiceset.padms', screen: 'settings:voice', sel: '[data-c="pad_ms"]', at: 'label', title: 'Speech to start a phrase (ms)',
+       text: 'Longer: fewer false starts and the start of the wake word is kept; shorter: a short word is not missed.'},
+      {id: 'voiceset.maxms', screen: 'settings:voice', sel: '[data-c="max_ms"]', at: 'label', title: 'Longest phrase (ms)', text: 'What is said after this is not heard.'},
+      {id: 'voiceset.prerollms', screen: 'settings:voice', sel: '[data-c="preroll_ms"]', at: 'label', title: 'Wake word part of a stream (ms)',
+       text: 'How much sound a satellite keeps from before its wake. Speech after it counts as the command.'},
+      {id: 'voiceset.roomwindow', screen: 'settings:voice', sel: '[data-c="room_window"]', at: 'label', title: 'Same room (s)',
+       text: 'Two satellites of one room hear the same phrase: only the first one is taken. 0 = both are.'},
+      {id: 'voiceset.idle', screen: 'settings:voice', sel: '[data-c="idle_timeout"]', at: 'label', title: 'Close a silent connection (s)',
+       text: 'A satellite that lost its network leaves its connection open; it is closed after this.'},
+      {id: 'voiceset.minconf', screen: 'settings:voice', sel: '[data-c="vosk_minconf"]', at: 'label', title: 'Recognition confidence',
+       text: 'Below it the command recognition is not trusted and the free recognition is used.'},
+      {id: 'voiceset.agree', screen: 'settings:voice', sel: '[data-c="vosk_agree"]', at: 'label', title: 'Second pass agreement',
+       text: 'Higher: fewer wrong commands, more phrases not understood.'},
+      {id: 'voiceset.nowake', screen: 'settings:voice', sel: '[data-c="nowake_peers"]', at: 'label', title: 'Addresses that check the wake word',
+       text: 'For example 192.0.2.5. The switch above does the same for every satellite.'},
       {id: 'voiceset.save', screen: 'settings:voice', sel: '[data-c="save"]', title: 'Save', text: 'The voice service takes the settings within 10 s; nothing restarts.'},
     ],
   });
