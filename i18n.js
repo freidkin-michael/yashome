@@ -164,6 +164,7 @@ const I18N = {
     "The house checks itself: what it puts right, when it forgets a gone device": "Дом проверяет себя: что исправляет сам, когда забывает пропавшее устройство",
     "Forgotten": "Забытые",
     "Forget": "Забыть",
+    "its plug-in is off: it may come back": "его плагин выключен: он может вернуться",
     "Still named by: {0}": "Ещё упоминается в: {0}",
     "Nothing is left of gone devices.": "От пропавших устройств ничего не осталось.",
     "Devices that are gone but still have a name, a room or a place stored. Forget removes all of it; a rule that names one stays until you change it. The watchdog forgets them by itself after the days set on its page.": "Устройства, которых больше нет, но их имя, комната или место ещё хранятся. «Забыть» убирает всё это; правило, где оно упомянуто, остаётся, пока вы его не поменяете. Сторож забывает их сам через срок, заданный на его странице.",

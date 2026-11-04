@@ -456,7 +456,7 @@ def check_refs(now: float) -> dict:
     for dev, d in list(core.DEVICES.items()):
         _seen[dev] = [str(owners.get(dev) or ""), str(d.get("transport") or "")]
     days = _settings()["forget_days"]
-    orphans = {k: v for k, v in core.orphan_refs().items() if not k.startswith(core.VIRTUAL_PREFIXES)}
+    orphans = {k: v for k, v in core.orphan_refs().items() if not k.startswith(tuple(core.VIRTUAL_PREFIXES))}
     for d in (_missing, _gone_since):
         for k in [k for k in d if k not in orphans]:
             d.pop(k)
@@ -466,8 +466,8 @@ def check_refs(now: float) -> dict:
     for key in orphans:
         _missing[key] = _missing.get(key, 0) + 1
         since = _gone_since.setdefault(key, now)
-        if days and now - since >= days * 86400 and key in _seen:
-            if not _system_up(key):
+        if days and now - since >= days * 86400 and (key in _seen or core.plugin_off(key)):
+            if core.plugin_off(key) or not _system_up(key):
                 held += 1                                                   # its system is down: it may come back, nothing goes
             elif gone := core.prune_data_refs({key}):
                 _fix("refs", key, _msg((REF_FIX, ", ".join(f"{kind} {where}" for kind, _k, where in gone[:6]) + (" ..." if len(gone) > 6 else ""), int(days))))
@@ -476,7 +476,7 @@ def check_refs(now: float) -> dict:
         left = [p for p in (core.orphan_refs().get(key) or []) if p.split(":", 1)[0] not in core.data_ref_kinds]        # a rule, an automation: reported, never touched
         if left:
             found[f"ref:{key}"] = ("warn", key, _msg((REF_LEFT, key, ", ".join(left[:6])), hint=HINT_REF))
-    listed = [k for k, v in core.orphan_refs().items() if not k.startswith(core.VIRTUAL_PREFIXES) and any(p.split(":", 1)[0] in core.data_ref_kinds for p in v)]
+    listed = [k for k, v in core.orphan_refs().items() if not k.startswith(tuple(core.VIRTUAL_PREFIXES)) and any(p.split(":", 1)[0] in core.data_ref_kinds for p in v)]
     if listed:                                                                  # one row, however many: an outage must not flood the report
         m = _msg((FORGOT, len(listed)), *([(FORGOT_HELD, held, int(days))] if held else []), hint=HINT_FORGOT)
         found["forgotten"] = ("warn" if held else "info", "forgotten", {**m, "link": "devices/forgotten"})

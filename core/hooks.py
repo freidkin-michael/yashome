@@ -36,6 +36,7 @@ SETTINGS_SECTIONS: dict = {}  # settings.json key -> fn() returning what to pers
 BINDING_ACTIONS: dict = {}   # action -> {"validate": fn(body)->entry, "run": fn(b)->dict, "describe": fn(b)->then}
 ROOMS_OWNER: dict = {}       # {"create": fn(name)->room, "rename": fn(rid, name)->room, "delete": fn(rid)}: the plug-in the rooms are (the map)
 ON_ROOM_MOVE: list = []      # fn(dev_id, old_room_names, new_room_name) once a device came into a room (an automatic name follows it)
+VIRTUAL_PREFIXES: list = []  # an id prefix of a plug-in's map things that are no registry device ("panel:"): never a gone device
 MAP_THINGS: list = []        # fn() -> [{id, name, kind, room, online, members, detail}]: what of a plug-in stands somewhere and is no plain device (the map places it)
 MAP_LINKS: list = []         # fn() -> [{from, to, via, note}]: links a plug-in knows (a blaster drives an appliance, a panel widget a device)
 ROOM_REFS: list = []         # fn(rid) -> [{"kind", "name"}]: what of a plug-in names a room (a panel hangs in it, a satellite stands in it)

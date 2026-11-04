@@ -379,3 +379,4 @@ def _map_links() -> list:
 
 core.MAP_THINGS.append(_map_things)
 core.MAP_LINKS.append(_map_links)
+core.VIRTUAL_PREFIXES.append("panel:")        # a panel on the map is no registry device

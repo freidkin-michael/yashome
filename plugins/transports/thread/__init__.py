@@ -970,4 +970,5 @@ def _map_things() -> list:
 
 
 core.MAP_THINGS.append(_map_things)
+core.VIRTUAL_PREFIXES.append("thread:")       # a bare router on the map is no registry device
 

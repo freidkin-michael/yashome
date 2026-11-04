@@ -100,8 +100,9 @@ function stForgotten(box, quiet){
     const words = ps => [...new Set(ps.map(what))].join(' \u00b7 ');
     sc.innerHTML = `<div class="bindcaption" style="margin-bottom:8px">${escapeHtml(i18n('Devices that are gone but still keep a name, a room or a place here. Forget clears it.'))}</div>`
       + (items.length ? items.map(f => `<div class="row" style="flex-wrap:wrap"><span class="rlabel">${escapeHtml(f.name)}<br>
-        <span class="bindcaption">${escapeHtml([words(f.data), f.kept.length ? i18n('Still named by: {0}', [...new Set(f.kept.map(what))].join(', ')) : '', f.data.length ? '' : i18n('Nothing to forget: only a rule or a panel names it. Change that and it is gone.')].filter(Boolean).join(' \u00b7 '))}</span></span>
-        <span class="rval">${f.data.length ? `<button class="dlg-btn" data-fg="${escapeHtml(f.id)}">${escapeHtml(i18n('Forget'))}</button>`
+        <span class="bindcaption">${escapeHtml([f.plugin_off ? i18n(ST_PLUGIN_OFF) : '', words(f.data), f.kept.length ? i18n('Still named by: {0}', [...new Set(f.kept.map(what))].join(', ')) : '', f.data.length ? '' : i18n('Nothing to forget: only a rule or a panel names it. Change that and it is gone.')].filter(Boolean).join(' \u00b7 '))}</span></span>
+        <span class="rval">${f.plugin_off && f.data.length ? `<button class="dlg-btn" disabled title="${escapeHtml(i18n(ST_PLUGIN_OFF))}">${escapeHtml(i18n('Forget'))}</button>`
+          : f.data.length ? `<button class="dlg-btn" data-fg="${escapeHtml(f.id)}">${escapeHtml(i18n('Forget'))}</button>`
           : `<button class="dlg-btn" data-fo="${f.kept.some(p => p.startsWith('panel')) && !f.kept.some(p => !p.startsWith('panel')) ? 'panels' : 'rules'}">${escapeHtml(i18n(f.kept.some(p => !p.startsWith('panel')) ? 'Open the rules' : 'Open the panels'))}</button>`}</span></div>`).join('')
       : `<div class="bindcaption">${escapeHtml(i18n('Nothing is left of gone devices.'))}</div>`);
     sc.querySelectorAll('[data-fo]').forEach(b => b.onclick = () => openSettings(b.dataset.fo));
@@ -114,6 +115,8 @@ function stForgotten(box, quiet){
   };
   draw();
 }
+// a map thing of a plug-in that is not loaded now: held, its Forget greyed (the plug-in may come back)
+const ST_PLUGIN_OFF = 'its plug-in is off: it may come back';
 const ST_LEFTOVER = {'name-override': 'its name', 'channel-names': 'channel names', 'channel-dimrange': 'dim windows', favorite: 'a favourite', room: 'room',
   'tab-order': 'place in a tab', 'tile-size': 'tile size in', 'room-sensor': 'thermometer of a room', serves: 'the room it serves', binding: 'a rule', automation: 'automation', panel: 'panel'};
 // Maintenance -> Plug-ins: one row per plug-in (its switch when the helper runs, its name, version and state, what it is);

@@ -175,6 +175,7 @@ def _rx_node() -> str:
 
 
 BLASTER_PREFIX = "blaster:"                             # the device of a blaster no other device fronts
+core.VIRTUAL_PREFIXES.append(BLASTER_PREFIX)             # a map thing of a blaster outlives its device: never a gone device
 _ID_TAKEN: dict = {}                                     # such a device's id held by another plug-in -> why
 
 

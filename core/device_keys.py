@@ -205,21 +205,25 @@ def _prune_data_refs(keys) -> list:
     return gone
 
 
-VIRTUAL_PREFIXES = ("blaster:", "panel:", "thread:")       # ids of the map's things that are no registry device: never a gone device
+def plugin_off(key: str) -> bool:
+    """A map thing of a plug-in that is not loaded now ("<word>:..." with an undeclared prefix, no device of that id): its
+    owner may come back, so it is held - never forgotten by itself, shown as "its plug-in is off"."""
+    return ":" in key and key not in DEVICES and key.split(":", 1)[0].isidentifier() and not key.startswith(tuple(VIRTUAL_PREFIXES))
 
 
 def forgotten() -> list:
-    """The devices that are gone but still stored: [{id, name, data, kept}]; data are the leftovers Forget removes,
-    kept a rule or a panel that names it (never removed: reported)."""
+    """The devices that are gone but still stored: [{id, name, data, kept, plugin_off}]; data are the leftovers Forget
+    removes, kept a rule or a panel that names it (never removed: reported); plugin_off: its plug-in is not loaded."""
     with _settings_lock:
         names = dict(_name_overrides)
     out = []
     for key, places in sorted(_orphan_refs().items()):
-        if key.startswith(VIRTUAL_PREFIXES):
+        if key.startswith(tuple(VIRTUAL_PREFIXES)):
             continue
         data = [p for p in places if p.split(":", 1)[0] in DATA_REF_KINDS]
         name = names.get(key)
-        out.append({"id": key, "name": name if isinstance(name, str) and name else key, "data": data, "kept": [p for p in places if p not in data]})
+        out.append({"id": key, "name": name if isinstance(name, str) and name else key, "data": data, "kept": [p for p in places if p not in data],
+                    "plugin_off": plugin_off(key)})
     return out
 
 

@@ -745,3 +745,25 @@ def test_a_phone_or_a_tablet_satellite_is_no_speaker_on_the_map(mp, monkeypatch)
                                                 {"id": "s_tab", "panel": "hall"}, {"id": "s_nomic"}])
     assert [t["id"] for t in voice._map_things()] == ["s_room_mic"]      # phone, panel and one with no microphone device: none
 
+
+def test_the_map_things_that_are_no_device_are_declared_by_their_plugins_and_never_gone(monkeypatch):
+    assert {"blaster:", "panel:", "thread:"} <= set(core.VIRTUAL_PREFIXES)      # ir, panels, thread declare theirs
+    monkeypatch.setattr(core, "_orphan_refs", lambda: {"panel:hall": ["map:i1"], "thread:abcd": ["map:i2"], "zz:gone": ["map:i3"]})
+    assert [f["id"] for f in core.forgotten()] == ["zz:gone"]                     # an undeclared prefix is a gone device
+
+
+def test_a_map_thing_of_a_plugin_that_is_off_is_held_never_forgotten_by_itself(monkeypatch):
+    """panels off: its prefix is not declared; a panel: item gone for 40 days is not pruned, the forgotten row counts it held."""
+    wd = sys.modules["yashome_plugins.watchdog"]
+    monkeypatch.setattr(core, "VIRTUAL_PREFIXES", [p for p in core.VIRTUAL_PREFIXES if p != "panel:"])
+    monkeypatch.setattr(core, "_orphan_refs", lambda: {"panel:hall": ["favorite:panel:hall"]})
+    monkeypatch.setattr(core, "registry_known", lambda: True)
+    monkeypatch.setitem(wd._gone_since, "panel:hall", 0.0)
+    pruned = []
+    monkeypatch.setattr(core, "prune_data_refs", lambda keys: pruned.append(set(keys)) or [("favorite", "panel:hall", "x")])
+    monkeypatch.setattr(core, "data_ref_kinds", {"favorite"})
+    found = wd.check_refs(40 * 86400.0)
+    assert pruned == []                                                   # held: its plug-in may come back
+    assert found["forgotten"][0] == "warn" and "system is down" in str(found["forgotten"][2])
+    assert [(f["id"], f["plugin_off"]) for f in core.forgotten()] == [("panel:hall", True)]
+
