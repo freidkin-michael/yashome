@@ -53,10 +53,13 @@ CHECK_JS = r"""
       const clip = (() => { for(let a = p; a && a !== document.body; a = a.parentElement){ const o = getComputedStyle(a).overflowY; if(o === 'auto' || o === 'scroll' || o === 'hidden') return a.getBoundingClientRect(); } return null; })();
       for(const tr of rg.getClientRects()){
         if(tr.width < 2) continue;
-        if(clip && (tr.bottom <= clip.top + 1 || tr.top >= clip.bottom - 1)) continue;      // scrolled out of its box: not seen, overlaps nothing
+        // only what its box shows: a line half scrolled out keeps no hidden part (it would "overlap" a footer below the box)
+        const v = clip ? {left: Math.max(tr.left, clip.left), right: Math.min(tr.right, clip.right),
+                          top: Math.max(tr.top, clip.top), bottom: Math.min(tr.bottom, clip.bottom)} : tr;
+        if(v.right - v.left <= 2 || v.bottom - v.top <= 2) continue;
         for(const [c, cr] of ctl){
           if(c.contains(p)) continue;
-          const w = Math.min(tr.right, cr.right) - Math.max(tr.left, cr.left), h = Math.min(tr.bottom, cr.bottom) - Math.max(tr.top, cr.top);
+          const w = Math.min(v.right, cr.right) - Math.max(v.left, cr.left), h = Math.min(v.bottom, cr.bottom) - Math.max(v.top, cr.top);
           if(w > 2 && h > 2){ out.push({where, kind: 'overlap', text: t.slice(0, 40), ctl: (c.tagName + ' ' + (c.textContent || c.value || c.placeholder || '').trim()).slice(0, 30)}); break; }
         }
       }
@@ -188,6 +191,18 @@ CHECK_JS = r"""
   const self = scan('self-test', probe).length;
   probe.remove();
   if(!self) hits.push({where: 'self-test', kind: 'error', text: 'the overlap check found nothing in a known overlap', ctl: ''});
+  // a scroll box with a footer button below it (as a dialog): a line half scrolled out is no hit, a real overlap inside is
+  const box = (inner) => '<div style="position:relative;width:220px;font-size:16px;line-height:20px">'
+    + '<div style="height:40px;overflow-y:auto">' + inner + '</div>'
+    + '<button style="position:absolute;left:0;top:40px;width:200px;height:40px">Close</button></div>';
+  const probe2 = document.createElement('div');
+  probe2.innerHTML = box('<div style="height:30px"></div><div>Straddling label</div><div style="height:60px"></div>')
+    + box('<div style="position:relative"><span>Inner label text</span><select style="position:absolute;left:0;top:0;width:180px"><option>x</option></select></div>');
+  document.body.appendChild(probe2);
+  const [straddle, inner] = [...probe2.children].map((b, i) => scan('self-test ' + i, b).filter(h => h.kind === 'overlap'));
+  probe2.remove();
+  if(straddle.length) hits.push({where: 'self-test', kind: 'error', text: 'a line half scrolled out of its box counted as an overlap', ctl: ''});
+  if(!inner.length) hits.push({where: 'self-test', kind: 'error', text: 'a real overlap inside a scroll box was not found', ctl: ''});
   const canary = document.createElement('div');                      // the shared row CSS itself: a label beside a full-width field in a narrow sheet
   canary.style.cssText = 'width:328px';
   canary.innerHTML = '<div class="row"><span class="rlabel">Which key</span><select class="askin"><option>Middle key</option></select></div>'
