@@ -13,7 +13,8 @@ const API = {
      watch: {on: false, after_min: 3, every_min: 15}, watch_last: {noadb: true}}]}};
 let modal = '';
 window.i18n = (k, ...a) => String(k).replace(/\{(\d)\}/g, (_, i) => a[i]);
-window.Home = {icon: () => '<svg></svg>', escapeHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), when: t => 'WHEN',
+window.Home = {icon: () => '<svg></svg>', btnEdit: (t, a) => `<button class="${a.class}" data-name="${a['data-name'] || ''}" data-id="${a['data-id'] || ''}" title="${t}"></button>`,
+  btnDelete: (t, a) => `<button class="${a.class}" data-name="${a['data-name'] || ''}" title="${t}"></button>`, escapeHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), when: t => 'WHEN',
   api: u => u in API ? Promise.resolve(JSON.parse(JSON.stringify(API[u]))) : Promise.reject(new Error('404 ' + u)),
   refresh: () => {}, openModal: (h, id) => { modal = id; document.getElementById('modal').innerHTML = h; }, closeModal: () => {}, modalId: () => modal};
 window.HomePlugins = {addFlow: [], register: o => { window.__pn = o; }};

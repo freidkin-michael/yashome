@@ -256,6 +256,7 @@
     box.append(wrap);
   }
 
+  const NET = {tizen: ['Samsung', 'Samsung Tizen'], webos: ['LG', 'LG webOS'], androidtv: ['Android TV', 'Android TV']};   // transport -> [make, its system]
   HomePlugins.register({
     modalSections: [{
       match: d => d.category === 'tv', order: -1,      // above the IR remote's line
@@ -269,5 +270,8 @@
     help: [{id: 'tv.add', screen: 'settings:tv', sel: '[data-tvw="open"]', title: 'Add a TV',
             text: 'Finds the TVs on the network and tells their make itself; one that is not listed: type its address. A TV that is off does not answer: switch it on first.'}],
     holds: [(d, code, value) => d && d.wakes && code === 'power' && value === true ? 12000 : 0],
+    // a TV over its own network API: the badge on its card and the make in its window
+    deviceRoutes: [d => NET[d.transport] ? [{t: 'net', icon: 'network', title: i18n('Over the network ({0})', NET[d.transport][1])}] : []],
+    deviceVia: [d => NET[d.transport] ? NET[d.transport][0] : ''],
   });
 })();

@@ -34,7 +34,7 @@ async function load(){
   if(Home.modalId() !== MID || !box) return;
   box.innerHTML = list.length ? list.map(r => `<div class="row"><span class="rlabel"><b>${esc(r.name)}</b>
       <span style="color:var(--dim);font-size:12px">${r.device ? ' \u00b7 ' + i18n('a device') : r.found ? ' \u00b7 ' + i18n('found in the network') : ' \u00b7 ' + i18n('added by hand')}</span></span>
-      ${r.device || r.found ? '' : `<button data-del="${esc(r.id)}" style="color:var(--bad)">${i18n('Delete')}</button>`}</div>`).join('')
+      ${r.device || r.found ? '' : Home.btnDelete(i18n('Delete'), {'data-del': r.id})}</div>`).join('')
     : `<div class="bindcaption">${i18n('Nothing found yet: start the receiver on the TV box or the computer (the plug-in guide says how), then open this window again.')}</div>`;
   box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     try { await Home.api('/api/touchmouse/receivers/' + encodeURIComponent(b.dataset.del), {method: 'DELETE'}); }

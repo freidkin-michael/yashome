@@ -552,6 +552,7 @@
   .renbtn{background:transparent;border:0;color:var(--dim);font-size:16px;
           cursor:pointer;padding:0 4px;vertical-align:middle;min-width:36px;min-height:36px;display:inline-flex;align-items:center;justify-content:center}
   .renbtn:hover{color:var(--txt)}
+  .renbtn.delbtn:hover{color:var(--bad)}
   .rval{font-size:15px;color:var(--dim);min-width:0;overflow-wrap:anywhere;text-align:right}
   .rval b{color:var(--txt);font-weight:600}
   /* raw hex blobs (scene_data etc) must never widen the modal */
@@ -676,4 +677,5 @@
 
   /* a guest browser: using the house, not setting it up */
   body.guest #add-device-btn, body.guest #fav-add, body.guest #fav-edit, body.guest #fav-del, body.guest [data-tb="order"], body.guest .renbtn{display:none !important}
+  body.guest .renbtn.guestok{display:inline-flex !important}     /* what a guest may change: a favourite */
   body.guest #conn.guestmark{display:inline !important;font-size:13px;width:auto;height:auto;background:none;color:var(--dim)}

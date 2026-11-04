@@ -436,10 +436,8 @@ function irRemoteSection(r, titleOverride){
       <span style="display:flex;gap:6px;align-items:center">
         <button class="dlg-btn primary" data-act="send" data-r="${r.id}" data-b="${b.id}"
                 title="${i18n('Transmit this button')}">${Home.icon('play', 16)}</button>
-        <button class="renbtn" data-act="ren-btn" data-r="${r.id}" data-b="${b.id}"
-                title="${i18n('Rename')}">${Home.icon('pen', 16)}</button>
-        <button class="renbtn" data-act="del-btn" data-r="${r.id}" data-b="${b.id}"
-                title="${i18n('Delete button')}">${Home.icon('trash', 16)}</button>
+        ${Home.btnEdit(i18n('Rename'), {'data-act': 'ren-btn', 'data-r': r.id, 'data-b': b.id})}
+        ${Home.btnDelete(i18n('Delete button'), {'data-act': 'del-btn', 'data-r': r.id, 'data-b': b.id})}
       </span>
     </div>`;
   // Inside a remote the buttons are grouped by function too \u2014 in the same order as on the appliance
@@ -454,7 +452,7 @@ function irRemoteSection(r, titleOverride){
     .map(u => (IR.appliances || []).find(a => a.id === u.id))
     .filter(a => a && a.device).map(a => a.device_name || a.device);
   const rows = btns.length
-    ? order.map(g => (g ? `<div class="aclbl">${escapeHtml(g)} <button class="renbtn" data-act="ren-group" data-r="${escapeHtml(r.id)}" data-g="${escapeHtml(g)}" title="${i18n('Rename the group')}">${Home.icon('pen', 14)}</button>${partBtn(r, g)}</div>` : '')
+    ? order.map(g => (g ? `<div class="aclbl">${escapeHtml(g)} ${Home.btnEdit(i18n('Rename the group'), {'data-act': 'ren-group', 'data-r': r.id, 'data-g': g, size: 14})}${partBtn(r, g)}</div>` : '')
                      + byGroup.get(g).map(btnRow).join('')).join('')
     : `<div class="bindcaption">${hostNames.length
         ? i18n('No extra buttons learned. The basic ones are already on the card') +
@@ -543,10 +541,8 @@ function irRemoteSection(r, titleOverride){
   return `
     <section>
       <h3>${escapeHtml(titleOverride || r.name)}
-        <button class="renbtn" data-act="ren-remote" data-r="${r.id}"
-                title="${i18n('Rename remote')}">${Home.icon('pen', 16)}</button>
-        <button class="renbtn" data-act="del-remote" data-r="${r.id}"
-                title="${i18n('Delete the remote with all its buttons')}">${Home.icon('trash', 16)}</button></h3>
+        ${Home.btnEdit(i18n('Rename remote'), {'data-act': 'ren-remote', 'data-r': r.id})}
+        ${Home.btnDelete(i18n('Delete the remote with all its buttons'), {'data-act': 'del-remote', 'data-r': r.id})}</h3>
       ${used}${fwNote}${btns.length ? testSel : ''}${rows}
       ${hideRow(r)}
       <div class="row" style="justify-content:flex-end;gap:6px">
@@ -647,10 +643,8 @@ function irTile(r){
     </div>
     <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px">
       <span style="display:flex;gap:2px;flex:none">
-        <button class="renbtn" data-act="ren-remote" data-r="${escapeHtml(r.id)}"
-                title="${i18n('Rename remote')}">${Home.icon('pen', 16)}</button>
-        <button class="renbtn" data-act="del-remote" data-r="${escapeHtml(r.id)}"
-                title="${i18n('Delete the remote with all its buttons')}">${Home.icon('trash', 16)}</button>
+        ${Home.btnEdit(i18n('Rename remote'), {'data-act': 'ren-remote', 'data-r': r.id})}
+        ${Home.btnDelete(i18n('Delete the remote with all its buttons'), {'data-act': 'del-remote', 'data-r': r.id})}
       </span>
     </div>
   </div>`;
@@ -669,8 +663,8 @@ function blasterTile(b){
     <div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap">
       ${b.device ? `<button class="dlg-btn" data-act="card-blaster" data-d="${escapeHtml(b.device)}" data-st="_" style="min-height:32px;padding:2px 10px">${i18n('Open its card')}</button>` : ''}
       ${b.rx ? '' : `<button class="dlg-btn" data-act="rx-blaster" data-n="${escapeHtml(b.node)}" data-st="_" style="min-height:32px;padding:2px 10px" title="${i18n('Learn new buttons through this blaster')}">${i18n('Learn through it')}</button>`}
-      <button class="renbtn" data-act="ren-blaster" data-n="${escapeHtml(b.node)}" data-st="_" title="${i18n('Rename blaster')}">${Home.icon('pen', 16)}</button>
-      <button class="renbtn" data-act="del-blaster" data-n="${escapeHtml(b.node)}" data-st="_" title="${i18n('Delete blaster')}">${Home.icon('trash', 16)}</button>
+      ${Home.btnEdit(i18n('Rename blaster'), {'data-act': 'ren-blaster', 'data-n': b.node, 'data-st': '_'})}
+      ${Home.btnDelete(i18n('Delete blaster'), {'data-act': 'del-blaster', 'data-n': b.node, 'data-st': '_'})}
     </div>
   </div>`;
 }
@@ -792,8 +786,8 @@ function buildIrApplianceModal(){
     <div class="body" id="ira-body">
       <section>
         <h3>${i18n('Tile')}
-          <button class="renbtn" data-ira="ren" title="${i18n('Rename tile')}">${Home.icon('pen', 16)}</button>
-          <button class="renbtn" data-ira="del" title="${i18n('Delete tile')}">${Home.icon('trash', 16)}</button></h3>
+          ${Home.btnEdit(i18n('Rename tile'), {'data-ira': 'ren'})}
+          ${Home.btnDelete(i18n('Delete tile'), {'data-ira': 'del'})}</h3>
         <div class="row">
           <span class="rlabel">${i18n('Remote')} <span class="rval">${i18n('where the buttons come from')}</span></span>
           <select data-ira-sel="remote">${rem.map(r=>`<option value="${escapeHtml(r.id)}"${
@@ -1071,8 +1065,25 @@ function irTileFace(c, d){
   irFace(c, d);
 }
 
+// how the house reaches a device by IR: a tile, a card a tile extends, an AC the blaster's firmware sends to;
+// the blaster's own card shows none
+function irRoutes(d){
+  if(d.ir_blaster) return [];
+  const all = Home.devices(), blasters = new Set(all.filter(x => x.ir_blaster).map(x => x.ir_blaster));
+  const via = d.ir_appliance ? d.ir_via
+    : (d.controls || []).map(c => String(c.command_topic || '').split('/')[0]).find(n => blasters.has(n))
+      || (all.find(a => a.ir_appliance && a.ir_card === d.id) || {}).ir_via;
+  if(!via) return [];
+  const b = all.find(x => x.ir_blaster === via);
+  return [{t: 'ir', icon: 'ir', order: 1, title: i18n('By IR through {0}', b ? b.name : via)}];
+}
+
 HomePlugins.register({
   onReload: [loadIrRemotes],
+  deviceIcons: [d => d.ir_appliance ? 'ir' : ''],
+  deviceRoutes: [irRoutes],
+  deviceVia: [d => d.ir_appliance || d.transport === 'ir' ? i18n('IR') : ''],
+  deviceKinds: [d => d.ir_appliance ? i18n('An appliance with an infrared remote') : ''],
   settings: [{subject: 'ir', title: 'IR remotes', render: box => {          // Settings -> IR remotes: one row of adds, then the remotes and the blasters
     const row = Home.el('div', 'stx-actions');
     for(const [label, act] of [['+ IR appliance', ''], ['+ Remote', 'add-remote'], ['+ Blaster', 'add-blaster']]){

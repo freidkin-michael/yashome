@@ -125,7 +125,7 @@ function renderEsphomeList(nodes){
       <button class="dlg-btn esp-purge" data-node="${escapeHtml(n.node)}">${i18n('Forget')}</button></div>`;
     if(n.registered) return `<div class="row">
       <span class="rlabel">${icon('check', 14)} ${escapeHtml((BY_ID[n.device_id] || {}).name || n.title)}${dim(i18n('already on the dashboard'))}</span>
-      <button class="dlg-btn esp-del" data-node="${escapeHtml(n.node)}" data-id="${escapeHtml(n.device_id||'')}">${i18n('Remove')}</button></div>`;
+      ${iconBtn('trash', i18n('Remove'), {class: 'delbtn esp-del', 'data-node': n.node, 'data-id': n.device_id || ''})}</div>`;
     if(!n.n_controls) return `<div class="row">
       <span class="rlabel">${escapeHtml(n.title)}${dim(i18n('nothing on it the house can show or switch'))}</span></div>`;
     const off = n.alive !== 'online' ? dim(i18n('switched off now')) : '';
@@ -158,6 +158,7 @@ function renderEsphomeList(nodes){
       const id = btn.dataset.id, node = btn.dataset.node, hit0 = nodes.find(x => x.node === node);
       if(!id){ alert(i18n('This device was set up by hand in the house files: whoever looks after the house removes it there.')); return; }
       if(!confirm(i18n('Remove "{0}" from the dashboard? The device itself is not touched.', hit0 ? hit0.title : id))) return;
+      const face = btn.innerHTML;
       btn.disabled = true; btn.textContent = '\u2026';
       try{
         await api('/api/esphome/remove', {
@@ -171,7 +172,7 @@ function renderEsphomeList(nodes){
         if(hit){ hit.registered = false; hit.device_id = null; }
         renderEsphomeList(nodes);
       }catch(e){
-        btn.disabled = false; btn.textContent = i18n('Remove');
+        btn.disabled = false; btn.innerHTML = face;
         alert(i18n('Could not remove: ') + (e.message || e));
       }
     };

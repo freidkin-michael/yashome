@@ -53,8 +53,9 @@ function icon(name, size){
 // the kind of a device as an icon: by what it does, else by its category
 function devIconName(d){
   const cs = d.controls || [];
-  if(d.switchbot || cs.some(c => c.kind === 'switch' && /lock/i.test((c.text_on || '') + (c.code || '')))) return 'lock';
-  if(d.ir_appliance) return 'ir';
+  const own = HomePlugins.deviceIcon(d);           // a plug-in's device says its icon itself (a lock, an IR tile)
+  if(own) return own;
+  if(cs.some(c => c.kind === 'switch' && /lock/i.test((c.text_on || '') + (c.code || '')))) return 'lock';
   const cat = d.category || '';
   if(cat === 'climate') return 'climate';
   if(cat === 'tv' || cat === 'media') return 'tv';
@@ -109,24 +110,9 @@ function askConfirm(message, okLabel){
   });
 }
 
-const PEN_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 17.2V21h3.8L17.8 10 14 6.2 3 17.2zM20.7 7.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0L15 5.2 18.8 9l1.9-1.9z" fill="currentColor"/></svg>';
 const STAR_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 2.8l2.8 6 6.5.8-4.8 4.5 1.3 6.5L12 17.4l-5.8 3.2 1.3-6.5L2.7 9.6l6.5-.8z" fill="currentColor" fill-opacity="var(--star-fill,0)" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
-// how the house reaches a device: through an IR blaster (a tile, a card a tile extends, an AC the blaster's firmware
-// sends to) or over the network (a TV's own API); the blaster's own card shows none
-function transportsOf(d){
-  if(d.ir_blaster) return [];
-  const out = [], blasters = new Set(DEVICES.filter(x => x.ir_blaster).map(x => x.ir_blaster));
-  if(d.transport === 'tizen' || d.transport === 'webos')
-    out.push({t: 'net', icon: 'network', title: i18n('Over the network ({0})', d.transport === 'tizen' ? 'Samsung Tizen' : 'LG webOS')});
-  const via = d.ir_appliance ? d.ir_via
-    : (d.controls || []).map(c => String(c.command_topic || '').split('/')[0]).find(n => blasters.has(n))
-      || (DEVICES.find(a => a.ir_appliance && a.ir_card === d.id) || {}).ir_via;
-  if(via){
-    const b = DEVICES.find(x => x.ir_blaster === via);
-    out.push({t: 'ir', icon: 'ir', title: i18n('By IR through {0}', b ? b.name : via)});
-  }
-  return out;
-}
+// how the house reaches a device (through an IR blaster, over the network): the plug-ins of those ways say it
+function transportsOf(d){ return HomePlugins.routesOf(d); }
 function transportBadges(d){
   return transportsOf(d).map(x => { const s = document.createElement('span'); s.className = 'tbadge'; s.dataset.t = x.t;
     s.title = x.title; s.setAttribute('aria-label', x.title); s.innerHTML = icon(x.icon, 14); return s; });
@@ -176,7 +162,7 @@ function openFavEditor(f){
     <div class="body">
       <section style="display:flex;gap:10px;justify-content:space-between;align-items:center;
                       padding-top:0;border-top:0">
-        <button id="fav-edit-delete" class="dlg-btn danger">${i18n('Delete')}</button>
+        ${iconBtn('trash', i18n('Remove from favourites'), {id: 'fav-edit-delete', class: 'delbtn guestok'})}
         <button id="fav-edit-cancel" class="dlg-btn">${i18n('Cancel')}</button>
         <button id="fav-edit-save"   class="dlg-btn primary">${i18n('Save')}</button>
       </section>

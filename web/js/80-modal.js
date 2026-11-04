@@ -67,7 +67,7 @@ function buildModal(){
   const pairedBr = new Set(chanPairs.filter(p=>p.b).map(p=>p.b.code));
   const loneBrights = C.brights.filter(b => !pairedBr.has(b.code));
   const rename = s => C.switches.length>1
-    ? ` <button class="renbtn" data-ren-chan="${escapeHtml(s.code)}" title="${i18n('Rename channel')}">${PEN_SVG}</button>` : '';
+    ? ' ' + iconBtn('pen', i18n('Rename channel'), {'data-ren-chan': s.code}) : '';
   const chanGroup = (s, b, i) => {
     const name = (s && chanLabel(s, i, chanPairs.length) && (i18n('Channel') + ' ' + chanLabel(s, i, chanPairs.length) === s.label ? s.label : chanLabel(s, i, chanPairs.length))) || (b && b.label) || i18n(chanPairs.length > 1 ? 'Channel' : 'Power');
     const head = s ? `
@@ -119,8 +119,8 @@ function buildModal(){
     }</section>` : '';
 
   const settings = [...C.set_bool, ...C.set_enum, ...C.set_int].filter(s => !hidden.has(s.code));
-  // a Zigbee device's own settings (power-on state, switch type...) and those marked advanced are technical: folded
-  const rare = s => !!s.advanced || d.transport === 'z2m';
+  // settings marked advanced, and those a plug-in calls technical (a Zigbee device's power-on state...): folded
+  const rare = s => !!s.advanced || HomePlugins.folded(d, s);
   const setMain = settings.filter(s => !rare(s)), setRare = settings.filter(rare);
   const sectSet = settings.length ? `<section><h3 data-h="settings">${i18n('Settings')}</h3>${settings_html(d, setMain)}${advancedHTML(settings_html(d, setRare))}</section>` : '';
 
@@ -140,8 +140,7 @@ function buildModal(){
     <div class="head">
       <button class="closebtn" onclick="closeModal()">\u00d7</button>
       <button class="okbtn" id="m_modal_ok" onclick="modalOk()" title="${i18n('Save changes and close')}" hidden>OK</button>
-      <h2 id="m_name"><span id="m_name_txt">${escapeHtml(d.name)}</span> <button class="renbtn" id="m_ren_dev"
-          title="${i18n('Rename')}">${PEN_SVG}</button></h2>
+      <h2 id="m_name"><span id="m_name_txt">${escapeHtml(d.name)}</span> ${iconBtn('pen', i18n('Rename'), {id: 'm_ren_dev'})}</h2>
       <div class="sub">${d.virtual ? '' : escapeHtml(deviceKind(d))}<span id="m_online"></span></div>
       ${whatIsHTML(d)}
     </div>
@@ -283,7 +282,8 @@ function deviceKind(d){
   const has = (...x) => x.some(k => codes.has(k)), sw = C.filter(c => c.kind === 'switch').length;
   if(d.category === 'tv') return i18n('Television');
   if(d.category === 'climate') return i18n('Air conditioner');
-  if(d.ir_appliance) return i18n('An appliance with an infrared remote');
+  const own = HomePlugins.kindOf(d);                                  // a plug-in's device says what it is (an IR appliance)
+  if(own) return own;
   if(!GUESS_KINDS.includes(d.category || 'other')) return catLabel(d.category);     // a plug-in's own kind: its word, never a guess
   const byModel = MODEL_KINDS.find(([re]) => re.test(d.description || ''));     // the model's own words before a guess
   if(byModel) return i18n(byModel[1] === 'plug' ? (has('power', 'energy') ? 'Smart plug with power metering' : 'Smart plug') : byModel[1]);
@@ -305,26 +305,27 @@ function deviceKind(d){
   return catLabel(d.category);
 }
 function deviceVia(d){                                               // how it is connected, in the words a family knows
-  if(d.transport === 'tizen') return 'Samsung';
-  if(d.transport === 'webos') return 'LG';
+  const own = HomePlugins.viaOf(d);                                  // a plug-in's way says it itself (Samsung, LG, IR)
+  if(own) return own;
   if(d.transport === 'z2m') return 'Zigbee';
-  if(d.ir_appliance || d.transport === 'ir') return i18n('IR');
   if(d.transport === 'mqtt') return 'Wi-Fi';
   return '';                                                         // a voice satellite, a plug-in's own way: its kind says it
 }
-const VIRTUAL_PAGE = {person: 'family', presence: 'family', tag: 'nfc'};
+const VIRTUAL_PAGE = {person: 'family', presence: 'family'};      // a plug-in's virtual device names its page itself
 function virtualWhat(d){                                            // what a virtual device is, in words, with its state now
+  const pv = HomePlugins.virtualOf(d);
+  if(pv && typeof pv.what === 'function') return HomePlugins.safe(pv.what, d) || '';
   const v = (STATE[d.id] || {}).values || {};
   if(d.virtual === 'person') return i18n('A person of the family: {0}', i18n(v.home === true ? 'at home' : v.home === false ? 'away' : 'not known yet'));
   if(d.virtual === 'presence'){                                  // who, by the family's people, as the Family page says it
     const home = DEVICES.filter(x => x.virtual === 'person' && ((STATE[x.id] || {}).values || {}).home === true).map(x => x.name);
     return home.length ? i18n('At home: {0}', home.join(', ')) : i18n(v.home === true ? 'someone is at home' : v.home === false ? 'Nobody is at home' : 'not known yet');
   }
-  return i18n('NFC tags and cards: a tap is a trigger of a rule');
+  return '';
 }
 function whatIsHTML(d){
   if(d.virtual) return `<div class="whatis" id="m_what"><b>${escapeHtml(virtualWhat(d))}</b>
-    <button class="dlg-btn" data-vpage="${escapeHtml(VIRTUAL_PAGE[d.virtual] || 'devices')}" style="margin-left:8px;padding:2px 10px;font-size:12px">${escapeHtml(i18n('Open'))}</button><div class="wrule" id="m_what_rule"></div></div>`;
+    <button class="dlg-btn" data-vpage="${escapeHtml((HomePlugins.virtualOf(d) || {}).page || VIRTUAL_PAGE[d.virtual] || 'devices')}" style="margin-left:8px;padding:2px 10px;font-size:12px">${escapeHtml(i18n('Open'))}</button><div class="wrule" id="m_what_rule"></div></div>`;
   return `<div class="whatis" id="m_what"><div class="wrule" id="m_what_rule"></div></div>`;     // filled when a rule uses it
 }
 const ROLE_LABELS = {trigger:i18n('trigger'), condition:i18n('condition'), action:i18n('action')};
@@ -606,9 +607,12 @@ function notifyFail(msg){
   setTimeout(() => t.remove(), 4000);
 }
 
-
+// id/code -> {n, prev} of the latest command: an older one that fails must not undo a newer one's tile
+const _ctlSeq = {};
+let _ctlSeqN = 0;
 async function sendControl(id, code, value){
-  const prev = STATE[id]?.values ? STATE[id].values[code] : undefined;
+  const prev = STATE[id]?.values ? STATE[id].values[code] : undefined, k = id + '/' + code;
+  const mine = _ctlSeq[k] = {n: ++_ctlSeqN, prev};
   const intent = typeof value === 'boolean' ? {on: value, t: Date.now()} : null;
   const before = intent ? _swIntent[id + '/' + code] : undefined;
   if(intent) _swIntent[id + '/' + code] = intent;   // a next toggle builds on this, not on a stale report
@@ -634,19 +638,24 @@ async function sendControl(id, code, value){
     });
     return true;
   }catch(e){
+    if(intent && _swIntent[k] === intent){   // not asked after all: the one before it counts again
+      if(before) _swIntent[k] = before; else delete _swIntent[k];
+    }
+    notifyFail(`${i18n('Could not run:')} ${e.message}`);
+    console.warn('control fail', id, code, e.message);
+    const last = _ctlSeq[k];                   // kept after it ends: a late failure still sees the newer one
+    if(last.n !== mine.n){                     // a newer command owns the tile; it rolls back to what was before this one
+      if(!(ctl && ctl.confirm) && last.prev === raw) last.prev = mine.prev;
+      return false;
+    }
     // The command did NOT happen. Holding the optimistic value for the full
     // OPT_HOLD_MS showed a lie (lamp "on" while the room stays dark) and hid the
     // error, so drop the hold, put the old value back and say it out loud.
     delete optimistic[id+'/'+code];
     delete _sentWait[id+'/'+code];
     delete pending[id+'/'+code];
-    if(intent && _swIntent[id+'/'+code] === intent){   // not asked after all: the one before it counts again
-      if(before) _swIntent[id+'/'+code] = before; else delete _swIntent[id+'/'+code];
-    }
-    if(STATE[id]?.values && prev !== undefined && !(ctl && ctl.confirm)) STATE[id].values[code] = prev;
+    if(STATE[id]?.values && mine.prev !== undefined && !(ctl && ctl.confirm)) STATE[id].values[code] = mine.prev;
     updateCards();
-    notifyFail(`${i18n('Could not run:')} ${e.message}`);
-    console.warn('control fail', id, code, e.message);
     return false;
   }
 }

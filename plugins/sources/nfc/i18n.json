@@ -106,6 +106,7 @@
   "card step: key {n}": "ключ {n}",
   "card step: check": "проверка",
   "card step: done": "готово",
-  "the write was cancelled: the card is left as it was": "запись отменена: карта осталась как была"
+  "the write was cancelled: the card is left as it was": "запись отменена: карта осталась как была",
+  "Remove the tag": "Убрать метку"
  }
 }

@@ -131,6 +131,7 @@ def test_every_field_of_the_core_settings_pages_has_an_entry():
 def test_every_control_of_the_device_window_has_an_entry():
     modal = _block("function buildModal(){", "\nlet _modalSects")
     ids = set(re.findall(r'<(?:button|select|input)[^>]*\bid="(m_[a-z_]+)"', modal))
+    ids |= set(re.findall(r"iconBtn\(.*?\{id: '(m_[a-z_]+)'", modal))     # an icon button the core's helper draws
     acts = set(re.findall(r'data-act="([a-z_]+)"', modal))
     heads = set(re.findall(r'data-h="([a-z]+)"', modal))
     assert {"m_ren_dev", "m_room", "m_fav", "m_modal_ok"} <= ids and {"toggle", "bright"} <= acts and "rules" in heads

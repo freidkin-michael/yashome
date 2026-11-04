@@ -42,7 +42,7 @@ function line(k){
                       : i18n('Not answering: check that its bridge is running on the computer near the lock.');
   return `<div class="row"><span class="rlabel"><b>${esc(k.name)}</b>
       <span style="color:${k.online ? 'var(--dim)' : 'var(--bad)'};font-size:12px"> \u00b7 ${esc(st)}</span></span>
-      <button class="dlg-btn" data-del="${esc(k.id)}" data-name="${esc(k.name)}" style="color:var(--bad)">${i18n('Delete')}</button></div>`;
+      ${Home.btnDelete(i18n('Delete the lock'), {'data-del': k.id, 'data-name': k.name})}</div>`;
 }
 
 async function load(){
@@ -82,6 +82,7 @@ async function add(id, name, model){
 }
 
 HomePlugins.register({
+  deviceIcons: [d => d.switchbot ? 'lock' : ''],
   help: [
     {id: 'switchbot.fname', screen: 'switchbot', screenName: 'SwitchBot lock', sel: '.sb-fname', title: 'Name', text: 'What the dashboard calls the lock found through its bridge.'},
     {id: 'switchbot.fadd', screen: 'switchbot', screenName: 'SwitchBot lock', sel: '.sb-fadd', title: 'Add', text: 'Adds the lock of this bridge.'},

@@ -68,6 +68,7 @@
     "type the code the tablet shows": "введите код, который показывает планшет",
     "type the code the screen shows": "введите код, который показывает экран",
     "Wall screen": "Настенный экран",
-    "This is \"{0}\", bound already to panel {1}. Bind it again?": "Это «{0}», уже привязан к панели {1}. Привязать заново?"
+    "This is \"{0}\", bound already to panel {1}. Bind it again?": "Это «{0}», уже привязан к панели {1}. Привязать заново?",
+    "Pairing may still be open: {0}": "Сопряжение может быть ещё открыто: {0}"
   }
 }

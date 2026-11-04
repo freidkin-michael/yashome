@@ -11,13 +11,14 @@ from tools.webpage import page as _dashboard_page   # index.html with web/app.cs
 PAGE = _dashboard_page()
 FUNCS = ("dimFloor", "dimCeil", "dimStep", "switchOn", "flushKeySteps", "dotKeys", "markLife", "render",
          "attachDimZones", "attachDimmerDot", "sendControl")
-CONSTS = ("_keyStep", "_swIntent")
+CONSTS = ("_keyStep", "_swIntent", "_ctlSeq", "_ctlSeqN")
 
 STUBS = r"""
 const sent = [], pending = {}, STATE = {}, optimistic = {}, _sentWait = {}, fails = [];
 let LEVEL = 50, ON = {}, FAIL = false, openModalId = null, renderPage = () => {};
 const BY_ID = {dim1: {controls: [{code: 'power', kind: 'switch', confirm: true},
-                                  {code: 'brightness', kind: 'bright', min: 0, max: 255, confirm: true}]}};
+                                  {code: 'brightness', kind: 'bright', min: 0, max: 255, confirm: true}]},
+               lamp1: {controls: [{code: 'level', kind: 'setting_num'}]}};
 const HomePlugins = {holdMs: () => 0};
 const i18n = s => s;
 let onCards = () => {};
@@ -134,6 +135,14 @@ SCENARIOS = r"""
   // the waiting steps are kept per device: flushing 'dim' leaves 'dim1' alone
   [w, pill] = setup(true); w.fire('keydown', key('ArrowUp')); flushKeySteps('dim'); out.prefix = sent.slice();
   await wait(300);
+  // an older command fails after a newer one on the same key was sent: the tile keeps the newer value
+  STATE.lamp1 = {values: {level: 10}};
+  FAIL = true; const a1 = sendControl('lamp1', 'level', 20); FAIL = false; const a2 = sendControl('lamp1', 'level', 30);
+  out.late_fail = [await a1, await a2, STATE.lamp1.values.level, 'lamp1/level' in optimistic];
+  // both fail: back to the value before the first, not to the first one's lie
+  STATE.lamp1 = {values: {level: 10}};
+  FAIL = true; const b1 = sendControl('lamp1', 'level', 20), b2 = sendControl('lamp1', 'level', 30); FAIL = false;
+  out.both_fail = [await b1, await b2, STATE.lamp1.values.level, 'lamp1/level' in optimistic];
   console.log(JSON.stringify(out));
 })();
 """
@@ -142,7 +151,7 @@ SCENARIOS = r"""
 def _extract():
     parts = []
     for c in CONSTS:
-        parts.append(re.search(r"^const %s\b.*$" % c, PAGE, re.M).group(0))
+        parts.append(re.search(r"^(?:const|let) %s\b.*$" % c, PAGE, re.M).group(0))
     for f in FUNCS:
         m = re.search(r"^(async )?function %s\(.*?^}" % f, PAGE, re.S | re.M)
         assert m, f
@@ -196,6 +205,8 @@ class DashboardKeys(unittest.TestCase):
         self.assertEqual(o["dot_drag"], [["brightness", 56], ["brightness", 81]])   # the arrow's level, then the drag's
         self.assertEqual(o["dot_tap"], [["brightness", 56], ["toggle"]])      # the tap acts on what the arrow asked
         self.assertEqual(o["prefix"], [])                                    # another device's flush: not this one
+        self.assertEqual(o["late_fail"], [False, True, 30, True])            # the newer value stays on the tile
+        self.assertEqual(o["both_fail"], [False, False, 10, False])          # all failed: the value from before
 
 
 class DashboardStep(unittest.TestCase):
@@ -295,12 +306,13 @@ class RuleAndSettingsWords(unittest.TestCase):
     def test_a_contact_trigger_says_open_or_closed_not_yes_or_no(self):
         funcs = "\n".join(re.search(r, PAGE, re.S | re.M).group(0) for r in (
             r"^const GESTURE_WORDS = .*?;$", r"^const BOOL_WORDS = .*?;$", r"^function boolGesture\(.*?^}",
-            r"^function whenGesture\(.*?^}", r"^const isNfc = .*?;$", r"^const GESTURE_LABELS = \{.*?^};", r"^function gestureLabel\(.*?^}"))
+            r"^function whenGesture\(.*?^}", r"^const triggerOf = .*?;$", r"^const GESTURE_LABELS = \{.*?^};", r"^function gestureLabel\(.*?^}"))
         stub = ("const i18n = (k, ...a) => k.replace(/\\{(\\d)\\}/g, (_, i) => a[i]);\n"
+                "const HomePlugins = {triggerOf: id => id === 'tags' ? {rawGesture: true} : undefined};\n"
                 "const BY_ID = {door: {controls: [{code: 'contact'}]}, pir: {controls: [{code: 'flag', labels: {true: 'busy', false: 'free'}}]}};\n")
         out = self._run(stub + funcs + "\nconsole.log(JSON.stringify([whenGesture('false', 'door', 'contact'), whenGesture('true', 'door', 'contact'),"
-                        "whenGesture('true', 'pir', 'flag'), whenGesture('false', 'x', 'relay'), whenGesture('false', 'door')]));")
-        self.assertEqual(out, ["became open", "became closed", "became busy", "became off", 'became "no"'])
+                        "whenGesture('true', 'pir', 'flag'), whenGesture('false', 'x', 'relay'), whenGesture('false', 'door'), whenGesture('lock', 'tags', 'card')]));")
+        self.assertEqual(out, ["became open", "became closed", "became busy", "became off", 'became "no"', "lock"])
 
     def test_the_tv_page_lists_tvs_before_players(self):
         fn = re.search(r"^function ST_PAGES\(.*?^}", PAGE, re.S | re.M).group(0)

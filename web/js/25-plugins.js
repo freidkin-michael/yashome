@@ -4,9 +4,11 @@
 const HomePlugins = {
   list: [], failed: [], off: [], tabs: [], addMenu: [], addFlow: [], cards: [], ruleActions: [], toolbar: [], onReload: [],
   header: [], onState: [], cardFaces: [], modalSections: [], holds: [], hides: [], settings: [], help: [], ask: [], deviceSettings: [], windows: [],
+  ruleTriggers: [], deviceIcons: [], deviceRoutes: [], deviceVia: [], deviceKinds: [], virtuals: [], foldSettings: [],
   register(m){
     for(const k of ['tabs', 'addMenu', 'addFlow', 'cards', 'ruleActions', 'toolbar', 'onReload',
-                    'header', 'onState', 'cardFaces', 'modalSections', 'holds', 'hides', 'settings', 'help', 'ask', 'deviceSettings', 'windows'])
+                    'header', 'onState', 'cardFaces', 'modalSections', 'holds', 'hides', 'settings', 'help', 'ask', 'deviceSettings', 'windows',
+                    'ruleTriggers', 'deviceIcons', 'deviceRoutes', 'deviceVia', 'deviceKinds', 'virtuals', 'foldSettings'])
       if(Array.isArray(m && m[k])) this[k].push(...(k === 'settings' ? m[k].map(x => Object.assign(x, {_plugin: this._cur})) : m[k]));
   },
   // one plug-in's bug must not blank the dashboard: every call into a plug-in goes through this
@@ -61,6 +63,17 @@ const HomePlugins = {
     return Promise.all(this.onReload.map(limit));
   },
   ruleAction(type){ return this.ruleActions.find(a => a.type === type); },
+  // a plug-in's rule trigger ({type, label, field, code, sources(), rawGesture}): by its type, or the one a device is a source of
+  ruleTrigger(type){ return this.ruleTriggers.find(t => t.type === type); },
+  triggerOf(id){ return this.ruleTriggers.find(t => (this.safe(t.sources) || []).some(d => d && d.id === id)); },
+  // what the plug-ins say of a device: its kind icon, its ways in as badges ({t, icon, title, order}), how it is connected in words
+  deviceIcon(d){ return this.deviceIcons.map(f => this.safe(f, d)).find(n => typeof n === 'string' && n) || ''; },
+  routesOf(d){ return this.deviceRoutes.flatMap(f => { const r = this.safe(f, d); return Array.isArray(r) ? r : []; })
+                 .sort((a, b) => (a.order || 0) - (b.order || 0)); },
+  viaOf(d){ return this.deviceVia.map(f => this.safe(f, d)).find(v => typeof v === 'string' && v) || ''; },
+  kindOf(d){ return this.deviceKinds.map(f => this.safe(f, d)).find(v => typeof v === 'string' && v) || ''; },   // its kind in words
+  virtualOf(d){ return this.virtuals.find(v => v.virtual === d.virtual); },     // {virtual, page, what(d)}: a plug-in's virtual device
+  folded(d, s){ return this.foldSettings.some(f => this.safe(f, d, s) === true); },   // a setting of d shown under Advanced
   toolbarButtons(tab){ return this.toolbar.filter(b => b.tab === tab && (!b.visible || this.safe(b.visible))); },
   // the first face whose match(d) is true draws the whole card of d instead of the core body
   // a device a plug-in shows elsewhere (buttons drawn on another card): not in the tab grids
@@ -99,6 +112,15 @@ function fmtWhen(ms){                                   // today "at 15:55", yes
   if(ago === 0) return i18n('at {0}', t);
   if(ago === 1) return i18n('yesterday at {0}', t);
   return i18n('{0} at {1}', d.toLocaleDateString(LOCALE, {day: '2-digit', month: '2-digit', ...(d.getFullYear() === now.getFullYear() ? {} : {year: 'numeric'})}), t);
+}
+// an icon button with a translated tooltip; attrs: data-* and the like (values escaped here), class adds to the base
+function iconBtn(name, title, attrs, base){
+  const a = Object.assign({}, attrs), t = escapeHtml(title), size = a.size || 16;
+  const cls = [base || 'renbtn', a.class].filter(Boolean).join(' ');
+  delete a.class; delete a.size;
+  const rest = Object.entries(a).filter(([k, v]) => /^[a-z][\w-]*$/i.test(k) && v != null && v !== false)
+    .map(([k, v]) => ` ${k}="${escapeHtml(v === true ? '' : String(v))}"`).join('');
+  return `<button type="button" class="${escapeHtml(cls)}" title="${t}" aria-label="${t}"${rest}>${icon(name, size)}</button>`;
 }
 // a rare setting a family seldom needs: folded under "Advanced", closed until opened; nothing to fold -> nothing
 function advancedHTML(html){
@@ -145,6 +167,9 @@ const Home = {
   askText: (msg, initial, ph) => askText(msg, initial, ph),   // a text question as a small window; null when cancelled
   icon: (name, size) => icon(name, size),  // an SVG icon by name: pen, trash, play, switch, sensor, button, climate, tv, lock, person, camera, ir
   devIcon: d => devIcon(d),                // the kind icon of a device
+  // the one look of every edit and delete control: a pen or a trash icon, its title as the tooltip
+  btnEdit: (title, attrs) => iconBtn('pen', title || i18n('Edit'), attrs),
+  btnDelete: (title, attrs) => iconBtn('trash', title || i18n('Delete'), Object.assign({}, attrs, {class: ['delbtn', (attrs || {}).class].filter(Boolean).join(' ')})),
   kindOf: cat => catLabel(cat),            // the user's word for a category
   // a plug-in opens a tab by its id ("p:<id>"), e.g. from a header button
   openTab(id){ if(!allTabs().some(t => t.id === id) && !(id.startsWith('room:') && roomById(id.slice(5)))) return; activeTab = id; gridEditMode = false;
@@ -162,7 +187,7 @@ const Home = {
   openDevice: id => openModal(id),         // the window of another device (it replaces the open one)
   rules: async () => (RULES = await api('/api/rules')),     // every rule, as Automations lists them
   ruleCard: r => ruleCard(r),              // one rule's card: tap to edit, run, switch, delete
-  newRule: preset => openRuleBuilder(null, preset),   // the rule window, {nfc: '<tag name>'} for a tap of that tag
+  newRule: preset => openRuleBuilder(null, preset),   // the rule window; {trigger: '<type>', gesture} starts it on a plug-in's trigger
   watchRules: f => { RULE_WATCH.add(f); return () => RULE_WATCH.delete(f); },   // f() after a rule changed; returns the unwatch
   help: {entries: () => helpEntries(), marks: () => helpMarks().map(m => m.e.id),         // the list; what the screen has hints for (ui_sweep)
     pop: id => { const m = helpMarks().find(k => k.e.id === id); if(m) helpPop(m.ctl, m.e); return !!m; }},

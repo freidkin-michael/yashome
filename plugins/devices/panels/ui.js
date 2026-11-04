@@ -34,12 +34,12 @@
     return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
       <div>${kindBadge(p)} <b>${esc(p.title)}</b>${p.hw === 'android' ? ` <span class="bindcaption">${esc(ago(p.seen) || i18n('never seen'))}</span>` : ''}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <button class="dlg-btn pn-edit" data-name="${esc(p.name)}">${esc(i18n('Edit'))}</button>
+        ${Home.btnEdit(i18n('Edit'), {class: 'pn-edit', 'data-name': p.name})}
         <button class="dlg-btn pn-float" data-name="${esc(p.name)}">${esc(i18n('Open beside'))}</button>
         ${hwFirmware.has(p.hw) ? `<button class="dlg-btn pn-flash" data-name="${esc(p.name)}">${esc(i18n('Flash'))}</button>` : ''}
         <select class="pn-room" data-name="${esc(p.name)}" title="${esc(i18n('The room the panel is in.'))}">${opts}</select>
         ${p.hw === 'android' ? `<button class="dlg-btn pn-repair">${esc(i18n('Pair again'))}</button>` : ''}
-        <button class="dlg-btn pn-del" data-name="${esc(p.name)}" style="color:var(--bad)">${esc(i18n('Delete'))}</button></div>
+        ${Home.btnDelete(i18n('Delete'), {class: 'pn-del', 'data-name': p.name})}</div>
       ${hwFirmware.has(p.hw) ? screenLine(p) : ''}
       <div class="bindcaption pn-build" data-name="${esc(p.name)}"></div></div>`;
   }
@@ -397,7 +397,7 @@
                <button class="dlg-btn primary pn-bind" data-id="${id}">${esc(i18n('Bind'))}</button>`
             : `<span class="bindcaption">${esc(i18n('heard, waiting for it to introduce itself'))}</span>`;
         return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
-          <div><b>${esc(d.name || d.model || i18n('A tablet'))}</b>${d.status === 'bound' ? ` <button class="renbtn pn-ren" data-id="${id}" title="${esc(i18n('Rename the tablet'))}">${Home.icon('pen', 16)}</button>` : ''}</div>
+          <div><b>${esc(d.name || d.model || i18n('A tablet'))}</b>${d.status === 'bound' ? ' ' + Home.btnEdit(i18n('Rename the tablet'), {class: 'pn-ren', 'data-id': d.id}) : ''}</div>
           ${capsLine(d) ? `<div class="bindcaption">${esc(capsLine(d))}</div>` : ''}
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${ctl}</div>
           ${bound ? `<details><summary class="bindcaption">${esc(i18n('Advanced'))}</summary>

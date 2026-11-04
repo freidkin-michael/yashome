@@ -47,7 +47,7 @@ class WhatIs(unittest.TestCase):
         funcs = "\n".join(re.search(r, PAGE, re.S | re.M).group(0)     # deviceKind with the tables it reads
                           for r in (r"^const GUESS_KINDS = .*?^function deviceKind\(.*?^}", r"^function deviceVia\(.*?^}"))
         stub = ("const i18n = (k, ...a) => k.replace(/\\{(\\d)\\}/g, (_, i) => a[i]); const BY_ID = {};"
-                "const catLabel = c => c || 'device';\n")
+                "const catLabel = c => c || 'device'; const HomePlugins = {viaOf: () => '', kindOf: () => ''};\n")
         devs = [{"controls": [{"code": c, "kind": k} for c, k in ctl], **extra} for ctl, extra, _k, _v in CASES]
         js = stub + funcs + f"\nconsole.log(JSON.stringify({json.dumps(devs)}.map(d => [deviceKind(d), deviceVia(d)])));"
         out = json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout)

@@ -19,7 +19,7 @@ async function start(){                          // also every minute while open
   const me = S, window_ = S.id;
   try {
     const r = await Home.api('/api/connect/start', J({window: window_}));
-    if(S !== me){ Home.api('/api/connect/stop', J({window: window_})).catch(() => {}); return; }      // closed meanwhile: let go of what this call kept open
+    if(S !== me){ stopWays(window_); return; }      // closed meanwhile: let go of what this call kept open
     S.errors = r.errors || {};
   } catch(e){ if(S === me) S.errors = {all: e.message || String(e)}; }
   if(S === me) paint();
@@ -30,8 +30,12 @@ function stop(){
   for(const t of S.timers) clearInterval(t);
   const id = S.id;
   S = null;
-  Home.api('/api/connect/stop', J({window: id})).catch(() => {});   // the house closes what no other window keeps open
+  stopWays(id);                                  // the house closes what no other window keeps open
   Home.reloadDevices().catch(() => {});
+}
+// a failed stop is said: Zigbee pairing may stay open until it times out
+function stopWays(id){
+  Home.api('/api/connect/stop', J({window: id})).catch(e => Home.toast(i18n('Pairing may still be open: {0}', String(e.message || e))));
 }
 
 async function poll(){

@@ -266,6 +266,7 @@ const I18N = {
     "a name or an HTTPS address may not reach the broker (a proxy does not pass MQTT): set BIND_ADDRESS in .env to the house's LAN address": "имя или HTTPS-адрес может не вести к брокеру (прокси не пропускает MQTT): задай BIND_ADDRESS в .env — адрес дома в локальной сети",
     "set BIND_ADDRESS in .env to the house's LAN address": "задай BIND_ADDRESS в .env: адрес дома в локальной сети",
     "No answer from the house.": "Дом не отвечает.",
+    "No answer (HTTP {0})": "Нет ответа (HTTP {0})",
     "did not answer for {1} s": "не отвечает {1} с",
     "failed: {1}": "ошибка: {1}",
     "gave no list of rows": "вернула не список строк",

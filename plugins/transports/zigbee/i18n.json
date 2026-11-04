@@ -122,6 +122,7 @@
     "Battery low": "Батарея садится",
     "Carbon monoxide": "Угарный газ",
     "Rain": "Дождь",
-    "The room the device goes to; with no name typed it is called after the room and what it is (\"Hallway motion sensor\").": "Комната, куда идёт устройство; если имя не введено, оно называется по комнате и тому, что это («Прихожая датчик движения»)."
+    "The room the device goes to; with no name typed it is called after the room and what it is (\"Hallway motion sensor\").": "Комната, куда идёт устройство; если имя не введено, оно называется по комнате и тому, что это («Прихожая датчик движения»).",
+    "Pairing may still be open: {0}": "Сопряжение может быть ещё открыто: {0}"
   }
 }

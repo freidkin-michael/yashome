@@ -61,7 +61,7 @@ function openPhone(uid){
       ${p.update ? `<button data-update>${i18n('Update app')}</button>` : ''}
       <button data-ring>${i18n('Ring')}</button>
       <button data-stop>${i18n('Stop')}</button>` : ''}
-      <button data-revoke style="color:var(--bad)">${i18n('Delete')}</button></div>
+      ${Home.btnDelete(i18n('Delete'), {'data-revoke': true})}</div>
       ${p.server ? `<div class="row" style="margin-top:12px"><span class="rlabel">${esc(i18n('Also at home when'))}<br><span class="bindcaption">${
         esc(i18n('its Wi-Fi presence device says so (a phone of the cloud has no live link)'))}</span></span>
         <select data-presence><option value="">${esc(i18n('no device'))}</option></select></div>` : ''}
@@ -166,11 +166,11 @@ function memberRow(p){
               p.state !== 'active' ? i18n(p.state) : ''].filter(Boolean).join(' \u00b7 ');
   return `<div class="row" data-member="${esc(p.uid)}" style="flex-wrap:wrap"><span class="rlabel" style="display:flex;gap:10px;align-items:center">${dotOf(p)}<span><b>${esc(p.name || p.uid)}</b><br><span class="bindcaption">${esc(st)}</span></span></span>
     <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
-      <button class="dlg-btn" data-fm="rename">${esc(i18n('Rename'))}</button>
+      ${Home.btnEdit(i18n('Rename'), {'data-fm': 'rename'})}
       <button class="dlg-btn" data-fm="rights">${esc(i18n('Rights'))}</button>
       ${p.server ? `<button class="dlg-btn" data-fm="qr">${esc(i18n('New QR'))}</button>` : ''}
       <button class="dlg-btn" data-fm="more">${esc(i18n('Ring\u2026'))}</button>
-      <button class="dlg-btn danger" data-fm="revoke">${esc(i18n('Remove'))}</button></span></div>`;
+      ${Home.btnDelete(i18n('Remove'), {'data-fm': 'revoke'})}</span></div>`;
 }
 
 // Settings -> Family -> App: the Yash! app, built on the build server and signed with the house's key

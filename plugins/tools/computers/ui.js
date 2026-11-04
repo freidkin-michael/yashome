@@ -86,11 +86,11 @@
           ? `<span class="rlabel" style="display:flex;gap:6px;flex-wrap:wrap;flex:1"><input class="pc-name" value="${esc(c.name)}" maxlength="40" style="flex:1;min-width:140px" data-autosave>
                <button class="dlg-btn primary" data-rename-ok="${esc(c.id)}">${esc(i18n('Save'))}</button><button class="dlg-btn" data-rename-off>${esc(i18n('Cancel'))}</button></span>`
           : `<span class="rlabel">${dot} <b>${esc(c.name)}</b>${c.self ? ` <span class="bindcaption">(${esc(i18n('the house runs here'))})</span>` : ''}
-               <button class="dlg-btn" data-rename="${esc(c.id)}" title="${esc(i18n('Rename'))}" aria-label="${esc(i18n('Rename'))}" style="padding:2px 8px">${Home.icon('pen', 14)}</button><br>
+               ${Home.btnEdit(i18n('Rename'), {'data-rename': c.id})}<br>
                <span class="bindcaption" style="color:${ok || !st.ts ? 'inherit' : 'var(--bad)'}">${esc(state)}</span></span>
              <span class="rval" style="display:flex;gap:6px;flex-wrap:wrap"><button class="dlg-btn" data-close>${esc(i18n('Close'))}</button>${st.error === 'its host key changed'
                ? `<button class="dlg-btn" data-forget="${esc(c.id)}" title="${esc(i18n('After a reinstall: the house trusts the computer again'))}">${esc(i18n('Trust again'))}</button>` : ''}${
-               c.self ? '' : `<button class="dlg-btn" data-del="${esc(c.id)}" style="color:var(--bad)">${esc(i18n('Remove'))}</button>`}</span>`;
+               c.self ? '' : Home.btnDelete(i18n('Remove'), {'data-del': c.id})}</span>`;
         const tv = tvs[c.tv], inputs = tv ? tv.inputs : [];
         const seen = (st.screens || []).filter(s => s.port).map(s => i18n('its screen is HDMI {0} of a {1} TV', s.port, s.name || s.vendor));
         const offer = g.tv && (g.tv !== c.tv || (g.input && g.input !== c.input))

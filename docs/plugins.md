@@ -328,6 +328,13 @@ HomePlugins.register({
   modalSections: [{match(device), html(device) -> string, wire?(box, device, later), update?(box, device, state), hideCodes?: [code], order?: number}],
   holds:       [(device, code, value) => ms],
   hides:       [(device) => true],                 /* shown elsewhere: not in the tab grids */
+  ruleTriggers: [{type, label, field?, code, sources() -> [device], rawGesture?: true}],   /* an Event of the rule window */
+  deviceIcons: [(device) => 'icon name' | ''],     /* its kind icon (a name of Home.icon) */
+  deviceRoutes: [(device) => [{t, icon, title, order?}]],   /* badges on its card: how the house reaches it */
+  deviceVia:   [(device) => 'words' | ''],         /* "What it is": how it is connected (Samsung, IR) */
+  deviceKinds: [(device) => 'words' | ''],         /* "What it is": what it is, before the core's guess */
+  virtuals:    [{virtual, page, what(device) -> 'words'}],   /* a virtual device of this plug-in: its words and its Settings page */
+  foldSettings: [(device, setting) => true],        /* a setting of the device window shown under "Advanced" */
   settings:    [{subject?, title, expl?, icon?, tab?, tabs?, needs?, render(box)}],   /* a tab of a Settings page, drawn each time it opens;
                                                subject: the id of a core page (rooms, family, weather, zigbee, ir, tv, panels, nfc,
                                                computers, history, watchdog, voice, fwgen ...: ST_SUBJECTS in web/js/35-settings.js)
@@ -356,6 +363,12 @@ HomePlugins.register({
   Readings and Settings lists (the section shows them its own way); `order` (default 0, lower first) places it among the sections.
 - `holds`: how long (ms) a value sent from the dashboard is shown before the device must
   confirm it; the longest answer wins, at least the core's 4 s, at most 60 s (a TV waking up).
+- `ruleTriggers`: an Event of the rule window that is a gesture of the plug-in's own devices (the NFC plug-in: a tag's
+  tap is the `card` gesture of its tags' device). `sources()` lists those devices (none: the Event is not offered) and
+  "Button pressed" leaves them out; `field` labels the device picker, which is hidden when there is one source; `code`
+  is the gesture's channel; `rawGesture` shows the gesture as it is (a tag's name), never as a button's word.
+- `deviceIcons`, `deviceVia`, `deviceKinds`: the first non-empty answer wins, else the core's own rule.
+  `deviceRoutes`: every answer is a badge, lower `order` first; `t` is the badge's `data-t`.
 
 - `onReload`: after it the dashboard redraws the tab bar (badges), not an open plug-in tab: call
   `Home.refresh()` when your tab shows data that changed. It waits at most 5 s for them, then renders anyway; a slower callback
@@ -383,8 +396,12 @@ Helpers: `Home.api(path, opts)`, `Home.openModal(html, id, {onClose})` (onClose 
 favourites and tabs again), `Home.tabForCategory(cat)` (the label of the tab a category shows in),
 `Home.openEsphomeAdd()` (the core's "Add ESPHome" dialog), `Home.openDevice(id)` (the window of that device),
 `Home.toast(text)` (a short note at the bottom), `Home.rules()` (every rule, as Automations lists them),
-`Home.ruleCard(rule)` (its card: edit, run, switch, delete), `Home.newRule(preset)` (the rule window; `{nfc: '<tag>'}`
-starts it on a tap of that tag), `Home.watchRules(fn)` (fn() after a rule changed; returns the unwatch),
+`Home.ruleCard(rule)` (its card: edit, run, switch, delete), `Home.newRule(preset)` (the rule window; `{trigger, gesture}`
+starts it on that gesture of a `ruleTriggers` type, `{trigger: 'nfc', gesture: '<tag>'}` on a tap of that tag),
+`Home.watchRules(fn)` (fn() after a rule changed; returns the unwatch),
+`Home.btnEdit(title?, attrs?)` / `Home.btnDelete(title?, attrs?)` (the HTML of the one edit and delete control: a pen or a
+trash icon button, `title` its tooltip, "Edit" / "Delete" when left out; `attrs` are its attributes, escaped here, `class`
+adds to its own; use them for every edit, rename, remove and delete button),
 `Home.authHeaders(h)` (the token
 header for a `fetch` of your own - an image as a blob, SDP; the core never takes the token from a URL, and
 `img-src` allows `blob:`), and `i18n(text)` /

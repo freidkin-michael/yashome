@@ -51,10 +51,10 @@
                  <button class="dlg-btn primary" data-rename-ok="${esc(c.uid)}">${esc(i18n('Save'))}</button>
                  <button class="dlg-btn" data-rename-off>${esc(i18n('Cancel'))}</button></span>`
             : `<span class="rlabel">${Home.icon('nfc', 16)} <b>${esc(c.name)}</b>
-                 <button class="dlg-btn" data-rename="${esc(c.uid)}" title="${esc(i18n('Rename'))}" aria-label="${esc(i18n('Rename'))}" style="padding:2px 8px">${Home.icon('pen', 14)}</button><br>
+                 ${Home.btnEdit(i18n('Rename'), {'data-rename': c.uid})}<br>
                  <span class="bindcaption">${esc(c.last ? i18n('last tap {0}', Home.ago(Date.now() / 1000 - c.last)) : i18n('no tap since the start'))}</span></span>
                <span class="rval" style="display:flex;gap:6px"><button class="dlg-btn" data-rule="${esc(c.name)}">${esc(i18n('+ Rule'))}</button>
-                 <button class="dlg-btn" data-del="${esc(c.uid)}" style="color:var(--bad)">${esc(i18n('Remove'))}</button></span>`;
+                 ${Home.btnDelete(i18n('Remove the tag'), {'data-del': c.uid})}</span>`;
           return `<section class="nfc-card" data-uid="${esc(c.uid)}" style="${CARD}">
             <div class="row">${head}</div>
             <div class="bindcaption" style="margin:6px 0 4px">${esc(rs.length ? i18n('A tap starts:') : i18n('no rule: a tap does nothing'))}</div>
@@ -71,7 +71,7 @@
         draw();
       });
       const focus = k => { const f = box.querySelector(`.nfc-name[data-k="${k}"]`); if(f){ f.focus(); f.select(); } };
-      box.querySelectorAll('[data-rule]').forEach(b => b.onclick = () => Home.newRule({nfc: b.dataset.rule}));
+      box.querySelectorAll('[data-rule]').forEach(b => b.onclick = () => Home.newRule({trigger: 'nfc', gesture: b.dataset.rule}));
       act('[data-adding]', async () => { adding = true; });
       act('[data-adding-off]', async () => { adding = false; });
       act('[data-enroll]', async () => {
@@ -120,5 +120,9 @@
 
   HomePlugins.register({
     settings: [{subject: 'nfc', title: 'NFC tags', needs: ['GET /api/nfc'], render: page}],
+    // a tap is the "card" gesture of the tags' device, the tag's name as the gesture: a button rule in the rule window
+    virtuals: [{virtual: 'tag', page: 'nfc', what: () => i18n('NFC tags and cards: a tap is a trigger of a rule')}],
+    ruleTriggers: [{type: 'nfc', label: 'NFC tag tapped', field: 'Tag', code: 'card', rawGesture: true,
+                    sources: () => Home.devices().filter(d => d.transport === 'nfc')}],
   });
 })();

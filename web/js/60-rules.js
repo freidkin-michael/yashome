@@ -107,7 +107,7 @@ function boolGesture(g, dev, code){
   return i18n('became {0}', word);
 }
 function whenGesture(g, dev, code){
-  if(dev && isNfc(dev)) return g;                 // a tag's name is its own word, never a gesture's ("lock" stays "lock")
+  if(dev && (triggerOf(dev) || {}).rawGesture) return g;   // a plug-in's own word (a tag's name), never a gesture's ("lock" stays "lock")
   if(code && boolGesture(g, dev, code)) return boolGesture(g, dev, code);
   if(GESTURE_LABELS[g]) return GESTURE_LABELS[g];
   if(GESTURE_WORDS[g]) return i18n(GESTURE_WORDS[g]);
@@ -210,7 +210,7 @@ function ruleCard(r){
       <div class="rule-actions-top">
         <button class="rule-run" title="${i18n('Run the action now')}" aria-label="${i18n('Run the action now')}">${icon('play', 18)}</button>
         <div class="toggle setting ${r.enabled?'on':''}" title="${i18n('enable/disable the rule')}"></div>
-        <button class="rule-del" title="${i18n('Delete the rule')}" aria-label="${i18n('Delete the rule')}">${icon('trash', 18)}</button>
+        ${iconBtn('trash', i18n('Delete the rule'), {size: 18}, 'rule-del')}
       </div>
     </div>`;
   c.querySelector('.rule-main').onclick = ()=> openRuleBuilder(r);
@@ -272,8 +272,10 @@ function daysPickerHtml(sel){
   ).join('')+`</div>`;
 }
 
-const nfcDevice = () => DEVICES.find(d => d.transport === 'nfc');
-const isNfc = id => ((BY_ID[id] || {}).transport) === 'nfc';
+// a plug-in's trigger (a tag's tap) is a button rule on its own source devices
+const triggerOf = id => HomePlugins.triggerOf(id);
+const triggerSources = t => (t && HomePlugins.safe(t.sources) || []).filter(Boolean);
+const isButtonLike = type => type === 'button' || !!HomePlugins.ruleTrigger(type);
 function openRuleBuilder(rule, preset){
   const t0 = rule && rule.then && rule.then[0];
   const pa0 = t0 && HomePlugins.ruleAction(t0.type);
@@ -290,10 +292,13 @@ function openRuleBuilder(rule, preset){
   let ttype = 'button';
   if(edit){
     const w = rule.when[0];
-    // a tag's tap first: its code is "card", not "action", so the server calls it a sensor rule
-    ttype = isNfc(w.device) ? 'nfc' : w.type === 'sensor' ? 'sensor' : w.type === 'time' ? 'time'
+    // a plug-in's trigger first: a tag's code is "card", not "action", so the server calls it a sensor rule
+    const pt = triggerOf(w.device);
+    ttype = pt ? pt.type : w.type === 'sensor' ? 'sensor' : w.type === 'time' ? 'time'
           : w.type === 'state' ? 'deviceon' : 'button';
-  } else if(preset && preset.nfc && nfcDevice()) ttype = 'nfc';
+  }
+  const pre = !edit && preset && HomePlugins.ruleTrigger(preset.trigger), preSrc = triggerSources(pre)[0];
+  if(pre && preSrc) ttype = pre.type;
   const md = document.getElementById('md');
   md.innerHTML = `
     <div class="head">
@@ -305,7 +310,8 @@ function openRuleBuilder(rule, preset){
         <div class="rb-row"><label>${i18n('Event')}</label>
           <select id="rb-ttype">
             <option value="button">${i18n('Button pressed')}</option>
-            ${nfcDevice() ? `<option value="nfc">${i18n('NFC tag tapped')}</option>` : ''}
+            ${HomePlugins.ruleTriggers.filter(t => triggerSources(t).length)
+                .map(t => `<option value="${escapeHtml(t.type)}">${escapeHtml(i18n(t.label || t.type))}</option>`).join('')}
             <option value="sensor">${i18n('Sensor triggered')}</option>
             <option value="time">${i18n('Time reached')}</option>
             <option value="deviceon">${i18n('Device turned on')}</option>
@@ -328,7 +334,7 @@ function openRuleBuilder(rule, preset){
   tsel.value = ttype;
   tsel.onchange = ()=>{ rbTriggerFields(tsel.value, null); rbActionFields(tsel.value, null);
                         rbToggleCond(tsel.value); };
-  rbTriggerFields(ttype, edit ? rule : (preset && preset.nfc && nfcDevice() ? {when: [{device: nfcDevice().id, code: 'card', gesture: preset.nfc}]} : null));
+  rbTriggerFields(ttype, edit ? rule : (pre && preSrc ? {when: [{device: preSrc.id, code: pre.code, gesture: preset.gesture}]} : null));
   rbActionFields(ttype, edit?rule:null);
   rbToggleCond(ttype);
   rbRenderConds(edit ? (rule.conditions||[]) : []);
@@ -363,16 +369,16 @@ function rbUnshowable(rule){
 
 function rbToggleCond(type){
   document.getElementById('rb-condstep').style.display =
-    (type==='button'||type==='nfc'||type==='sensor') ? '' : 'none';
+    (isButtonLike(type)||type==='sensor') ? '' : 'none';
 }
 
 function rbTriggerFields(type, rule){
   const box = document.getElementById('rb-tfields');
   const w = rule ? rule.when[0] : null;
-  if(type==='button' || type==='nfc'){                       // a tag's tap is the nfc device's "card" gesture: the same rule
-    const nfc = type === 'nfc', srcs = nfc ? [nfcDevice()].filter(Boolean) : buttonSources().filter(d => !isNfc(d.id));
-    box.innerHTML = `<div class="rb-row"><label>${i18n(nfc ? 'Tag' : 'Button')}</label>
-        <select id="rb-bdev"${nfc ? ' hidden' : ''}>${devOpts(srcs, w ? w.device : (nfc && srcs[0] ? srcs[0].id : ''))}</select>
+  if(isButtonLike(type)){                    // a plug-in's trigger (a tag's tap) is a gesture of its source device: the same rule
+    const pt = HomePlugins.ruleTrigger(type), srcs = pt ? triggerSources(pt) : buttonSources().filter(d => !triggerOf(d.id));
+    box.innerHTML = `<div class="rb-row"><label>${escapeHtml(i18n(pt ? pt.field || 'Device' : 'Button'))}</label>
+        <select id="rb-bdev"${pt && srcs.length === 1 ? ' hidden' : ''}>${devOpts(srcs, w ? w.device : (pt && srcs[0] ? srcs[0].id : ''))}</select>
         <select id="rb-bgest"></select></div>`;
     const dsel = document.getElementById('rb-bdev');
     const rebuild = ()=>{
@@ -381,7 +387,7 @@ function rbTriggerFields(type, rule){
       for(const t of C.trig_txt){
         const vals = t.values||[], single = vals.filter(v=>v==='single'||/_single$/.test(v));
         const gs = single.length ? single : vals;      // a button: its single presses; else every value (events, cards)
-        for(const g of gs) opts.push([`${t.code}|${g}`, nfc ? g : gestureLabel(g)]);
+        for(const g of gs) opts.push([`${t.code}|${g}`, pt && pt.rawGesture ? g : gestureLabel(g)]);
       }
       document.getElementById('rb-bgest').innerHTML = optsHtml(opts,
         w ? `${w.code}|${w.gesture}` : '');
@@ -463,7 +469,7 @@ function rbActionFields(type, rule){
     <div class="bindcaption" id="rb-forcap" style="display:none">
       ${i18n('It goes back after this time. Triggered again meanwhile: the time starts again, gets longer, or is left as is.')}</div>`;
   // plug-in targets (a phone to ring, a greeting ...) instead of a device, for button/sensor rules
-  const pacts = (type==='button'||type==='nfc'||type==='sensor')
+  const pacts = (isButtonLike(type)||type==='sensor')
     ? HomePlugins.ruleActions.filter(a => !a.visible || HomePlugins.safe(a.visible)) : [];
   const cur = t && pacts.find(a => a.type === t.type);
   const kindHtml = pacts.length ? `<div class="rb-row"><label>${i18n('Target')}</label>
@@ -600,7 +606,7 @@ async function rbSave(editRule){
   // succeeded (and only if it is a different rule): a rejected form loses nothing.
   let newId = null;
   try{
-    if(type==='button' || type==='nfc' || type==='sensor'){
+    if(isButtonLike(type) || type==='sensor'){
       let body;
       const kind = document.getElementById('rb-akind');
       const pa = kind && kind.value !== 'device' ? HomePlugins.ruleAction(kind.value) : null;
@@ -622,7 +628,7 @@ async function rbSave(editRule){
       const tw = rbReadTimeWindow();
       if(tw) body.time_window = tw;
       let src, scode, gest;
-      if(type==='button' || type==='nfc'){
+      if(isButtonLike(type)){
         src = document.getElementById('rb-bdev').value;
         [scode, gest] = document.getElementById('rb-bgest').value.split('|');
       } else {

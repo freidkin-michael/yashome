@@ -8,7 +8,8 @@
 
   async function stopPair(){
     if(poll){ clearInterval(poll); poll = null; }
-    try{ await post('/api/zigbee/pair/stop'); }catch(e){}
+    try{ await post('/api/zigbee/pair/stop'); }
+    catch(e){ H.toast(H.i18n('Pairing may still be open: {0}', String(e.message || e))); }   // it closes by itself after 254 s
   }
 
   async function openPair(){
@@ -29,7 +30,7 @@
     catch(e){ const b = document.querySelector('#zb-banner'); if(b) b.innerHTML =
       `<span style="color:var(--bad)">${T('Could not enable pairing:')} ${esc(String(e.message || e))}</span>`; }
     // closed while start was on its way: its stop may have run first, so stop once more
-    if(H.modalId() !== MODAL){ post('/api/zigbee/pair/stop').catch(()=>{}); return; }
+    if(H.modalId() !== MODAL){ stopPair(); return; }
     if(poll) clearInterval(poll);
     pairPoll();
     poll = setInterval(pairPoll, 2000);
@@ -235,6 +236,7 @@
   }
 
   HomePlugins.register({
+    foldSettings: [d => d.transport === 'z2m'],      // a Zigbee device's own settings (power-on state, switch type...): technical
     help: [
       {id: 'zigbee.name', screen: 'zigbee', screenName: 'Add Zigbee', sel: '.zb-name', title: 'Device name', text: 'The name the device gets; what it is (a button, a light) is the default.'},
       {id: 'zigbee.room', screen: 'zigbee', screenName: 'Add Zigbee', sel: '.zb-room', title: 'Room', text: 'The room the device goes to; with no name typed it is called after the room and what it is ("Hallway motion sensor").'},
