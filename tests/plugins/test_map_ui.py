@@ -29,7 +29,7 @@ def test_an_led_strip_is_drawn_edited_and_cancelled_in_the_screen(query, banner,
     assert "after edit: [2] puts: 2" in log                              # re-tapped three points, undid one: two points, saved again
     assert "one point: mode still path" in log and "after cancel: bar none" in log
     assert "lamp lifted: true no sheet: true" in log and "lamp esc: true" in log and "strip point dragged: true points: 2" in log     # a long press lifts, Esc cancels
-    assert "state badges: \u25cf\u25cb | 27\u00b0 45% | 22\u00b0" in log and "ac cool border: true" in log                    # the live state on the icons
+    assert "state badges: \u25cf\u25cb | 27\u00b0C&nbsp;&nbsp;45% | 22\u00b0" in log and "ac cool border: true" in log                    # the live state on the icons
     assert "only the changed thing repainted: true true true" in log and "offline: true" in log
     assert 'zones: ["Alpha","Gamma","Narrowcorridor"]' in log and "clash: true" in log and 'renamed: ["Beta","Gamma","Narrowcorridor"]' in log      # zones: named, a clash refused, renamed by its label
     assert 'merged: ["Beta","Beta","Narrowcorridor"] labels: Beta,Narrowcorridor' in log and "edit mode: true" in log                         # one name = one room: one label
@@ -159,3 +159,31 @@ def test_a_pan_or_a_zoom_never_takes_the_plan_off_the_pane(query, size):
     assert z["flung"] >= 0.49 and z["inCover"] >= 0.49, z            # a fling or a zoom in leaves half the pane on the plan (a phone showed a black pane)
     assert 0.45 <= z["outW"] <= 0.55 and z["inW"] <= 8.05, z          # zoom out stops at half the fitted plan, in at 8 times it
     assert z["jump"] <= 6 and not z["nan"], z                          # one finger of a pinch lifted: the other pans 3 px on, the plan does not jump
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here")
+def test_a_card_stays_where_it_opened_while_its_keys_are_switched():
+    with tempfile.TemporaryDirectory() as d:
+        shutil.copy(HERE / "map_ui" / "harness.html", d)
+        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
+                               f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html?sheetstay=1"], capture_output=True, text=True, timeout=90).stdout
+    log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
+    assert "DONE" in log and "ERROR" not in log and "REJECTED" not in log, log
+    line = next(ln for ln in log.splitlines() if ln.startswith("sheet: "))
+    first, seen = json.loads(line.split(" then ")[0][7:]), json.loads(line.split(" then ")[1].split(" left key ")[0])
+    assert first[0] == "block" and all(s == first for s in seen), line       # a switched key redraws the card in place, not beside the key or in a corner
+    assert line.endswith("left key false"), line                             # switched on, then off again
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here")
+@pytest.mark.parametrize("query,want", [("?phones=1", '[["r1:Ann, Cy","r2:Ben"],[]]'), ("?phones=1&restricted=1", "[[],[]]")])
+def test_a_phone_is_drawn_in_its_room_only_with_state_on_and_never_restricted(query, want):
+    with tempfile.TemporaryDirectory() as d:
+        shutil.copy(HERE / "map_ui" / "harness.html", d)
+        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
+                               f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html{query}"], capture_output=True, text=True, timeout=90).stdout
+    log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
+    assert "DONE" in log and "ERROR" not in log and "REJECTED" not in log, log
+    assert f"phones: {want}" in log, log                      # one badge a room with its owners; State off: none; the public demo: none

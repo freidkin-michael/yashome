@@ -205,7 +205,7 @@ def _prune_data_refs(keys) -> list:
     return gone
 
 
-VIRTUAL_PREFIXES = ("blaster:", "panel:")       # ids of the map's things that are no registry device: never a gone device
+VIRTUAL_PREFIXES = ("blaster:", "panel:", "thread:")       # ids of the map's things that are no registry device: never a gone device
 
 
 def forgotten() -> list:

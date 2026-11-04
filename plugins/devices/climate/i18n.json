@@ -23,6 +23,10 @@
     "On a phone the fan and mode rows are folded: this opens them.": "На телефоне ряды обдува и режима свёрнуты: эта кнопка их раскрывает.",
     "A thermometer of the house: its reading is shown as \"in the room\" on the card. Saved with OK; none: no reading.": "Термометр дома: его показание выводится на карточке как «в комнате». Сохраняется по OK; «нет» - без показания.",
     "AC window": "Окно кондиционера",
-    "The room's thermometer": "Термометр комнаты"
+    "The room's thermometer": "Термометр комнаты",
+    "The room's thermometer: {0}": "Термометр комнаты: {0}",
+    "the AC is in no room": "кондиционер не в комнате",
+    "no reading now": "нет показаний",
+    "no sensor in {0}": "в комнате «{0}» нет датчика"
   }
 }

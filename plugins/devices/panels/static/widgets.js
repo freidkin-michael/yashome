@@ -378,7 +378,7 @@ const RC_CSS = `
   .rc .rock { align-items:center; }
   .rc .rrow.nw { flex-wrap:nowrap; align-self:stretch; }
   .rc .rrow.nw > .acbtn.k { flex:1 1 0; min-width:0; width:auto; }
-  .rc .rock .cap { width:calc(var(--u) * 1.6); text-align:right; font-size:.55em; letter-spacing:.06em; color:#8A93A3; }
+  .rc .rock .cap { align-self:center; text-align:center; font-size:.55em; letter-spacing:.06em; color:#8A93A3; }
   .rc .acbtn.k { width:var(--k); height:var(--kh); padding:0; display:flex; align-items:center; justify-content:center; font-size:.72em; font-weight:500; border-radius:calc(var(--u) * .5); }
   .rc .acbtn.k svg { width:calc(var(--u) * 1.05); height:calc(var(--u) * 1.05); display:block; }
   .rc .acbtn.k.ok { border-radius:calc(var(--u) * 1.3); height:var(--ko); }
@@ -395,7 +395,7 @@ const RC_CSS = `
   .rc .media2 .acbtn.k.tall svg { width:calc(var(--u) * 1.5); height:calc(var(--u) * 1.5); }
   .rc .acbtn.chip { height:calc(var(--u) * 1.75); padding:0 calc(var(--u) * .6); display:flex; align-items:center; font-size:.62em; border-radius:calc(var(--u) * .5); }
   .rc .acbtn.chip svg { width:calc(var(--u) * .87); height:calc(var(--u) * .87); margin-right:calc(var(--u) * .3); }
-  .rc .sep { width:60%; height:1px; background:rgba(255,255,255,.08); }
+  .rc .sep { width:calc(var(--k) * 3 + var(--g) * 2); max-width:100%; height:1px; background:rgba(255,255,255,.08); }
   /* the "remote" tile on a panel */
   /* side room as child margins: % padding on an absolute tile counts from the canvas width, not the tile;
      flex:none so a tight fit can never squeeze the title to zero height */
@@ -458,8 +458,6 @@ function rmKx(w, fs) {
   const np = (keys.on || keys.off) ? (keys.on ? 1 : 0) + (keys.off ? 1 : 0) : (keys.power ? 1 : 0);
   const nr = np + (keys.source ? 1 : 0) + (keys.hdmi ? 1 : 0);
   if (nr) rows.push([nr <= 2 ? nr + np : nr, 0]);   // power keys are double width in a row of <= 2
-  if (keys.vol_up || keys.vol_down || keys.mute) rows.push([2 + (keys.mute ? 1 : 0), 0]);
-  if (keys.ch_up || keys.ch_down) rows.push([2, 2.0]);
   const tallKey = mediaTall(keys), block = tallKey && (keys.prev || keys.next || keys.rew || keys.ff);
   const media = MEDIA.filter(k => keys[k] && !(block && ['prev', 'next', 'rew', 'ff', tallKey].includes(k))).length;
   if (block) rows.push([3, 0]);
@@ -529,9 +527,9 @@ function remoteHtml(buttons, opts) {
   if (has('up', 'down', 'left', 'right', 'ok')) {
     h += '<div class="grid3">' + btn('menu') + btn('up') + btn('home') + btn('left') + btn('ok', 'ok') + btn('right') + btn('back') + btn('down') + btn(by.exit ? 'exit' : 'info') + '</div>';
   }
-  // volume and channels: horizontal rows with the caption on the left (one row)
-  if (has('vol_up', 'vol_down', 'mute')) h += '<div class="rrow rock nw">' + btn('vol_down') + btn('vol_up') + (by.mute ? btn('mute') : '') + '</div>';
-  if (has('ch_up', 'ch_down')) h += '<div class="rrow rock nw"><span class="cap">' + i18n('CH') + '</span>' + btn('ch_down') + btn('ch_up') + '</div>';
+  // volume and channels: the keypad's three columns, minus | mute or caption | plus
+  if (has('vol_up', 'vol_down', 'mute')) h += '<div class="grid3 rock">' + btn('vol_down') + (by.mute ? btn('mute') : '<span class="cap">' + i18n('VOL') + '</span>') + btn('vol_up') + '</div>';
+  if (has('ch_up', 'ch_down')) h += '<div class="grid3 rock">' + btn('ch_down') + '<span class="cap">' + i18n('CH') + '</span>' + btn('ch_up') + '</div>';
   const tall = mediaTall(by);
   if (tall && has('prev', 'next', 'rew', 'ff')) {
     const at = (k, area, cls) => btn(k, cls).replace('<button ', '<button style="grid-area:' + area + '" ').replace('style="visibility:hidden"', 'style="visibility:hidden;grid-area:' + area + '"');

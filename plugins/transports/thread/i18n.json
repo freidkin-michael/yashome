@@ -72,6 +72,8 @@
     "\"{0}\" does not announce itself over MQTT: is it on?": "«{0}» не объявляется по MQTT: он включён?",
     "Hold the button on the device for 5 seconds until it blinks blue, then press Let it in. The house lets it into the network for 3 minutes and pairs it itself.": "Подержи кнопку на устройстве 5 секунд, пока оно не замигает синим, и нажми «Впустить». Дом впустит его в сеть на 3 минуты и сам привяжет.",
     "Paired: {0}": "Привязано: {0}",
-    "{0} did not pair: {1}": "{0} не привязалось: {1}"
+    "{0} did not pair: {1}": "{0} не привязалось: {1}",
+    "Rename": "Переименовать",
+    "New name:": "Новое имя:"
   }
 }

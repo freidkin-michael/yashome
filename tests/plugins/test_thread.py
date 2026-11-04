@@ -604,7 +604,7 @@ def test_ctl_status_lists_the_srp_hosts_of_the_router(tmp_path):
     b = tmp_path / "cbin"
     b.mkdir()
     (tmp_path / "srp").write_text(SRP_HOSTS)
-    (b / "docker").write_text('#!/bin/sh\ncase "$*" in\ninspect*) echo true ;;\n*"srp server host") cat "$SRP" ;;\n*"trel peers") echo "| 0 | x |" ;;\n'
+    (b / "docker").write_text('#!/bin/sh\ncase "$*" in\ninspect*) echo true ;;\n*"srp server host") cat "$SRP" ;;\n*"trel peers") echo "| 0 | x |" ;;\n*txpower) echo "20 dBm" ;;\n'
                               '*) printf "router\\r\\nDone\\r\\n" ;;\nesac\n')
     (b / "docker").chmod(0o755)
     (b / "ip").write_text("#!/bin/sh\nexit 0\n")
@@ -612,7 +612,7 @@ def test_ctl_status_lists_the_srp_hosts_of_the_router(tmp_path):
     r = subprocess.run(["sh", str(tmp_path / "opt" / "ctl.sh"), "status"], capture_output=True, text=True,
                        env={"PATH": f"{b}:/usr/bin:/bin", "SRP": str(tmp_path / "srp")})
     assert r.returncode == 0 and r.stdout.splitlines() == [
-        "routes_fixed=0", "running=true", "state=router", "leaderweight=router", "trel_peers=1",
+        "routes_fixed=0", "running=true", "state=router", "leaderweight=router", "txpower=20", "trel_peers=1",
         "srp=thread-node-b fd00:db8:1:1::4", "srp=thread-node-a fd00:db8:1:1::3", "srp=thread-node-a fd00:db8:1:1::33"]
 
 

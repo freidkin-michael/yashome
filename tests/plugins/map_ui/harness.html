@@ -55,6 +55,20 @@ if(RESTRICTED){
   window.RESTRICTED = true; window.__edit = false; window.RESTRICTED_EDIT = () => window.__edit;
   mapData.items = [{id: 'r1', kind: 'load', dev: '', name: 'Lamp', type: 'lamp', x: 0.3, y: 0.3, room: ''}];
 }
+const PHONES = location.search.includes('phones');            // three phones in two rooms: one badge a room, none with State off or restricted
+if(PHONES){
+  mapData.rooms[0].house_room = 'r1'; mapData.rooms[1].house_room = 'r2';
+  const api0 = Home.api;
+  Home.api = async (url, o) => url === '/api/map/phones' ? [{uid: 'a', name: 'Ann', room_id: 'r1'}, {uid: 'b', name: 'Ben', room_id: 'r2'},
+                                                            {uid: 'c', name: 'Cy', room_id: 'r1'}] : api0(url, o);
+}
+const SHEETSTAY = location.search.includes('sheetstay');      // a switch's card mid-plan: its keys switched twice, the card stays put
+if(SHEETSTAY){
+  mapData.items = [{id: 's1', kind: 'device', dev: 'sw1', name: '', type: '', x: 0.3, y: 0.6, room: ''}];
+  window.STATE.sw1 = {online: true, values: {state_left: false, state_right: true}};
+  Home.devices = () => [{id: 'sw1', name: 'Switch 1', category: 'switch', controls: [{code: 'state_left', kind: 'switch'}, {code: 'state_right', kind: 'switch'}]}];
+  Home.sendControl = (dev, code, v) => { window.STATE[dev].values[code] = v; return Promise.resolve(); };
+}
 const NOSCHEME = location.search.includes('noscheme');            // a new house: no drawing, zones on a grid
 if(NOSCHEME) mapData.scheme_img = false;
 const UL = location.search.includes('underlay');                  // the plan of the flat is an SVG underlay, shown, half see-through
@@ -120,6 +134,24 @@ function press(el){
     const jump = Math.round(Math.hypot(st().left - a.left, st().top - a.top)); pe('pointerup', 2, cx + 103, cy + 3); await fit();
     pe('pointerdown', 1, cx, cy); pe('pointerdown', 2, cx, cy); pe('pointermove', 2, cx + 50, cy); pe('pointermove', 1, cx, cy); pe('pointerup', 1, cx, cy); pe('pointerup', 2, cx + 50, cy); await sleep(60);
     log('zoom: ' + JSON.stringify({flung, outW, inW, inCover, jump, nan: /NaN|Infinity/.test($(box, '[data-m="stage"]').style.transform)}));
+    log('DONE'); document.getElementById('out').textContent = out.join('\n'); return;
+  }
+  if(PHONES){
+    await sleep(300);
+    const badges = () => [...box.querySelectorAll('[data-person]')].map(e => e.dataset.person + ':' + e.title).sort();
+    const on = badges(), live = $(box, 'input[data-m="live"]');
+    live.checked = false; live.dispatchEvent(new Event('change')); await sleep(50);
+    log('phones: ' + JSON.stringify([on, badges()]));
+    log('DONE'); document.getElementById('out').textContent = out.join('\n'); return;
+  }
+  if(SHEETSTAY){
+    const view = $(box, '[data-m="view"]'), sheet = $(box, '[data-m="sheet"]'), ic = box.querySelector('[data-id="s1"]').getBoundingClientRect();
+    ptr(view, ic.left + ic.width / 2, ic.top + ic.height / 2); await sleep(100);
+    const at = () => { const r = sheet.getBoundingClientRect(); return [sheet.style.display, Math.round(r.left), Math.round(r.top)]; }, first = at(), seen = [];
+    for(let k = 0; k < 2; k++){ await sleep(3200); const b = $(sheet, '[data-ctl="0"]'), r = b.getBoundingClientRect();     // over 3 s apart: the tap is old
+      for(const t of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(t, {pointerId: 1, clientX: r.left + 5, clientY: r.top + 5, bubbles: true}));
+      b.click(); await sleep(1200); seen.push(at()); }
+    log('sheet: ' + JSON.stringify(first) + ' then ' + JSON.stringify(seen) + ' left key ' + window.STATE.sw1.values.state_left);
     log('DONE'); document.getElementById('out').textContent = out.join('\n'); return;
   }
   if(RESTRICTED){

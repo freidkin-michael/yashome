@@ -106,10 +106,13 @@ cat > ctl.sh <<'EOF'
 # ctl.sh status | restart | leaderweight <0-255> | joiner | pair <IPv6>: what the house may do here (the helper runs it with sudo, nothing
 # else). status: runs routes.sh and forward, then key=value lines (routes_fixed, running, state, leaderweight, trel_peers,
 # srp=<host> <address> per SRP host this router serves), no dataset, no key. joiner: "<eui64|*> <PSKd>" on stdin (never on the
-# helper's command line): the commissioner lets that device in for 180 s.
+# helper's command line): the commissioner lets that device in for 180 s. status also keeps the radio at its most power (TX).
 set -u
 cd /opt/yashome-thread || exit 1
 ot() { timeout 10 docker exec yashome-otbr ot-ctl "$@" 2>/dev/null | tr -d '\r'; }
+# the radio's most: an EFR32 RCP caps a higher ask at 20 (a far one falls back to 5); an nRF52840 RCP keeps the number and
+# sends at its own top, +8. ot-ctl does not keep it over a restart: every status sets it again.
+TX=20
 # Docker sets FORWARD to DROP: the nodes' NAT64 packets to the MQTT broker on the LAN die on this router. forward lets
 # only that through (TCP 1883 from wpan0 into the LAN of the backbone) and the answers back; prints what it added.
 # No chain DOCKER-USER: no docker rule, nothing to do. unforward takes the two rules away (the role's remove).
@@ -135,6 +138,13 @@ status)
     [ "$r" = true ] || exit 0
     echo "state=$(ot state | head -1)"
     echo "leaderweight=$(ot leaderweight | head -1)"
+    tx=$(ot txpower | head -1 | cut -d' ' -f1)
+    if [ -n "$tx" ] && [ "$tx" != "$TX" ]; then          # logged only when it changed: a radio that caps lower is set quietly
+        ot txpower "$TX" >/dev/null
+        was=$tx; tx=$(ot txpower | head -1 | cut -d' ' -f1)
+        [ "$tx" = "$was" ] || echo "tx power $was -> $tx dBm" | logger -t yashome-thread
+    fi
+    echo "txpower=$tx"
     echo "trel_peers=$(ot trel peers | grep -c '^| *[0-9]')"
     ot srp server host | awk '/^[^ ]/ {h = $1; sub(/[.].*/, "", h)} /deleted: true/ {h = ""}
         /addresses:/ && h != "" {gsub(/[][,]/, " "); for (i = 2; i <= NF; i++) print "srp=" h " " $i}' ;;

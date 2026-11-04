@@ -795,6 +795,9 @@ def _things_cfg() -> dict:
     return d if isinstance(d, dict) else {}
 
 
+RELAY_CODES = {"thread_recoveries", "light_indicator_level", "linkquality"}     # a Zigbee or Thread repeater reports only these
+
+
 def _kind_of(did: str, d: dict) -> str:
     """What a registry device is on a wall: switch, dimmer, socket, lock, motion, climate (a thermometer), door, button, ac, tv, blaster, other."""
     codes = {c.get("code") for c in d.get("controls") or []}
@@ -811,6 +814,8 @@ def _kind_of(did: str, d: dict) -> str:
         return "blaster"
     if cat == "button":
         return "button"
+    if cat == "sensor" and codes and codes <= RELAY_CODES:      # a radio relay: nothing but its own health
+        return "router"
     if cat == "sensor":
         if codes & {"occupancy", "presence"}:
             return "motion"
@@ -1157,7 +1162,12 @@ def _things() -> list:
             add("blaster:" + node, str(ir._blaster_name(node)), "blaster", "", bool(ir._node_online(node)))
     for name in _panels():
         add(f"panel:{name}", name, "panel", "", None)
-    order = ("lamp", "switch", "dimmer", "socket", "lock", "ac", "tv", "blaster", "motion", "climate", "door", "button", "speaker", "panel", "other")
+    thread = sys.modules.get("yashome_plugins.thread")              # a Thread router or border router that is no device of the house
+    for n in list((getattr(thread, "_nodes", None) or {}).get("list") or []):
+        if n.get("ext") and not n.get("device") and (n.get("router") or n.get("border_router")):
+            add("thread:" + str(n["ext"]), str(n.get("label") or n.get("name") or "Thread " + str(n["ext"])[-4:]), "router", "", True,
+                detail="Thread border router" if n.get("border_router") else "Thread router")
+    order = ("lamp", "switch", "dimmer", "socket", "lock", "ac", "tv", "blaster", "motion", "climate", "door", "button", "speaker", "panel", "router", "other")
     return sorted(out, key=lambda x: (order.index(x["category"]) if x["category"] in order else len(order), str(x["name"]).lower()))
 
 
@@ -1168,6 +1178,15 @@ def map_parts(request: Request):
     _owner(request)
     return {str(t["dev"]): [m for m in t["members"] if m in core.DEVICES] for t in _things_cfg().get("things") or []
             if isinstance(t, dict) and t.get("dev") and isinstance(t.get("members"), list) and t["members"]}
+
+
+@core.app.get("/api/map/phones")
+def map_phones(request: Request):
+    """[{uid, name, room_id}]: the phones the family plug-in placed in a room by the beacons they hear (its public
+    phones_in_rooms, fresh only): the map draws each in its room. The house's own memory, never the cloud list."""
+    _owner(request)
+    rooms = getattr(sys.modules.get("yashome_plugins.family"), "phones_in_rooms", None)
+    return list(rooms(time.time())) if callable(rooms) else []
 
 
 @core.app.get("/api/map/candidates")

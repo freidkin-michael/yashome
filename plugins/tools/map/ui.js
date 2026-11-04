@@ -22,6 +22,7 @@
     blaster: '<rect x="3" y="13" width="11" height="6" rx="1.5"/><path d="M15 12a4 4 0 0 1 5 0M16.5 9a8 8 0 0 1 7 0"/>',
     speaker: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
     panel: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="18" r="1"/>',
+    router: '<circle cx="12" cy="14" r="1.6"/><path d="M12 15.6V21M8.5 10.5a5 5 0 0 1 7 0M6 8a8.5 8.5 0 0 1 12 0"/>',
     phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
     button: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
     fan: '<circle cx="12" cy="12" r="1.5"/><path d="M12 10.5C12 6 14 4 16 4s2 3-1 5M13.5 12c4.5 0 6.5 2 6.5 4s-3 2-5-1M12 13.5c0 4.5-2 6.5-4 6.5s-2-3 1-5M10.5 12C6 12 4 10 4 8s3-2 5 1"/>',
@@ -33,11 +34,11 @@
   };
   const ico = (k, px = 20) => `<svg viewBox="0 0 24 24" width="${px}" height="${px}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="display:block">${SVG[k] || SVG.other}</svg>`;
   const WALL_KINDS = ['switch', 'dimmer', 'socket', 'blaster', 'button', 'lock'];            // things that hang on a wall: a drop snaps them to its line
-  const KIND_EN = {lamp: 'Lamps', switch: 'Switches', dimmer: 'Dimmers', socket: 'Sockets', lock: 'Locks', ac: 'Air conditioners', tv: 'TVs', blaster: 'IR blasters', motion: 'Motion sensors', climate: 'Thermometers', door: 'Door sensors', button: 'Buttons', speaker: 'Speakers', panel: 'Panels and tablets', other: 'Other'};
-  const KIND1_EN = {lamp: 'Lamp', switch: 'Switch', dimmer: 'Dimmer', socket: 'Socket', lock: 'Lock', ac: 'Air conditioner', tv: 'TV', blaster: 'IR blaster', motion: 'Motion sensor', climate: 'Thermometer', door: 'Door sensor', button: 'Button', speaker: 'Speaker', panel: 'Panel', other: 'Device'};
+  const KIND_EN = {lamp: 'Lamps', switch: 'Switches', dimmer: 'Dimmers', socket: 'Sockets', lock: 'Locks', ac: 'Air conditioners', tv: 'TVs', blaster: 'IR blasters', motion: 'Motion sensors', climate: 'Thermometers', door: 'Door sensors', button: 'Buttons', speaker: 'Speakers', panel: 'Panels and tablets', router: 'Repeaters', other: 'Other'};
+  const KIND1_EN = {lamp: 'Lamp', switch: 'Switch', dimmer: 'Dimmer', socket: 'Socket', lock: 'Lock', ac: 'Air conditioner', tv: 'TV', blaster: 'IR blaster', motion: 'Motion sensor', climate: 'Thermometer', door: 'Door sensor', button: 'Button', speaker: 'Speaker', panel: 'Panel', router: 'Repeater', other: 'Device'};
   const LOAD_EN = {lamp: 'Lamp', socket: 'Socket', ac: 'Air conditioner', tv: 'TV', boiler: 'Boiler', led: 'LED strip', fan: 'Fan', other: 'Other'};
   const kindName = k => i18n(KIND_EN[k] || 'Other'), kind1 = k => i18n(KIND1_EN[k] || 'Device'), loadName = t => i18n(LOAD_EN[t] || 'Other');
-  const KIND_NAMES = {lamp: 1, switch: 1, dimmer: 1, socket: 1, lock: 1, ac: 1, tv: 1, blaster: 1, motion: 1, climate: 1, door: 1, button: 1, speaker: 1, panel: 1};
+  const KIND_NAMES = {lamp: 1, switch: 1, dimmer: 1, socket: 1, lock: 1, ac: 1, tv: 1, blaster: 1, motion: 1, climate: 1, door: 1, button: 1, speaker: 1, panel: 1, router: 1};
   const uid = () => 'i' + Math.random().toString(36).slice(2, 9);
   // a path through the points a..b of `pts` (fractions of the plan) in plan pixels: rounded (Catmull-Rom as Beziers, the neighbours of the ends are the points beside them) or straight
   const pathD = (pts, a, b, smooth, w, h) => {
@@ -151,10 +152,11 @@
       const n0 = data.openings.length; data.openings = data.openings.filter(onAnyWall); S.opGone = (S.opGone || 0) + n0 - data.openings.length;   // a room deleted, merged or redrawn: its doors go with its walls
       S.dirty = true; S.gen = (S.gen || 0) + 1; q('state').textContent = '\u2026'; q('state').title = ''; clearTimeout(timer); timer = setTimeout(save, 700); draw(); };
     const put = async () => {
-      const sent = snap(), gen = S.gen || 0, sentOps = new Set(sent.openings.map(o => o.id));
+      const was = base, sent = snap(), gen = S.gen || 0, sentOps = new Set(sent.openings.map(o => o.id));
       const r = await Home.api('/api/map', {method: 'PUT', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({rev: data.rev, rooms: data.rooms, items: data.items, links: data.links, walls: data.walls, openings: data.openings})});
       data.rev = r.rev; base = sent; S.dirty = (S.gen || 0) !== gen;
+      if(JSON.stringify(sent.links) !== JSON.stringify(was.links)) reloadWiring();      // the links are the wiring's: a removed one goes too
       if(Home.refreshTabs) Home.refreshTabs();                         // the tab bar follows the zones at once
       for(const z of r.zones || []){ const mine = data.rooms.find(x => x.id === z.id); if(mine) mine.house_room = z.house_room; }       // the room each zone became
       q('state').onclick = null; q('state').title = '';
@@ -422,7 +424,10 @@
       if(S.spider && (S.spider.scale !== S.scale || S.mode)) S.spider = null;   // a fan closes when the zoom changes
       icons0(els);
       const fan = S.spider ? fanOut(els, p, px) : new Set();
-      if(S.mode || (lift && lift.active)) return;                              // while something is placed, moved or drawn every icon is there
+      if(S.mode || (lift && lift.active)){                                     // while something is placed, moved or drawn every icon is there
+        q('svg').querySelectorAll('[data-i],[data-a]').forEach(e => { e.style.display = ''; });     // and every line: none stays hidden from a badge of before
+        return;
+      }
       const its = data.items.filter(i => !i.path && els.has(i.id) && !standalone(i) && !fan.has(i.id)), key = it => (zoneAt(it) || {name: ''}).name;
       const parent = its.map((_, i) => i), find = i => parent[i] === i ? i : (parent[i] = find(parent[i]));
       for(let i = 0; i < its.length; i++) for(let j = i + 1; j < its.length; j++)
@@ -559,8 +564,9 @@
           if(v.door === 'open'){ V.badge = i18n('open'); V.tone = '#e5484d'; }
           break;
         case 'door': if(v.contact === false || v.door === 'open'){ V.badge = i18n('open'); V.tone = '#e5484d'; } else V.tone = '#3ddc84'; break;
-        case 'motion': if(v.occupancy || v.presence){ V.ring = 'pulse'; V.tone = '#3ddc84'; } break;
-        case 'climate': V.badge = [typeof v.temperature === 'number' ? YDisp.temp(v.temperature, it.dev + '/temperature') + '\u00b0' : '', typeof v.humidity === 'number' ? YDisp.hum(v.humidity, it.dev + '/humidity') + '%' : ''].filter(Boolean).join(' '); break;
+        case 'motion': if(v.occupancy || v.presence){ V.ring = 'pulse'; V.tone = '#3ddc84'; }   // a radar with a thermometer: its reading too
+        // falls through
+        case 'climate': V.badge = [typeof v.temperature === 'number' ? YDisp.temp(v.temperature, it.dev + '/temperature') + '\u00b0C' : '', typeof v.humidity === 'number' ? YDisp.hum(v.humidity, it.dev + '/humidity') + '%' : ''].filter(Boolean).join('\u00a0\u00a0'); break;   // two no-break spaces: two readings, not one
         case 'ac': if(v.power === true || v.power === 'ON'){ V.tone = v.mode === 'heat' ? '#ff8a3d' : v.mode === 'cool' ? '#4aa3ff' : '#3ddc84'; if(typeof v.temp === 'number') V.badge = num(v.temp) + '\u00b0'; } break;
         case 'tv': if(v.power === true){ V.tone = '#ffd24d'; V.glow = 0.3; } break;
         case 'speaker': {
@@ -589,6 +595,34 @@
     }
     const tempOf = rid => { const c = Home.roomClimate ? Home.roomClimate(rid) : null; return c ? c.value + '\u00b0' : ''; };
     const roomTemp = z => tempOf(z.house_room);
+    // phones: each in the room the house made of the beacons it hears (GET /api/map/phones), a phone badge with its
+    // owner's name under the room's name and temperature; only with State on, never in a scene or the public demo
+    const PHONE = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>';
+    async function loadPeople(){
+      if(S.peopleOff || document.hidden) return;                      // no right to the list (it stays off), or a tab nobody looks at
+      try { S.people = ((await Home.api('/api/map/phones')) || []).map(p => ({name: p.name, room: p.room_id})); }
+      catch(e){ S.people = []; if(e.status === 403 || e.message === '401') S.peopleOff = true; }      // the core's 401 is a bare Error('401')
+      drawPeople();
+    }
+    function drawPeople(){
+      const icons = q('icons'), p = plan();
+      if(!icons) return;
+      icons.querySelectorAll('[data-person]').forEach(e => e.remove());
+      if(!S.live || !p || SHOW_ONLY || RO) return;
+      const by = new Map();
+      for(const x of S.people || []) by.set(x.room, (by.get(x.room) || []).concat(x.name));
+      for(const [room, names] of by){
+        const z = data.rooms.find(r => r.house_room === room);
+        if(!z) continue;
+        const l = labelOf(z), dn = l.size * 2.4;                                      // under the name and its temperature line
+        const el = document.createElement('div');
+        el.dataset.person = room;
+        el.title = names.join(', ');
+        el.style.cssText = `position:absolute;left:${(l.x + (S.rot ? dn / p.w : 0)) * 100}%;top:${(l.y + (S.rot ? 0 : dn / p.h)) * 100}%;transform:translate(-50%,-50%) rotate(calc(var(--rot,0) * -90deg)) scale(var(--inv,1));display:flex;align-items:center;gap:4px;padding:2px 8px;border-radius:12px;background:#1f6f5c;color:#fff;font-size:12px;white-space:nowrap;pointer-events:none;z-index:3`;
+        el.innerHTML = PHONE + esc(names.join(', '));
+        icons.appendChild(el);
+      }
+    }
     function paintState(){                                               // only the things whose view changed are repainted
       let strip = false, glow = false;
       for(const it of data.items){
@@ -617,9 +651,14 @@
     };
     // ---- drawing: lines, outlines, icons ----
     // the wires: one source, the wiring's entries (a switch, socket or controller channel -> a device or a load)
+    // + the links edited here that the wiring does not have yet: a new link shows at once, not after a reload
     function wireList(){
-      return (S.wiring || []).map(e => ({dev: e.switch && e.switch.dev, code: e.switch && e.switch.code, load: e.target && e.target.load, target: e.target && e.target.dev}));
+      const ws = (S.wiring || []).map(e => ({dev: e.switch && e.switch.dev, code: e.switch && e.switch.code, load: e.target && e.target.load, target: e.target && e.target.dev}));
+      const key = (load, dev, code, seg) => [load, dev, code, (seg || []).join('-')].join('|');
+      const has = new Set((S.wiring || []).filter(e => e.target && e.target.load).map(e => key(e.target.load, e.switch && e.switch.dev, e.switch && e.switch.code, e.target.seg)));
+      return ws.concat(S.ownLinks ? data.links.filter(l => !has.has(key(l.load, l.dev, l.code, l.seg))).map(l => ({dev: l.dev, code: l.code, load: l.load})) : []);
     }
+    const reloadWiring = async () => { try { const w = await Home.api('/api/wiring'); S.wiring = Array.isArray(w && w.entries) ? w.entries : []; draw(); } catch(e){} };
     function twinOf(it){ return it.kind === 'load' && it.dev ? data.items.find(d => d.kind === 'device' && d.dev === it.dev) || null : null; }
     function draw(){
       ownerTools();
@@ -691,6 +730,7 @@
       }
       svg.innerHTML = g;
       q('icons').innerHTML = data.items.filter(it => !twinOf(it)).map(iconHTML).join('');       // one physical thing, one icon
+      drawPeople();
       for(const it of data.items) S.sig[it.id] = JSON.stringify(thingView(it));
       place();
       q('left').textContent = i18n('Left to place') + ': ' + unplaced().length;
@@ -1276,6 +1316,13 @@
       }
       it.name = name; changed();
     }
+    async function renameNode(it){                                          // a bare Thread router: its name lives in the Thread plug-in
+      const cand = cands.find(c => c.id === it.dev) || {}, name = await Home.askText(i18n('New name:'), cand.name || '');
+      if(name === null) return;
+      try { await Home.api('/api/thread/label', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({node: it.dev.slice(7), name: name.trim()})}); }
+      catch(e){ q('state').textContent = e.message || String(e); return; }
+      cands = await Home.api('/api/map/candidates'); draw();
+    }
     function ctxEntries(e){
       const at = planXY(e), hit = document.elementFromPoint(e.clientX, e.clientY), out = [];
       if(S.mode === 'edit'){ const h = editHit(e); if(h && h.kind === 'v' && S.edit.poly.length > 3) out.push({t: i18n('Delete the point'), f: () => editDelete(h.i)}); return out; }
@@ -1285,6 +1332,7 @@
         const cand = cands.find(c => c.id === it.dev) || {};
         if(it.kind === 'load') out.push({t: i18n('Link'), f: () => linkSheet(it)}, {t: i18n('Rename'), f: () => renameLoad(it)});
         else if(['switch', 'dimmer', 'socket'].includes(cand.category)) out.push({t: i18n('What it turns on'), f: () => drivesSheet(it)});
+        if(it.kind === 'device' && it.dev.startsWith('thread:')) out.push({t: i18n('Rename'), f: () => renameNode(it)});
         if(!it.path) out.push({t: i18n('Move'), f: () => { S.mode = 'move'; S.pending = it; draw(); }});
         if(it.kind === 'device') out.push({t: i18n('Blink'), f: () => blink(it)});
         out.push('-', {t: i18n('Remove'), red: true, f: () => removeItem(it)});
@@ -1419,7 +1467,7 @@
       if(icon && !EDIT()){                                                  // a watcher: a thing opens its device (a load: the one that switches it)
         const it = data.items.find(i => i.id === icon.dataset.id), ln = it && data.links.find(l => l.load === it.id);
         const dev = it && (it.kind === 'device' ? it.dev : ln && ln.dev);
-        if(dev && !dev.startsWith('blaster:') && Home.openDevice) Home.openDevice(dev);
+        if(dev && !dev.startsWith('blaster:') && !dev.startsWith('thread:') && Home.openDevice) Home.openDevice(dev);
         return;
       }
       if(icon){ itemSheet(data.items.find(i => i.id === icon.dataset.id)); return; }
@@ -1432,7 +1480,12 @@
     tapMark.style.cssText = 'display:none;position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid #ffb020;border-radius:50%;pointer-events:none;z-index:49';
     box.append(tapMark);
     const lastTap = {x: 0, y: 0, at: 0};
-    view.addEventListener('pointerdown', e => { lastTap.x = e.clientX; lastTap.y = e.clientY; lastTap.at = Date.now(); }, true);
+    view.addEventListener('pointerdown', e => {                    // a tap inside the open card is no new spot: the card stays where it is
+      if(sheet.contains(e.target)) return;
+      lastTap.x = e.clientX; lastTap.y = e.clientY; lastTap.at = Date.now();
+    }, true);
+    let pressed = 0;                                                  // a press anywhere in the map outside the card (the toolbar too)
+    box.addEventListener('pointerdown', e => { if(!sheet.contains(e.target)) pressed++; }, true);
     const closeSheet = () => { sheet.style.display = 'none'; sheet.innerHTML = ''; tapMark.style.display = 'none'; if(S.opSel){ S.opSel = null; draw(); } };
     document.addEventListener('keydown', e => {                    // Esc closes the open card (a field in it first loses its focus)
       if(e.key !== 'Escape' || sheet.style.display === 'none' || !sheet.isConnected) return;
@@ -1451,9 +1504,11 @@
     };
     const phone = () => !matchMedia('(min-width: 600px)').matches;
     const openSheet = html => {                                     // beside the last tap (a toolbar button: the map's top right corner)
+      const was = sheet.style.display === 'block' && sheet.style.position === 'absolute' && sheet.dataset.tap === String(pressed);   // open, no press in the map since: it stays put
       sheet.onclick = null; sheet.innerHTML = html;
       const base = 'display:block;overflow:auto;background:var(--card);border:1px solid var(--line);z-index:50;box-shadow:0 4px 16px rgba(0,0,0,.35);';
       const br = box.getBoundingClientRect(), vr = view.getBoundingClientRect(), near = Date.now() - lastTap.at < 3000;
+      if(was && !phone()){ sheet.style.display = 'block'; return sheet; }      // its content changed (a key switched): the same card, the same spot
       if(near){ tapMark.style.left = (lastTap.x - br.left) + 'px'; tapMark.style.top = (lastTap.y - br.top) + 'px'; tapMark.style.display = 'block'; }
       else tapMark.style.display = 'none';
       if(phone()){ sheet.style.cssText = base + 'position:fixed;left:0;right:0;bottom:0;max-height:45vh;border-radius:12px 12px 0 0;padding:12px 16px'; return sheet; }
@@ -1463,6 +1518,7 @@
       left = Math.max(vr.left + 8, Math.min(left, vr.right - 8 - W));
       const top = Math.max(vr.top + 8, Math.min(ty - 24, vr.bottom - 8 - H));
       sheet.style.cssText = base + `position:absolute;left:${left - br.left}px;top:${top - br.top}px;width:${W}px;max-height:${H}px;border-radius:10px;padding:12px 14px`;
+      sheet.dataset.tap = String(pressed);
       return sheet;
     };
     function reveal(x, y){                                          // pan so that the point is not under the sheet
@@ -1652,7 +1708,7 @@
     q('live').onchange = () => { S.live = q('live').checked; localStorage.setItem('map.live', S.live ? '1' : '0'); draw(); };
     q('legend').onclick = () => {
       const l = box.querySelector('div[data-m="legend"]');
-      l.innerHTML = [['\u25cf \u25cb', 'a key on / off'], ['', 'a lamp that is on glows, brighter when brighter'], ['27\u00b0 45%', 'temperature and humidity'], ['', 'motion: pulses while active'],
+      l.innerHTML = [['\u25cf \u25cb', 'a key on / off'], ['', 'a lamp that is on glows, brighter when brighter'], ['27\u00b0C\u00a0\u00a045%', 'temperature and humidity'], ['', 'motion: pulses while active'], ['', 'a phone and its owner: the room it is in'],
                      ['open', 'a door or window open: red'], ['!', 'no contact (grey): since when is in the tip'], ['', 'AC: blue cool, orange heat, set temperature'], ['', 'dimmed: not heard for long'],
                      ['\u2014', 'Wires: from a switch, socket or controller to what it feeds'], ['- -', 'Dashed: IR from a blaster']]
         .map(r => `<div><b>${esc(r[0])}</b> ${esc(i18n(r[1]))}</div>`).join('') + '<hr style="border:0;border-top:1px solid var(--line)">' +
@@ -1668,6 +1724,7 @@
     window.addEventListener('resize', () => { if(box.isConnected){ layoutBar(); const turned = setRot(); fit(); if(turned) draw(); } });
     new ResizeObserver(() => requestAnimationFrame(() => { if(box.isConnected && !S.userZoomed) fit(); })).observe(box);   // next frame: a fit inside the callback loops
 
+    S.ownLinks = !opts.data;
     if(opts.data){ S.auto = opts.auto || []; S.wiring = opts.wiring || []; }
     else {
       try { S.auto = await Home.api('/api/map/auto'); } catch(e){ S.auto = []; }
@@ -1677,6 +1734,10 @@
     await loadWalls();
     draw();
     if(!SHOW_ONLY) redraw = () => { if(box.isConnected) paintState(); };    // a state frame: only what changed (a scene paints its own copy)
+    if(!SHOW_ONLY && !RO){                                                   // where the people are: now, then every 30 s while this map is open
+      loadPeople();
+      const people = setInterval(() => { if(!box.isConnected){ clearInterval(people); return; } if(S.live) loadPeople(); }, 30000);
+    }
     if(!SHOW_ONLY) window.MapView = {zoomTo: (ids, most) => { if(box.isConnected) zoomTo(ids, most); }, fit: () => { if(box.isConnected) fit(); }};   // the live plan, for a guide that points at it
     return {                                                         // what a scene drives
       data: () => data,

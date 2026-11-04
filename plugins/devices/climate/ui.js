@@ -108,6 +108,23 @@
     patch(c, v);
   }
 
+  // "The room's thermometer" says what it reads now: the sensor and its value, or why nothing (greyed when there is nothing)
+  async function roomOption(opt, d){
+    if(!opt) return;
+    const name = Home.roomOf && Home.roomOf(d.id), room = name && Home.rooms().find(r => r.name === name);
+    let why = room ? '' : i18n('the AC is in no room');
+    if(room){
+      try {
+        const t = (await Home.api(`/api/rooms/${encodeURIComponent(room.id)}/sensors`)).temperature || {}, r = t.reading;
+        const opts = (t.options || []).filter(o => o.dev !== d.id), src = r && opts.find(o => o.dev === r.dev && o.code === r.code);
+        if(r && r.dev !== d.id){ opt.textContent = i18n("The room's thermometer: {0}", `${src ? src.name : r.dev} (${YDisp.temp(r.value, r.dev + '/' + r.code)}${DEG})`); return; }
+        why = opts.length ? i18n('no reading now') : i18n('no sensor in {0}', name);
+      } catch(e){ return; }
+    }
+    opt.textContent = i18n("The room's thermometer: {0}", why);
+    opt.disabled = !opt.selected;
+  }
+
   const modal = {
     match: d => d.category === 'climate',
     hideCodes: ['temp', 'fan', 'mode'],
@@ -127,6 +144,7 @@
       if(t){ panel.append(Home.el('div', 'aclbl hqlbl', E(t.label || i18n('Temperature')))); panel.append(slider(d, t, x => Home.sendControl(d.id, 'temp', x))); }      // its help "?" on this line
       optionRows(d, panel);
       const src = box.querySelector('[data-ac="src"]'), note = box.querySelector('[data-ac="note"]');
+      roomOption(src.querySelector('option[value="room"]'), d);
       src.onchange = () => { note.textContent = i18n('there are unsaved changes \u2014 press OK'); note.style.color = 'var(--dim)'; };
       later(async () => {
         const want = src.value || null;

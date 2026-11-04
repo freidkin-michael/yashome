@@ -700,3 +700,12 @@ def test_a_rename_or_a_merge_moves_the_icons_and_the_things_one_thing_keeps_one_
     assert things["things"] == [{"dev": "tv", "members": []}, {"dev": "tv", "kind": "tv"}]
     d2 = {"items": [{"id": "i1", "dev": "old"}]}
     assert mp._rename_refs(d2, {}, "old", "new") == {"icons": 1, "things": 0} and d2["items"][0]["dev"] == "new"
+
+
+def test_phones_come_only_from_the_family_public_function_and_only_to_the_owner(mp, monkeypatch):
+    fam = sys.modules["yashome_plugins.family"]
+    assert mp.get("/api/map/phones").status_code == 401
+    monkeypatch.delattr(fam, "phones_in_rooms", raising=False)
+    assert mp.get("/api/map/phones", headers=HOUSE).json() == []                    # an older family plug-in: no phones, no 500
+    monkeypatch.setattr(fam, "phones_in_rooms", lambda now: [{"uid": "a", "name": "Ann", "room_id": "r1"}], raising=False)
+    assert mp.get("/api/map/phones", headers=HOUSE).json() == [{"uid": "a", "name": "Ann", "room_id": "r1"}]

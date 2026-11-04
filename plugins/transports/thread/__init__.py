@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 
 from fastapi import HTTPException, Request
+from pydantic import Field
 
 import app as core
 
@@ -33,7 +34,7 @@ RESTART_GAP_S = 180                # at most one restart of a router in this tim
 RESTART_SHOWN_S = 1800             # a restart stays on the health page this long
 PAIR_S = 180
 MAIN_WEIGHT, OTHER_WEIGHT = 255, 64
-DEFAULTS = {"main": "", "slots": {}, "network": {"name": "Yashome", "channel": 15}, "names": {}, "told": {}}
+DEFAULTS = {"main": "", "slots": {}, "network": {"name": "Yashome", "channel": 15}, "names": {}, "labels": {}, "told": {}}
 DATASET = core.plugin_state("thread") / "dataset.hex"
 PSKD_RE = re.compile(r"^[0-9A-HJ-NPR-Y]{6,32}$")      # Thread PSKd: upper case, no I O Q Z
 # the joiner code every Yash Thread firmware has (yashGen): public, like Zigbee's well-known key; the house lets such a
@@ -67,6 +68,8 @@ def _load_cfg() -> None:
             c["network"]["channel"] = net["channel"]
         if isinstance(raw.get("names"), dict):
             c["names"] = {str(k): str(v) for k, v in raw["names"].items()}
+        if isinstance(raw.get("labels"), dict):          # the owner's name of a node that is no device of the house (a bare router)
+            c["labels"] = {str(k).lower(): str(v)[:40] for k, v in raw["labels"].items() if str(v).strip()}
         if isinstance(raw.get("told"), dict):
             c["told"] = {str(k): str(v) for k, v in list(raw["told"].items())[-64:]}
     _cfg.clear()
@@ -482,6 +485,7 @@ def nodes_from(devices_doc, diags_doc, srp=None, brs=None) -> list:
         d["parent"] = name.get(d["parent"]) if d["parent"] else None
         d["router"] = d["role"] in ("router", "leader")
         d["device"] = _match(d["name"] or "", d["eui"] or "", d["ext"])
+        d["label"] = _cfg["labels"].get(d["ext"]) or None
         d.pop("rloc16", None)
         out.append(d)
     return sorted(out, key=lambda d: (not d["border_router"], not d["router"], d["name"] or d["ext"]))
@@ -825,6 +829,29 @@ def api_node(body: NameBody, request: Request):
             _cfg["names"].pop(key, None)
         for n in _nodes["list"]:
             n["device"] = _match(n["name"] or "", n["eui"] or "", n["ext"])
+    core.save_settings()
+    return _view()
+
+
+class LabelBody(core.Body):
+    node: str                                  # its extended address
+    name: str = Field(default="", max_length=40)   # "" = no name of its own
+
+
+@core.app.post("/api/thread/label")
+def api_label(body: LabelBody, request: Request):
+    """The owner's name of a node that is no device of the house (a bare router): the Thread page and the map show it."""
+    core.house_token_only(request)
+    key, name = body.node.strip().lower(), " ".join(body.name.split())
+    if not EUI_RE.match(key):
+        raise HTTPException(400, "node: its extended address")
+    with _lock:
+        if name:
+            _cfg["labels"][key] = name
+        else:
+            _cfg["labels"].pop(key, None)
+        for n in _nodes["list"]:
+            n["label"] = _cfg["labels"].get(n["ext"]) or None
     core.save_settings()
     return _view()
 

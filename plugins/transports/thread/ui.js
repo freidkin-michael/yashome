@@ -70,6 +70,7 @@
   };
 
   const nodes = box => {
+    let lifeTimer = null;
     const draw = async () => {
       if(!box.isConnected) return;
       let v;
@@ -79,19 +80,33 @@
       const dev = id => all.find(d => d.id === id);
       const row = (n, i) => {
         const d = n.device && dev(n.device);
-        const host = n.name || n.ext, nm = d ? d.name || d.id : host;    // the house name; the host name too when it differs
-        const title = `<b${d ? ` data-open="${esc(d.id)}" style="cursor:pointer"` : ''}>${esc(nm)}</b>${nm !== host ? ` <span class="bindcaption">${esc(host)}</span>` : ''}`;
+        const host = n.name || n.ext, nm = d ? d.name || d.id : n.label || host;    // the house name (a bare router: the owner's); the host name too when it differs
+        const ren = d ? '' : ` <button class="renbtn" data-ren="${i}" title="${esc(i18n('Rename'))}">${Home.icon('pen', 14)}</button>`;
+        const title = `<b${d ? ` data-open="${esc(d.id)}" style="cursor:pointer"` : ''}>${esc(nm)}</b>${ren}${nm !== host ? ` <span class="bindcaption">${esc(host)}</span>` : ''}`;
         const links = nodeLinks(n);
         const act = n.border_router ? '' : d ? `<button class="dlg-btn" data-open="${esc(d.id)}">${esc(i18n('Open its card'))}</button>`
           : n.name ? `<button class="dlg-btn primary" data-add="${i}">${esc(i18n('Add to the house'))}</button>` : '';
         // the text on the left, its one button on the right: a node is two short lines, not a tall box
         return `<div style="${CARD};display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0">
-          <div>${title} <span class="bindcaption">${esc(nodeInfo(n))}</span></div>${links ? `<div class="bindcaption">${esc(links)}</div>` : ''}</div>
+          <div>${title} <span class="bindcaption">${esc(nodeInfo(n))}</span>${d ? ` <span data-st="${esc(d.id)}"></span>` : ''}</div>${links ? `<div class="bindcaption">${esc(links)}</div>` : ''}</div>
           ${act ? `<div style="flex:none">${act}</div>` : ''}</div>`;
       };
       box.innerHTML = v.nodes.length ? v.nodes.map(row).join('')
         : `<div class="bindcaption">${esc(i18n('No Thread nodes seen yet (the list is read every 5 minutes).'))}</div>`;
       box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => Home.openDevice(b.dataset.open));
+      box.querySelectorAll('[data-ren]').forEach(b => b.onclick = async () => {        // a bare router's own name: the map shows it too
+        const n = v.nodes[+b.dataset.ren], name = await Home.askText(i18n('New name:'), n.label || '');
+        if(name === null) return;
+        try { await send('POST', '/api/thread/label', {node: n.ext, name: name.trim()}); } catch(e){ Home.toast(e.message || String(e)); }
+        draw();
+      });
+      // a node that is a device of the house: online or offline as its card says, kept fresh while the page is open
+      const life = () => {
+        if(!box.isConnected){ clearInterval(lifeTimer); return; }
+        box.querySelectorAll('[data-st]').forEach(e => { const on = !!(Home.state(e.dataset.st) || {}).online;
+          e.innerHTML = `\u00b7 <span style="color:var(--${on ? 'ok' : 'bad'})">${esc(i18n(on ? 'online' : 'offline'))}</span>`; });
+      };
+      clearInterval(lifeTimer); lifeTimer = setInterval(life, 5000); life();
       box.querySelectorAll('[data-add]').forEach(b => b.onclick = async () => { b.disabled = true; await addToHouse(v.nodes[+b.dataset.add]); draw(); });
     };
     draw();

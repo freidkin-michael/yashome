@@ -79,7 +79,7 @@ function buildModal(){
     const isLight = !['tv', 'media', 'climate'].includes(d.category || '') && !/volume/i.test(b ? b.code : '');
     const bright = b ? `
         <div class="row">
-          <span class="rlabel" style="opacity:.7">${escapeHtml(b.label && b.label !== name ? b.label : (isLight ? i18n('Brightness') : i18n('Level')))}</span>
+          <span class="rlabel" style="opacity:.7">${escapeHtml(b.label && b.label !== name ? b.label : (isLight ? i18n('Brightness') : i18n(/volume/i.test(b.code) ? 'Volume' : 'Level')))}</span>
           <span class="rval"><b id="m_pct_${escapeHtml(b.code)}">0</b>%</span>
         </div>
         <input type="range" id="m_br_${escapeHtml(b.code)}" min="0" max="100" value="0"
