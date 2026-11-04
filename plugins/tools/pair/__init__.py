@@ -45,7 +45,7 @@ def _acls(a: dict) -> list:
 
 
 def _broker(commands: list, wait: float = 5.0) -> bool:
-    """Tell the running broker (dynamic security) and wait for ITS answers; a delete of something gone counts as done."""
+    """Tell the running broker (dynamic security) and wait for ITS answers; a delete or remove of something gone counts as done."""
     if core.paho is None:
         return False
     ids = [secrets.token_hex(6) for _ in commands]
@@ -81,11 +81,16 @@ def _broker(commands: list, wait: float = 5.0) -> bool:
     bad = []
     for c, i in zip(commands, ids):
         err = (got.get(i) or {"error": "no answer"}).get("error")
-        if err and not (c["command"].startswith("delete") and "not found" in err):
+        if err and not (c["command"].startswith(("delete", "remove")) and "not found" in err):
             bad.append((c["command"], err))
     if bad:
         core.log.error(f"[pair] broker account change refused: {bad}")
     return not bad
+
+
+def broker(commands: list, wait: float = 5.0) -> bool:
+    """For other plug-ins (core.use("pair").broker): dynamic-security commands to the running broker, as _broker."""
+    return _broker(commands, wait)
 
 
 def _persist() -> None:

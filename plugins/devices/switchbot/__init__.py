@@ -140,11 +140,17 @@ def _release(lid: str, node: str) -> None:
 
 def _hide_keys() -> None:
     """The shared device accounts never read the keys: what setup/broker.json says for the broker's next start,
-    told to the running broker too (an answer "exists" is fine, so only logged)."""
-    pm = _pair()
+    told to the running broker too. Remove then add, in one batch (the broker runs it in order, nothing in between):
+    the same rule every time. A refused batch may have removed the rule: the adds go once more on their own."""
+    pm = core.use("pair")
     if pm is not None:
-        pm._broker([{"command": "addRoleACL", "rolename": "devices", "acltype": k, "topic": HIDDEN, "allow": False,
-                     "priority": 10} for k in ("publishClientReceive", "subscribePattern")])
+        kinds = ("publishClientReceive", "subscribePattern")
+        add = [{"command": "addRoleACL", "rolename": "devices", "acltype": k, "topic": HIDDEN, "allow": False,
+                "priority": 10} for k in kinds]
+        if not pm.broker([{"command": "removeRoleACL", "rolename": "devices", "acltype": k, "topic": HIDDEN}
+                          for k in kinds] + add):
+            ok = pm.broker(add)
+            core.log.error(f"[switchbot] key-hiding rule: batch refused, adds sent again: {'restored' if ok else 'STILL MISSING'}")
 
 
 class BridgeBody(core.Body):

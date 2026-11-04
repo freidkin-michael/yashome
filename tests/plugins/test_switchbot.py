@@ -242,6 +242,8 @@ def test_an_esp_node_gets_its_lock_and_keys_on_its_own_account(esp):
     assert ("publishClientSend", "switchbot/gate_lock/#") in {(a["acltype"], a["topic"]) for a in role["acls"]}
     hide = [x for cmds in sent for x in cmds if x["command"] == "addRoleACL"]
     assert {(x["rolename"], x["topic"], x["allow"]) for x in hide} == {("devices", "switchbot/+/config", False)}
+    batch = next(cmds for cmds in sent if any(x["command"] == "addRoleACL" for x in cmds))   # idempotent: remove, then add
+    assert [x["command"] for x in batch] == ["removeRoleACL"] * 2 + ["addRoleACL"] * 2
     cfg = json.loads(next(p for t, p, keep in pub if t == "switchbot/gate_lock/config" and keep))
     assert cfg == {"model": "lock_ultra", "mac": "00:11:22:33:44:55", "key_id": "a5", "key": KEYS["key"].lower()}
     assert ("lockbridge-a1b2c3/switchbot/lock", "gate_lock", True) in pub
@@ -302,3 +304,25 @@ def test_the_move_script_sends_the_env_file_keys_for_the_node(tmp_path):
     env.write_text("# made up\nSWITCHBOT_LOCK_MAC=00:11:22:33:44:55\nSWITCHBOT_LOCK_KEY_ID=a5\nSWITCHBOT_LOCK_ENC_KEY='" + "0" * 32 + "'\n")
     assert mod.body(mod.read_env(str(env)), "lockbridge-a1b2c3") == \
         {"node": "lockbridge-a1b2c3", "mac": "00:11:22:33:44:55", "key_id": "a5", "key": "0" * 32}
+
+
+def test_a_refused_hide_batch_sends_the_adds_again_and_logs_it(monkeypatch):
+    """remove went through, an add failed: the deny rule may be gone, so the adds go once more, logged as an error."""
+    calls, logged = [], []
+    answers = iter([False, True])
+
+    class PM:
+        @staticmethod
+        def broker(commands, wait=5.0):
+            calls.append([c["command"] for c in commands])
+            return next(answers)
+    real_use = core.use
+    monkeypatch.setattr(core, "use", lambda name: PM if name == "pair" else real_use(name))
+    monkeypatch.setattr(core.log, "error", lambda msg, *a: logged.append(msg))
+    me._hide_keys()
+    assert calls == [["removeRoleACL"] * 2 + ["addRoleACL"] * 2, ["addRoleACL"] * 2]
+    assert logged and "restored" in logged[0]
+    calls.clear(), logged.clear()
+    answers = iter([False, False])
+    me._hide_keys()
+    assert len(calls) == 2 and "STILL MISSING" in logged[0]

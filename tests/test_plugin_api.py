@@ -17,7 +17,7 @@ DEBT = {
     "plugins/tools/connect/__init__.py": (0, 7, "d0 (onboarding): zigbee._pairing, panels._pair_load, panels._esp"),
     "plugins/tools/family/__init__.py": (2, 1, "d0: build, map._load (map offers the placed devices)"),
     "plugins/tools/family/_ui.py": (1, 0, "d0: tv"),
-    "plugins/devices/switchbot/__init__.py": (1, 3, "d0: pair._broker, _load, _levels"),
+    "plugins/devices/switchbot/__init__.py": (1, 2, "d0: pair._load, _levels"),
     "plugins/transports/thread/__init__.py": (0, 1, "pair._taken: pair offers it (d0), then thread uses it"),
 }
 

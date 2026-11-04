@@ -331,3 +331,38 @@ def test_an_unpaired_device_is_paired_again_under_its_name_and_a_strange_card_st
     assert me._taken("node-b") != ""
     me._save(me.MOVED, {"node-b": {"ts": 1}})
     assert me._taken("node-b") == ""
+
+
+class _FakeBrokerClient:
+    """paho stand-in: answers each dynamic-security command with the error ERRORS gives its name (None = done)."""
+    ERRORS: dict = {}
+
+    def __init__(self, *a, **k):
+        self.on_message = None
+
+    def connect(self, *a, **k): pass
+    def subscribe(self, *a, **k): pass
+    def loop_start(self): pass
+    def loop_stop(self): pass
+    def disconnect(self): pass
+
+    def publish(self, topic, payload, qos=0):
+        cmds = json.loads(payload)["commands"]
+        res = [{"command": c["command"], "correlationData": c["correlationData"],
+                **({"error": self.ERRORS[c["command"]]} if self.ERRORS.get(c["command"]) else {})} for c in cmds]
+        self.on_message(self, None, type("M", (), {"payload": json.dumps({"responses": res}).encode()})())
+
+
+@pytest.mark.parametrize("errors, ok", [
+    ({"removeRoleACL": "ACL not found"}, True),                         # a remove of something gone is done
+    ({"deleteClient": "Client not found"}, True),
+    ({"addRoleACL": "ACL with this topic already exists"}, False),     # an add that clashes is still a refusal
+])
+def test_a_remove_or_delete_of_something_gone_counts_as_done(monkeypatch, errors, ok):
+    paho = type("P", (), {"Client": _FakeBrokerClient, "CallbackAPIVersion": type("V", (), {"VERSION2": 2})})
+    monkeypatch.setattr(core, "paho", paho)
+    monkeypatch.setattr(core, "mqtt_auth", lambda cli: cli)
+    monkeypatch.setattr(me.time, "sleep", lambda s: None)
+    monkeypatch.setattr(_FakeBrokerClient, "ERRORS", errors)
+    cmd = next(iter(errors))
+    assert me._broker([{"command": cmd, "rolename": "devices"}], wait=1.0) is ok
