@@ -10,7 +10,7 @@ both with the house's key; the Family page offers the APK.
 |---|---|
 | `build.sh` | builds `app-release.apk` with the house's key and copies it to `plugin-state/family/yash.apk` (or the directory given) |
 | `app/build.gradle.kts` | the app; Firebase only when `app/google-services.json` is there |
-| `app/src/main/java/com/yash/home/` | `SetupActivity` (pairing, test ring, language), `DashboardActivity`, `RingService` (the alarm), `LiveService` (the house link without Firebase), `Link` (pulls and reports; no service, no heartbeat), `PushService` (Firebase pushes), `Cloud` and `SyncWorker` (Firebase side), `HomeApi` (the house's REST and sockets), `NetInfo` (the network report), `AppUpdate` / `UpdateReceiver` (self-update), widgets (`DeviceWidget`, `DeviceWidgetConfig`, `WidgetState`), the lock tile (`LockTileService`, `LockActionActivity`), `MouseActivity` (the touchpad; its receivers come from the touchmouse plug-in), `AskActivity` (typed questions and push-to-talk, the voice plug-in), `GuestNotice` and `GuestActivity` (entry requests: the notification and the Allow / Deny screen), `NfcWriteActivity` (writing a door card: the phone carries the house's commands to the card), `DoorTapActivity` (an NFC door card tapped on the phone) |
+| `app/src/main/java/com/yash/home/` | `SetupActivity` (pairing, update check, Write a card for an administrator, language, debug log and Send log to the house), `DashboardActivity`, `RingService` (the alarm), `LiveService` (the house link without Firebase), `Link` (pulls and reports; no service, no heartbeat), `PushService` (Firebase pushes), `Cloud` and `SyncWorker` (Firebase side), `HomeApi` (the house's REST and sockets), `NetInfo` (the network report), `AppUpdate` / `UpdateReceiver` (self-update), widgets (`DeviceWidget`, `DeviceWidgetConfig`, `WidgetState`), the lock tile (`LockTileService`, `LockActionActivity`), `MouseActivity` (the touchpad; its receivers come from the touchmouse plug-in), `AskActivity` (typed questions and push-to-talk, the voice plug-in), `GuestNotice` and `GuestActivity` (entry requests: the notification and the Allow / Deny screen), `NfcWriteActivity` (writing a door card: the phone carries the house's commands to the card), `DoorTapActivity` (an NFC door card tapped on the phone) |
 | `tools/` | `svg2vd.py`, `ir_icons_to_vd.py`: icons to Android vector drawables |
 
 ## Two ways a ring reaches the phone
@@ -26,17 +26,19 @@ both with the house's key; the Family page offers the APK.
   The same message carries the app's version; on the house's `update` command `AppUpdate` downloads the
   built APK, checks its sha256 and hands it to the system installer (`UpdateReceiver` gets the answer).
   A `guest` command (from the link or a pull) shows an entry request; it needs the notification permission.
-  An administrator's phone has "Write a card" in the menu: it opens "Hold the card to the phone" and that phone carries the
+  An administrator's phone has "Write a card" in Settings: it opens "Hold the card to the phone" and that phone carries the
   write (`NfcWriteActivity`). A new card is listed as "Card <n>" and the screen offers "Name this card"; a card already on
   the list keeps its name and rules and is not written until Rewrite is pressed.
 
 ## On the phone, once
 
-1. Allow notifications (the ring's Stop button lives in its notification).
+1. Allow notifications (the ring's notification and its Stop button).
 2. Allow the location permission ("Allow all the time" when asked): the app reads only the Wi-Fi name with it,
    for "at home"; the location itself is never read or sent.
-3. Test ring / Stop in the app's settings: the alarm sounds on silent and on "Do not disturb" -
-   except "Total silence", which mutes alarms too (the settings screen warns then).
+3. The ring sounds on silent and on "Do not disturb" - except "Total silence", which mutes alarms
+   too (the settings screen warns then). It stops by itself once the phone is in hand: the screen
+   unlocked, a touch in the app, the app or its notification opened (not in the first 3 seconds);
+   also on its timeout, on the house's stop and on the notification's Stop.
 
 ## Addresses
 
@@ -50,6 +52,11 @@ Pairing sends the phone's ANDROID_ID with the QR's one-time code, so pairing the
 
 The server settings are encrypted with a key kept in the phone; they are not backed up and not
 moved to a new phone: pair the new phone by a new QR.
+
+## The event log
+
+Settings -> Debug log keeps the last 300 events instead of 10; Send log sends them to the house. A line about a state
+(the Wi-Fi name, the push token published, a sync, a state push) is written only when that state changes.
 
 ## Widgets
 

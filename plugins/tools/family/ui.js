@@ -64,11 +64,13 @@ function openPhone(uid){
       ${p.server ? `<div class="row" style="margin-top:12px"><span class="rlabel">${esc(i18n('Also at home when'))}<br><span class="bindcaption">${
         esc(i18n('its Wi-Fi presence device says so (a phone of the cloud has no live link)'))}</span></span>
         <select data-presence><option value="">${esc(i18n('no device'))}</option></select></div>` : ''}
+      <div data-logs class="bindcaption" style="margin-top:12px"></div>
       ${more ? `<details style="margin-top:12px"><summary>${esc(i18n('Advanced'))}</summary><div class="bindcaption">${more}</div></details>` : ''}
     </section></div>`, MID + 'phone');
   const md = document.getElementById('md');
   const on = (sel, fn) => { const b = md.querySelector(sel); if(b) b.onclick = () => fn(b); };
   on('[data-rights]', () => openRights(uid));
+  showLogs(md.querySelector('[data-logs]'), p);
   const sel = md.querySelector('[data-presence]');
   if(sel){
     Home.api('/api/family/presence/devices').then(list => {
@@ -91,6 +93,25 @@ function openPhone(uid){
     if(confirm(i18n('Delete this phone? Its token, its widgets and the rules that ring it go; it can be paired again.') + '\n' + (p.name || uid)))
       act('/api/family/revoke', uid, b).then(() => Home.closeModal());
   });
+}
+
+// The logs the phone sent (the app's Settings -> Send log): their times, each opens its text
+function showLogs(box, p){
+  const uid = p.uid;
+  Home.api('/api/family/' + encodeURIComponent(uid) + '/logs').then(list => {
+    box.innerHTML = esc(i18n('Logs')) + ': ' + (list.length ? list.map(l =>
+      `<a href="#" data-log="${esc(l.name)}">${esc(when(l.t))}</a>`).join(' \u00b7 ') : esc(i18n('none')));
+    box.querySelectorAll('[data-log]').forEach(a => a.onclick = async ev => {
+      ev.preventDefault();
+      let r;
+      try { r = await Home.api('/api/family/' + encodeURIComponent(uid) + '/logs/' + encodeURIComponent(a.dataset.log)); }
+      catch(e){ Home.toast(e.message || String(e)); return; }
+      Home.openModal(`
+        <div class="head"><button class="closebtn" onclick="Home.closeModal()">\u00d7</button>
+          <h2>${esc(p.name || uid)}</h2><div class="sub">${esc(i18n('Log'))} ${esc(when(r.t))}</div></div>
+        <div class="body"><section><pre style="white-space:pre-wrap;font-size:12px;margin:0">${esc(r.text)}</pre></section></div>`, MID + 'log');
+    });
+  }).catch(() => { box.textContent = ''; });
 }
 
 async function load(){

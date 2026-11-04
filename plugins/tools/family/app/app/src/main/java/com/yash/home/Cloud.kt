@@ -103,7 +103,7 @@ object Cloud {
         Prefs.setToken(ctx, token)
         val uid = uid() ?: return
         device(uid).child("token").setValue(token)
-            .addOnSuccessListener { Prefs.logEvent(ctx, "token published") }
+            .addOnSuccessListener { Prefs.logChange(ctx, "token", "$uid ${token.hashCode()}", "token published") }
             .addOnFailureListener { Prefs.logEvent(ctx, "token write denied: ${it.message}") }
     }
 

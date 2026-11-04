@@ -31,6 +31,9 @@ object AppUpdate {
     private val running = AtomicBoolean(false)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 
+    fun installedName(ctx: Context): String =
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?"
+
     @Suppress("DEPRECATION")
     fun installedCode(ctx: Context): Long {
         val p = ctx.packageManager.getPackageInfo(ctx.packageName, 0)

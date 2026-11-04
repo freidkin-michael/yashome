@@ -1433,3 +1433,46 @@ def test_the_phone_s_room_tabs_and_the_rooms_it_reads_go_by_the_room_a_device_se
         core._rooms[:] = old_rooms
         core._serves.clear()
         core._serves.update(old_serves)
+
+
+@pytest.fixture
+def logs_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(me, "_logs_root", lambda: tmp_path / "logs")
+    me._log_sends.clear()
+    return tmp_path / "logs"
+
+
+def test_a_phone_log_is_kept_five_deep_and_only_the_dashboard_reads_it(phones, logs_dir):
+    c = TestClient(core.app)
+    for i in range(7):                                   # a restricted phone may send too
+        assert c.post("/api/family/me/log", headers=_phone(PHONE), json={"text": f"log {i}\nline\x07"}).status_code == 200
+    names = sorted(p.name for p in (logs_dir / "kid").iterdir())
+    assert len(names) == me.LOG_KEEP
+    listed = c.get("/api/family/kid/logs", headers=HOUSE).json()
+    assert [x["name"] for x in listed] == sorted(names, reverse=True) and listed[0]["t"] == int(names[-1][:-4])
+    texts = [c.get("/api/family/kid/logs/" + x["name"], headers=HOUSE).json()["text"] for x in listed]
+    assert texts == [f"log {i}\nline " for i in (6, 5, 4, 3, 2)]   # newest first; a control character becomes a space
+    assert c.get("/api/family/kid/logs", headers=_phone(FULL)).status_code == 403
+    assert c.get("/api/family/kid/logs/" + names[0], headers=_phone(PHONE)).status_code == 403
+    assert c.get("/api/family/kid/logs/..%2Fx.txt", headers=HOUSE).status_code == 404
+    assert c.get("/api/family/kid/logs/nope.txt", headers=HOUSE).status_code == 404
+
+
+def test_a_log_from_an_unknown_token_or_the_dashboard_is_refused_and_a_big_one_is_cut(phones, logs_dir):
+    c = TestClient(core.app)
+    assert c.post("/api/family/me/log", headers=_phone("yfd_unknown"), json={"text": "x"}).status_code == 401
+    assert c.post("/api/family/me/log", headers={}, json={"text": "x"}).status_code == 401
+    assert c.post("/api/family/me/log", headers=HOUSE, json={"text": "x"}).status_code == 404
+    assert not logs_dir.exists()
+    assert c.post("/api/family/me/log", headers=_phone(FULL), json={"text": "a" * 262144}).status_code == 200
+    (f,) = (logs_dir / "adult").iterdir()
+    assert f.stat().st_size == me.LOG_MAX_BYTES
+    assert c.post("/api/family/me/log", headers=_phone(FULL), json={"text": "a" * 262145}).status_code == 422
+
+
+def test_a_phone_may_send_only_so_many_logs_an_hour(phones, logs_dir):
+    c = TestClient(core.app)
+    for _ in range(me.LOG_SENDS):
+        assert c.post("/api/family/me/log", headers=_phone(PHONE), json={"text": "x"}).status_code == 200
+    assert c.post("/api/family/me/log", headers=_phone(PHONE), json={"text": "x"}).status_code == 429
+    assert len(list((logs_dir / "kid").iterdir())) == me.LOG_KEEP

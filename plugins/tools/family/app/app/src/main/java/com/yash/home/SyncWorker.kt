@@ -31,10 +31,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         return try {
             val snap = withTimeout(20_000) { FirebaseDatabase.getInstance().getReference("state").get().await() }
             StateCache.save(applicationContext, snap.value)
-            Prefs.logEvent(applicationContext, "sync ok, ${snap.childrenCount} item(s)")
+            Prefs.logChange(applicationContext, "sync", "sync ok, ${snap.childrenCount} item(s)")
             Result.success()
         } catch (e: Exception) {
-            Prefs.logEvent(applicationContext, "sync failed: ${e.message}")
+            Prefs.logChange(applicationContext, "sync", "sync failed: ${e.message}")
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
     }

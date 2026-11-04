@@ -49,6 +49,7 @@ object Link {
         }
         ctx.getSharedPreferences("yash", Context.MODE_PRIVATE).edit().putLong("pull_ack", r.optLong("t", 0L)).apply()
         HomeApi.adopt(ctx, r.optString("srv"))                       // the house got another address for the phones: move to it
+        LogOutbox.flush(ctx)                                         // the house answered: a log that waited goes now
     }
     private val NET = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -75,6 +76,33 @@ object Link {
         if (System.currentTimeMillis() - sp.getLong("report_at", 0L) > 3_600_000L) ReportWorker.enqueue(app)
         LiveService.start(app)                                    // only a house without Firebase: the rings come over the open link
     }
+}
+
+/** Settings -> Send log: the log goes to the house now, or - the house not reachable - waits (the latest one only) and goes with the
+ *  next pull or network report that reaches the house. */
+object LogOutbox {
+    private const val KEY = "log_pending"
+    private const val MAX_CHARS = 250_000                            // the house keeps 256 KB of a log
+
+    /** True: the house has it; false: it waits. Not on the main thread. */
+    fun send(ctx: Context, text: String): Boolean {
+        val t = text.take(MAX_CHARS)
+        return try { HomeApi.sendLog(ctx, t); clear(ctx); true }
+        catch (e: Exception) {
+            ctx.getSharedPreferences("yash", Context.MODE_PRIVATE).edit().putString(KEY, t).apply()
+            Prefs.logEvent(ctx, "log waits for the house (${e.javaClass.simpleName})")
+            false
+        }
+    }
+
+    fun flush(ctx: Context) {
+        val t = ctx.getSharedPreferences("yash", Context.MODE_PRIVATE).getString(KEY, null) ?: return
+        try { HomeApi.sendLog(ctx, t); clear(ctx); Prefs.logEvent(ctx, "waiting log sent") }
+        catch (e: HomeApi.ApiError) { if (e.code in 400..499 && e.code != 429) clear(ctx) }   // refused for good: not again
+        catch (_: Exception) { }
+    }
+
+    private fun clear(ctx: Context) = ctx.getSharedPreferences("yash", Context.MODE_PRIVATE).edit().remove(KEY).apply()
 }
 
 /** A Wi-Fi network appeared or went (the system calls this with the app not running): one report to the house. */
@@ -109,6 +137,7 @@ class ReportWorker(ctx: Context, params: WorkerParameters) : LinkWorker(ctx, par
         delay(1500)                                              // a network that just came up fills its address a moment later
         return try {
             HomeApi.report(applicationContext, NetInfo.report(applicationContext))
+            LogOutbox.flush(applicationContext)
             applicationContext.getSharedPreferences("yash", Context.MODE_PRIVATE).edit().putLong("report_at", System.currentTimeMillis()).apply()
             Result.success()
         } catch (e: Exception) { if (runAttemptCount < 4) Result.retry() else Result.failure() }

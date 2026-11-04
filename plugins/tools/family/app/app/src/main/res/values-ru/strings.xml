@@ -2,9 +2,8 @@
 <resources>
         <string name="ch_ring">Поиск телефона</string>
     <string name="ring_title">Тебя ищут дома</string>
-    <string name="ring_text">Нажми «Стоп», когда увидишь</string>
+    <string name="ring_text">Разблокируй телефон или открой это: звонок замолчит</string>
     <string name="stop">Стоп</string>
-    <string name="test">Проверить звонок</string>
     <string name="not_paired">Не подключено к дому</string>
     <string name="paired_as">Подключено к дому: %1$s</string>
     <string name="paired_no_token">Подключено: %1$s, но токена FCM ещё нет (нужны интернет и Google Play Services)</string>
@@ -15,13 +14,12 @@
     <string name="qr_foreign">Это не QR для подключения к дому</string>
     <string name="battery_fix">Отключить экономию батареи для приложения</string>
     <string name="battery_ok">Экономия батареи отключена - изменить в настройках телефона</string>
-    <string name="events_label">Последние события</string>
     <string name="settings">Настройки</string>
     <string name="refresh">Обновить</string>
     <string name="connecting">Подключаюсь к дому...</string>
     <string name="online">Дом на связи</string>
     <string name="offline">Нет связи с домом: %1$s</string>
-    <string name="bad_token">Сервер не принял токен - проверь его в настройках</string>
+    <string name="bad_token">Дом не принял этот телефон - подключись заново по новому QR</string>
     <string name="tab_fav">Избранное</string>
     <string name="tab_all">Все</string>
     <string name="empty">Здесь пока пусто</string>
@@ -29,11 +27,8 @@
     <string name="yes">да</string>
     <string name="no">нет</string>
     <string name="server_label">Домашний сервер</string>
-    <string name="server_token_hint">Токен дашборда</string>
-    <string name="server_save">Сохранить и проверить</string>
     <string name="server_ok">Домашний сервер: на связи, устройств: %1$d</string>
     <string name="open_dashboard">Открыть дом</string>
-    <string name="family_label">Поиск телефона</string>
     <string name="syncing">Обновляю состояние дома</string>
     <string name="cloud_title">Дом</string>
     <string name="cloud_age">обновлено %1$s</string>
@@ -41,7 +36,6 @@
     <string name="lang_label">Язык</string>
     <string name="lang_system">Как в системе</string>
     <string name="connect_label">Подключение к дому</string>
-    <string name="advanced_label">Дополнительно</string>
     <string name="server_none">Домашний сервер: не настроен (его задаёт QR для взрослых)</string>
     <string name="link_title">Подключение к дому</string>
     <string name="link_text_parent">Подключить этот телефон как %1$s, с дашбордом?</string>
@@ -187,4 +181,9 @@
     <string name="mouse_voldown">Тише</string>
     <string name="mouse_mute">Без звука</string>
     <string name="mouse_volup">Громче</string>
+    <string name="debug_log">Журнал отладки</string>
+    <string name="send_log">Отправить журнал</string>
+    <string name="log_sent">Отправлено в дом</string>
+    <string name="log_waits">Дом недоступен: журнал уйдёт, когда появится связь</string>
+    <string name="log_not_paired">Сначала подключись к дому (QR)</string>
 </resources>

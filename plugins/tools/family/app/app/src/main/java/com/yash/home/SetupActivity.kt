@@ -9,7 +9,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
-import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -17,14 +16,13 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 
-/** Settings: one pairing QR (cloud + server for parents), test ring, battery, language; manual server under Advanced. */
+/** Settings: one pairing QR (cloud + server for parents), update check, Write a card (administrators), language, the debug log
+ *  and Send log. */
 class SetupActivity : AppCompatActivity() {
     private lateinit var statusView: TextView
     private lateinit var eventsView: TextView
     private lateinit var pairBtn: Button
     private lateinit var batteryBtn: Button
-    private lateinit var urlEdit: EditText
-    private lateinit var tokenEdit: EditText
     private lateinit var serverStatus: TextView
 
     // Sign-in may finish after the scanner rotated us into a new instance: refresh on the auth event
@@ -65,7 +63,7 @@ class SetupActivity : AppCompatActivity() {
         Cloud.signIn(this, text) { err ->
             pairBtn.isEnabled = true
             toast(err ?: getString(R.string.paired))
-            fillServer(); refresh(); checkServer()
+            refresh(); checkServer()
         }
     }
 
@@ -73,7 +71,7 @@ class SetupActivity : AppCompatActivity() {
         val text = res.contents ?: return@registerForActivityResult
         if (text.startsWith(HomeApi.QR_PREFIX)) {
             val (url, tok) = HomeApi.parseHomeQr(text) ?: run { toast(getString(R.string.qr_foreign)); return@registerForActivityResult }
-            confirmHouse(url, getString(R.string.link_text_token)) { HomeApi.save(this, url, tok); fillServer(); checkServer() }
+            confirmHouse(url, getString(R.string.link_text_token)) { HomeApi.save(this, url, tok); checkServer() }
             return@registerForActivityResult
         }
         val j = Cloud.pairingJson(text)
@@ -90,28 +88,15 @@ class SetupActivity : AppCompatActivity() {
         pairBtn = findViewById(R.id.pair)
         batteryBtn = findViewById(R.id.battery)
 
-        urlEdit = findViewById(R.id.server_url)
-        tokenEdit = findViewById(R.id.server_token)
         serverStatus = findViewById(R.id.server_status)
-        fillServer()
-        findViewById<Button>(R.id.server_save).setOnClickListener {
-            HomeApi.save(this, urlEdit.text.toString(), tokenEdit.text.toString()); checkServer()
-        }
-        val box = findViewById<android.view.View>(R.id.advanced_box)
-        val arrow = findViewById<TextView>(R.id.advanced_arrow)
-        findViewById<android.view.View>(R.id.advanced_row).setOnClickListener {
-            val open = box.visibility != android.view.View.VISIBLE
-            box.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE
-            arrow.rotation = if (open) 90f else 0f
-        }
         findViewById<Button>(R.id.open_dashboard).setOnClickListener {
             startActivity(Intent(this, DashboardActivity::class.java)); finish()
         }
         pairBtn.setOnClickListener { launchScan() }
         setupLanguage()
-        findViewById<Button>(R.id.test).setOnClickListener { RingService.ring(this, 10) }
-        findViewById<Button>(R.id.stop).setOnClickListener { RingService.stop(this) }
+        setupDebugLog()
         findViewById<Button>(R.id.check_update).setOnClickListener { checkUpdate() }
+        findViewById<Button>(R.id.nfc_write).setOnClickListener { NfcWriteActivity.open(this) }
         batteryBtn.visibility = android.view.View.GONE                    // the app no longer asks to be exempt from battery optimisation
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -152,9 +137,27 @@ class SetupActivity : AppCompatActivity() {
     private fun launchScan() = scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
         .setPrompt(getString(R.string.scan_prompt)).setBeepEnabled(false).setOrientationLocked(false))
 
-    private fun fillServer() {
-        urlEdit.setText(HomeApi.url(this))
-        tokenEdit.setText(HomeApi.token(this))
+    private fun setupDebugLog() {
+        val sw = findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.debug_log)
+        sw.isChecked = Prefs.debugLog(this)
+        eventsView.visibility = if (sw.isChecked) android.view.View.VISIBLE else android.view.View.GONE
+        sw.setOnCheckedChangeListener { _, on ->
+            Prefs.setDebugLog(this, on)
+            eventsView.visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE
+            eventsView.text = Prefs.events(this)
+        }
+        findViewById<Button>(R.id.send_log).setOnClickListener { sendLog() }
+    }
+
+    /** The event log to the house (the Family page shows it), with the app's version, Android and the model on top. */
+    private fun sendLog() {
+        if (!HomeApi.configured(this)) return toast(getString(R.string.log_not_paired))
+        val text = "Yash! ${AppUpdate.installedName(this)} (${AppUpdate.installedCode(this)}), " +
+            "Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL}\n\n" + Prefs.events(this)
+        Thread {
+            val sent = LogOutbox.send(this, text)
+            runOnUiThread { toast(getString(if (sent) R.string.log_sent else R.string.log_waits)) }
+        }.start()
     }
 
     private fun checkServer() {
@@ -164,7 +167,12 @@ class SetupActivity : AppCompatActivity() {
             val msg = try { getString(R.string.server_ok, HomeApi.devices(this).length()) }
                       catch (e: HomeApi.ApiError) { if (e.code == 401) getString(R.string.bad_token) else e.message }
                       catch (e: Exception) { getString(R.string.offline, e.message ?: e.javaClass.simpleName) }
-            runOnUiThread { serverStatus.text = msg }
+            // an administrator's phone writes door cards: the house says whether this one is
+            val admin = try { HomeApi.me(this)?.optBoolean("admin") == true } catch (_: Exception) { false }
+            runOnUiThread {
+                serverStatus.text = msg
+                findViewById<Button>(R.id.nfc_write).visibility = if (admin) android.view.View.VISIBLE else android.view.View.GONE
+            }
         }.start()
     }
 

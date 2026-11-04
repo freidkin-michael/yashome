@@ -75,7 +75,7 @@ object NetInfo {
             finally { try { cm.unregisterNetworkCallback(cb) } catch (_: Exception) { } }
             s = got.get()
             b = bs.get()
-            raw.get()?.let { Prefs.logEvent(ctx, "ssid: raw '$it' -> ${if (s.isEmpty()) "-" else "set"}") }
+            raw.get()?.let { Prefs.logChange(ctx, "ssid", "ssid: raw '$it' -> ${if (s.isEmpty()) "-" else "set"}") }
         }
         if (s.isEmpty() || b.isEmpty()) try {
             val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager

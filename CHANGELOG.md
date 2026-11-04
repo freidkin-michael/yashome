@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- family: Yash! 0.38.6 - the ring stops by itself once the phone is in hand (the screen unlocked, a touch in the app, the
+  app or the ring's notification opened; not in its first 3 seconds); Settings without Test ring, Stop and Advanced (the
+  house's address and key come only from the pairing QR); "Debug log" (300 events instead of 10, shown there) and "Send
+  log": the log goes to the house (`POST /api/family/me/log`, the phone's own token; not reachable: it waits for the next
+  pull or report). The house keeps the last 5 per phone (256 KB each, `plugin-state/family/logs/<uid>/`, removed with
+  the phone); the Family page shows them at each phone ("Logs", `GET /api/family/<uid>/logs[/<name>]`, dashboard only).
+  "Write a card" moved from the app's menu to its Settings (administrators only, as before).
+- family: Yash! 0.38.7 - the app's event log keeps a state line (the Wi-Fi name read, token published, sync, a state or
+  sync push) only when it changes, so reconnecting to the same network no longer pushes other events out of the log.
+
 - switchbot: an ESP32 node can bridge a lock instead of the host bridge (yashGen part `switchbot_lock`, the same
   topics): `PUT/DELETE /api/switchbot/locks/<id>/bridge` gives a paired node its lock, its account `switchbot/<id>/#`
   and the lock's MAC and keys on `switchbot/<id>/config` (retained, hidden from the shared device accounts); the lock

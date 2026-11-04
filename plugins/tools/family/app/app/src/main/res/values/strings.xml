@@ -3,9 +3,8 @@
     <string name="app_name" translatable="false">Yash!</string>
     <string name="ch_ring">Find my phone</string>
     <string name="ring_title">Home is looking for you</string>
-    <string name="ring_text">Tap Stop when you see this</string>
+    <string name="ring_text">Unlock the phone or open this: the ring stops</string>
     <string name="stop">Stop</string>
-    <string name="test">Test ring</string>
     <string name="not_paired">Not connected to home</string>
     <string name="paired_as">Connected to home: %1$s</string>
     <string name="paired_no_token">Connected: %1$s, but no FCM token yet (needs internet and Google Play Services)</string>
@@ -16,13 +15,12 @@
     <string name="qr_foreign">This is not a home pairing QR</string>
     <string name="battery_fix">Turn off battery optimisation for the app</string>
     <string name="battery_ok">Battery optimisation is off - change in phone settings</string>
-    <string name="events_label">Recent events</string>
     <string name="settings">Settings</string>
     <string name="refresh">Refresh</string>
     <string name="connecting">Connecting to home...</string>
     <string name="online">Home is online</string>
     <string name="offline">No connection to home: %1$s</string>
-    <string name="bad_token">The server rejected the token - check it in Settings</string>
+    <string name="bad_token">The house rejected this phone - connect again with a new QR</string>
     <string name="tab_fav">Favourites</string>
     <string name="tab_all">All</string>
     <string name="empty">Nothing here yet</string>
@@ -30,12 +28,8 @@
     <string name="yes">yes</string>
     <string name="no">no</string>
     <string name="server_label">Home server</string>
-    <string name="server_url_hint" translatable="false">https://home.example.org</string>
-    <string name="server_token_hint">Dashboard token</string>
-    <string name="server_save">Save and check</string>
     <string name="server_ok">Home server: online, %1$d devices</string>
     <string name="open_dashboard">Open home</string>
-    <string name="family_label">Find my phone</string>
     <string name="syncing">Updating home state</string>
     <string name="cloud_title">Home</string>
     <string name="cloud_age">updated %1$s</string>
@@ -43,7 +37,6 @@
     <string name="lang_label">Language</string>
     <string name="lang_system">System default</string>
     <string name="connect_label">Connection to home</string>
-    <string name="advanced_label">Advanced</string>
     <string name="server_none">Home server: not set up (the parent QR sets it)</string>
     <string name="link_title">Connect to home</string>
     <string name="link_text_parent">Connect this phone as %1$s, with the dashboard?</string>
@@ -189,4 +182,9 @@
     <string name="mouse_voldown">Volume down</string>
     <string name="mouse_mute">Mute</string>
     <string name="mouse_volup">Volume up</string>
+    <string name="debug_log">Debug log</string>
+    <string name="send_log">Send log</string>
+    <string name="log_sent">Sent to the house</string>
+    <string name="log_waits">The house is not reachable: the log goes when it is</string>
+    <string name="log_not_paired">Connect to the house first (QR)</string>
 </resources>

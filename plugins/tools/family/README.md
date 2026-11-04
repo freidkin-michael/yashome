@@ -38,8 +38,8 @@ plain http on your own network or VPN - never plain http over the internet. **Wi
 the phones reach from outside**: with a LAN or VPN-only address the tickle still wakes the phone
 away from home, but its pull fails (widgets and updates do not arrive); the house logs a warning at
 start. An address set there reaches the phones already paired too: each pull carries it (`srv`), and the app
-moves to it once its own token works there (at most one try an hour) - no new QR. On each phone, once: allow notifications and the location permissions, and try Test ring in
-its settings (app/README.md); the app never asks to skip battery optimisation.
+moves to it once its own token works there (at most one try an hour) - no new QR. On each phone, once: allow notifications and the location permissions (app/README.md); the app never asks to skip
+battery optimisation, and its ring stops by itself once the phone is in hand.
 
 ## Presence: who is home
 
@@ -90,7 +90,7 @@ gate, or look only), and Allow / Deny; the phone answers with its own token (`PO
 ## Writing door cards from a phone
 
 An administrator's phone is the antenna for writing an NTAG 424 DNA door card (plugins/sources/nfc/README.md). The write
-starts in the app only ("Write a card" in its menu, shown to administrators only), and the phone that starts it carries it:
+starts in the app only ("Write a card" in its Settings, shown to administrators only), and the phone that starts it carries it:
 it relays the card's commands; no other phone is told and the keys never leave the house.
 
 ## Widgets on the phone
@@ -231,12 +231,14 @@ never reach the phone from the house server. A new phone without Full access see
 you give it devices. The away state (the topics of state.json, through Firebase) is the same for
 every paired phone: rights do not cover it.
 
-### Typing it by hand (the app's "Advanced")
+### Logs from a phone
 
-The app's setup screen has Advanced: server address + "Dashboard token". Use it only for your own
-phone, with the house token (`DASHBOARD_TOKEN` from `.env`): that phone then has everything the
-dashboard has and cannot be revoked on its own (changing `DASHBOARD_TOKEN` logs out every client).
-For the family, always pair by QR.
+The app's Settings -> Send log posts its event log (with the app's version, Android and the model) to
+`POST /api/family/me/log` with the phone's own token; a phone that cannot reach the house keeps the latest
+one and sends it with its next pull or report. The house keeps the last 5 per phone, 256 KB each, text only,
+in `plugin-state/family/logs/<uid>/<epoch ms>.txt` (removed with the phone), at most 12 an hour. The Family
+page shows them in each phone's window ("Logs": their times, each opens the text; the dashboard only). The
+app's address and key come only from a pairing QR: there is no field to type them.
 
 ## The bridge's own environment
 

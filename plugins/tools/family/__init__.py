@@ -18,6 +18,7 @@ import os
 import pathlib
 import re
 import secrets
+import shutil
 import sys
 import struct
 import threading
@@ -424,6 +425,7 @@ async def family_revoke(body: NameBody, request: Request):
             data = dict(_load())
             data.pop(uid, None)
             _save(data)
+        shutil.rmtree(_logs_root() / uid, ignore_errors=True)       # its sent logs go with it
     await run_in_threadpool(drop)
     _close_live(uid)
     _widget_sent.pop(uid, None)
@@ -682,7 +684,8 @@ core.open_route(family_apk)
 
 
 _OPEN_FOR_RESTRICTED = {("GET", "/api/health"), ("GET", "/api/family/me"), ("GET", "/api/family/me/ui"), ("GET", "/api/family/me/app"), ("PUT", "/api/family/me/screen"),
-                        ("PUT", "/api/family/me/widgets"), ("GET", "/api/family/me/pull"), ("POST", "/api/family/me/report")}
+                        ("PUT", "/api/family/me/widgets"), ("GET", "/api/family/me/pull"), ("POST", "/api/family/me/report"),
+                        ("POST", "/api/family/me/log")}
 _FILTERED = {"/api/devices", "/api/rooms", "/api/favorites", "/api/tab_order", "/api/tile_sizes", "/api/rooms/locked"}
 # what the dashboard needs to start on a restricted phone (the web screen): nothing of other devices in them
 _OPEN_FOR_RESTRICTED |= {("GET", "/api/plugins")}
@@ -1141,6 +1144,70 @@ def family_me_note(body: NoteBody, request: Request):
     text = "".join(ch if ch.isprintable() else " " for ch in body.text)
     core.log.info(f"[family] note {uid}: {text}")
     return {"ok": True}
+
+
+class LogBody(core.Body):
+    text: str = Field(..., min_length=1, max_length=262144)
+
+
+LOG_KEEP, LOG_MAX_BYTES = 5, 256 * 1024     # logs kept per phone, bytes per log
+LOG_SENDS, LOG_WINDOW_S = 12, 3600          # uploads one phone may make per window
+_log_sends: dict = {}                       # uid -> times of its uploads in the window
+_LOG_NAME = re.compile(r"^\d{13}\.txt$")    # <epoch ms>.txt
+
+
+def _logs_root() -> pathlib.Path:
+    return core.plugin_state("family") / "logs"
+
+
+def _logs_of(uid: str) -> list:
+    """The phone's stored logs, newest first: [{"name", "t" (ms), "size"}]."""
+    d = _logs_root() / uid
+    names = sorted((f.name for f in d.glob("*.txt") if _LOG_NAME.match(f.name)), reverse=True) if d.is_dir() else []
+    return [{"name": n, "t": int(n[:-4]), "size": (d / n).stat().st_size} for n in names]
+
+
+@core.app.post("/api/family/me/log")
+def family_me_log(body: LogBody, request: Request):
+    """The app's "Send log": its debug log as plain text, the last LOG_KEEP per phone (plugin-state/family/logs/<uid>/)."""
+    uid = _caller(request)
+    if uid is None:
+        raise HTTPException(404, "not a family phone")
+    now = time.time()
+    with _lock:
+        seen = [t for t in _log_sends.get(uid, []) if now - t < LOG_WINDOW_S]
+        if len(seen) >= LOG_SENDS:
+            raise HTTPException(429, "too many logs: try later")
+        _log_sends[uid] = seen + [now]
+    text = "".join(ch if ch.isprintable() or ch in "\n\t" else " " for ch in body.text)
+    data = text.encode("utf-8")[:LOG_MAX_BYTES].decode("utf-8", errors="ignore").encode("utf-8")
+    d = _logs_root() / uid
+    d.mkdir(parents=True, exist_ok=True)
+    ms = int(now * 1000)
+    while (d / f"{ms}.txt").exists():
+        ms += 1
+    tmp = d / f".{ms}.tmp"
+    tmp.write_bytes(data)
+    tmp.replace(d / f"{ms}.txt")
+    for old in _logs_of(uid)[LOG_KEEP:]:
+        (d / old["name"]).unlink(missing_ok=True)
+    core.log.info(f"[family] log from {uid}: {len(data)} bytes")
+    return {"ok": True, "name": f"{ms}.txt"}
+
+
+@core.app.get("/api/family/{uid}/logs")
+def family_logs(uid: str, request: Request):
+    _dashboard_only(request)
+    return _logs_of(_name(uid))
+
+
+@core.app.get("/api/family/{uid}/logs/{name}")
+def family_log(uid: str, name: str, request: Request):
+    _dashboard_only(request)
+    f = _logs_root() / _name(uid) / name
+    if not _LOG_NAME.match(name) or not f.is_file():
+        raise HTTPException(404, "no such log")
+    return {"name": name, "t": int(name[:-4]), "text": f.read_text(encoding="utf-8", errors="replace")}
 
 
 def _widget_loop():

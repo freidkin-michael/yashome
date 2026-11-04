@@ -221,6 +221,9 @@ object HomeApi {
     }
 
     /** TEMPORARY (rotation guard): one line for the house log. */
+    /** The app's debug log to the house (Settings -> Send log); the family page shows it. */
+    fun sendLog(ctx: Context, text: String) { call(req(ctx, "/api/family/me/log").post(jsonBody(JSONObject().put("text", text))).build()) }
+
     fun note(ctx: Context, text: String) { call(req(ctx, "/api/family/me/note").post(jsonBody(JSONObject().put("text", text.take(300)))).build()) }
 
     /** A held-button recording (16 kHz mono s16le) up; the answer is the house's decision plus the audio to play. */
