@@ -344,3 +344,18 @@ def test_a_renamed_tag_keeps_its_rules_and_their_switch(monkeypatch):
     assert core._rules_disabled == {"b|nfc|card|Front door"}
     assert "Front door" in me._device()["controls"][0]["values"]
     assert c.patch(f"/api/nfc/cards/{uid}", json={"name": "x"}).status_code in (401, 403)
+
+
+def test_a_write_refusal_comes_in_the_askers_language(monkeypatch):
+    monkeypatch.setattr(me, "_MASTER_KEY", b"")
+    c = TestClient(core.app)
+    en = c.post("/api/nfc/write/start?lang=en", headers=HOUSE)
+    ru = c.post("/api/nfc/write/start?lang=ru", headers=HOUSE)
+    assert en.status_code == ru.status_code == 503
+    said = "NFC_MASTER_KEY is not set in the house's .env: the house cannot write cards"
+    assert en.json()["detail"] == said                                         # the app asked in English
+    assert ru.json()["detail"] == me._I18N["ru"][said] != said                 # the Russian app: Russian
+    gone = "no such write session: it ended or timed out"                       # a refusal after the start: a step of no session
+    r = c.post("/api/nfc/write/nope/step?lang=ru", headers=HOUSE, json={})
+    assert r.status_code == 404 and r.json()["detail"] == me._I18N["ru"][gone] != gone
+
