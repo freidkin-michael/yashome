@@ -767,3 +767,20 @@ def test_a_map_thing_of_a_plugin_that_is_off_is_held_never_forgotten_by_itself(m
     assert found["forgotten"][0] == "warn" and "system is down" in str(found["forgotten"][2])
     assert [(f["id"], f["plugin_off"]) for f in core.forgotten()] == [("panel:hall", True)]
 
+
+
+def test_a_part_runs_in_the_plugin_and_a_traceback_names_its_own_file_and_line():
+    """map is split into parts/NN_<name>.py run in its one namespace (as panels): names stay on the module and an
+    error points at the part file and its own line."""
+    import os
+    import traceback
+    parts = os.path.join(os.path.dirname(me.__file__), "parts")
+    assert sorted(f[:-3] for f in os.listdir(parts) if f.endswith(".py")) == sorted(me.PARTS)
+    f = me._simple_polygon
+    assert f.__module__ == me.__name__ and f.__code__.co_filename == os.path.join(parts, "01_validation.py")
+    with pytest.raises(TypeError) as e:
+        f(None)
+    last = traceback.extract_tb(e.value.__traceback__)[-1]
+    assert last.filename == os.path.join(parts, "01_validation.py")
+    with open(last.filename, encoding="utf-8") as fh:
+        assert "n = len(pts)" in fh.read().splitlines()[last.lineno - 1]

@@ -993,3 +993,21 @@ class PluginApi(unittest.TestCase):
                 setattr(app, target, keep)
         with self.assertRaises(AttributeError):
             app.no_such_api_name
+
+
+class RunParts(unittest.TestCase):
+    def test_a_part_may_define_any_name_and_no_loop_name_lands_in_the_plugin(self):
+        """core.run_parts runs parts/NN_<name>.py in order in the plug-in's globals; the loop's own names stay in the
+        helper, so a part's _file()/_f/_part survive the next part (map has a def _file(): an inline loop broke it)."""
+        with tempfile.TemporaryDirectory() as d:
+            init = os.path.join(d, "__init__.py")
+            os.mkdir(os.path.join(d, "parts"))
+            for name, src in (("00_a", "def _file():\n    return 'mine'\n_f = _part = 1\n"), ("01_b", "seen = _file()\n")):
+                with open(os.path.join(d, "parts", name + ".py"), "w", encoding="utf-8") as fh:
+                    fh.write(src)
+            ns = {"__name__": "x"}
+            app.run_parts(ns, init, ("00_a", "01_b"))
+        self.assertEqual((ns["seen"], ns["_f"], ns["_part"]), ("mine", 1, 1))
+        self.assertEqual(ns["_file"].__code__.co_filename, os.path.join(d, "parts", "00_a.py"))
+        self.assertFalse({"name", "path", "folder", "fh"} & set(ns))
+

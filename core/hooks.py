@@ -201,6 +201,17 @@ def provide(name: str, api) -> None:
     PROVIDED[name] = api
 
 
+def run_parts(ns: dict, init_file: str, parts) -> None:
+    """A split plug-in runs its parts/NN_<name>.py here, in `parts` order, in its own namespace `ns` (its globals()):
+    core.run_parts(globals(), __file__, PARTS). No loop name lands in `ns`, so a part may define any name; each part
+    is compiled with its real path, so a traceback names the part file and its own line."""
+    folder = os.path.join(os.path.dirname(init_file), "parts")
+    for name in parts:
+        path = os.path.join(folder, f"{name}.py")
+        with open(path, encoding="utf-8") as fh:
+            exec(compile(fh.read(), path, "exec"), ns)
+
+
 def use(name: str):
     """What plug-in `name` provides, or None when it is off, failed to load or offers nothing."""
     return PROVIDED.get(name)

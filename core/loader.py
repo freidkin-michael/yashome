@@ -206,4 +206,4 @@ __all__ = sorted(PLUGIN_API) + ["app", "log", "DEVICES", "get_status", "get_room
                                 "extend_device", "drop_part", "aliases", "merged", "merge_plan", "PARTS",
                                 "control", "ControlBody", "MQTT_HOST", "MQTT_PORT", "MQTT_NAMESPACES", "CHECKOUT",
                                 "wiring", "wiring_put", "wiring_edit", "wiring_postponed", "wiring_owns", "WiringBroken", "wake_on_lan", "hostsock",
-                                "provide", "use", "PLUGIN_API"] + list(_HOOK_LISTS) + list(_HOOK_DICTS)
+                                "provide", "use", "run_parts", "PLUGIN_API"] + list(_HOOK_LISTS) + list(_HOOK_DICTS)

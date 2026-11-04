@@ -5,6 +5,7 @@
   let redraw = null;                                   // the open map's own redraw (on a state frame)
   let owner = false;                                   // set by the first call: a non-owner gets 403 and never sees the tab
   let parts = {}, partOf = new Set();                  // primary -> its parts (a remote that is part of a TV or an AC), and every part
+  // ---- icons, kinds and helpers shared by every map ----
   // one inline icon set (24x24, stroke): the same on every device, no emoji font; a switch must not look like the lamp it drives
   const SVG = {
     lamp: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1v.5h5v-.5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
@@ -64,6 +65,7 @@
   const probe = async () => { try { await Home.api('/api/map'); owner = true; } catch(e){ owner = false; } };
   const loadParts = async () => { try { parts = await Home.api('/api/map/parts'); } catch(e){ parts = {}; } partOf = new Set(Object.values(parts).flat()); };
 
+  // ---- the map: render() draws one plan (the editor, a tab, a read-only scene) ----
   // opts (MapScene): {data, cands, rooms, auto, wiring} a copy to show instead of the house's map; readonly: no taps, nothing stored
   async function render(box, opts = {}){
     const SHOW_ONLY = !!opts.readonly;
@@ -1535,6 +1537,7 @@
   };
   const row = (id, text, sub) => `<div data-pick="${esc(id)}" style="padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer;font-size:16px">${esc(text)}${sub ? ` <span class="bindcaption">${esc(sub)}</span>` : ''}</div>`;
 
+    // ---- the sheets: a spot, a new load, what a switch drives, a thing, a link ----
     // the list of what is not on the plan yet: by room, inside a room by kind; a pick goes to onPick(id)
     function thingList(head, foot, onPick, top = ''){                   // top: buttons right under the search, above the list (always in sight)
       const list = () => {
@@ -1749,6 +1752,7 @@
       el: id => q('icons').querySelector(`[data-id="${CSS.escape(id)}"]`), bar: name => box.querySelector(`[data-m="${name}"]`),
     };
   }
+  // ---- registration: the scene for others, the tab, the settings page, the help ----
   window.MapScene = {render: (box, opts) => render(box, {...opts, readonly: true})};
 
   HomePlugins.register({
