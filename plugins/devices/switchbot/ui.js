@@ -4,7 +4,7 @@
 const MID = '__switchbot__';
 const esc = Home.escapeHtml;
 const MODELS = {lock_ultra: 'Lock Ultra', lock_pro: 'Lock Pro', lock: 'Lock'};
-const STATES = {LOCKED: 'Locked', UNLOCKED: 'Unlocked', NOT_FULLY_LOCKED: 'Not fully locked', LOCKING: 'Locking', UNLOCKING: 'Unlocking', JAMMED: 'Jammed'};
+const STATES = {LOCKED: 'Locked', UNLOCKED: 'Unlocked', LATCHED: 'Unlocked, on the latch', NOT_FULLY_LOCKED: 'Unlocked, on the latch', LOCKING: 'Locking', UNLOCKING: 'Unlocking', JAMMED: 'Jammed'};
 const IN = 'background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 10px;font:inherit';
 const pretty = id => { const t = String(id).replace(/[-_]+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };   // front_lock -> Front lock
 const slug = name => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);

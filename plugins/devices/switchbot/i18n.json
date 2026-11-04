@@ -35,7 +35,7 @@
     "Not answering: check that its bridge is running on the computer near the lock.": "Не отвечает: проверьте, что его мост работает на компьютере рядом с замком.",
     "What the dashboard calls the lock found through its bridge.": "Как на дашборде называется замок, найденный через его мост.",
     "battery {0}%": "батарея {0}%",
-    "Not fully locked": "Закрыт не до конца",
+    "Unlocked, on the latch": "Открыт, на защёлке",
     "Locking": "Закрывается",
     "Unlocking": "Открывается",
     "Jammed": "Заклинило",

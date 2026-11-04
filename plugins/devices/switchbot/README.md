@@ -19,7 +19,7 @@ lock widgets find it by themselves. After the key is fetched once, the SwitchBot
 ## Topics (`switchbot/<id>/...`)
 
     switchbot/<id>                retained  JSON {state, battery, door, calibrated, ts}
-    switchbot/<id>/state          retained  LOCKED | UNLOCKED | NOT_FULLY_LOCKED | LOCKING | UNLOCKING ...
+    switchbot/<id>/state          retained  LOCKED | UNLOCKED | LATCHED | LOCKING | UNLOCKING ...
     switchbot/<id>/battery        retained  percent
     switchbot/<id>/door           retained  open | closed (only with a door sensor)
     switchbot/<id>/availability   retained  online | offline (LWT; offline also after 3 min with no advert)

@@ -62,7 +62,9 @@ def command(payload: str):
 def state_of(d: dict) -> dict:
     """The decoded advert as the bridge publishes it; door is None without a door sensor."""
     door = d.get("door_open")
-    return {"state": str(d.get("status", "")).split(".")[-1], "battery": d.get("battery"),
+    state = str(d.get("status", "")).split(".")[-1]
+    state = {"NOT_FULLY_LOCKED": "LATCHED"}.get(state, state)   # pySwitchbot note: LATCH_LOCKED, an unlocked rest
+    return {"state": state, "battery": d.get("battery"),
             "door": None if door is None else ("open" if door else "closed"), "calibrated": d.get("calibration")}
 
 
