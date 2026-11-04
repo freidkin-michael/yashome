@@ -16,3 +16,7 @@ ignore = ["E402", "E501", "E731", "E702", "E741"]
 # imports for them. `make lint` checks them as one text (tools/core_source.py) with every rule, F401/F821/F822 too.
 "app.py" = ["F401"]
 "core/*.py" = ["F821", "F822"]
+# a split plug-in is one namespace the same way: __init__.py runs parts/NN_<name>.py (its PARTS) in its own globals;
+# `make lint` checks each one as one text (tools/plugin_source.py) with every rule
+"plugins/*/*/parts/*.py" = ["F401", "F821", "F822"]
+"plugins/tools/family/__init__.py" = ["F401"]

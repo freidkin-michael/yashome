@@ -1486,3 +1486,17 @@ def test_the_token_index_follows_the_phone_list_file(phones):
     me._cache["mtime"] = None                                    # as after a write by another path
     assert me._uid_of(PHONE) is None and me._uid_of("yfd_newtoken") == "kid"
     assert not me._allowed({}, "POST", "/api/devices/x/control")              # the dead second test is gone, the rest holds
+
+
+def test_a_part_runs_in_the_plugin_and_a_traceback_names_its_own_file_and_line():
+    """The plug-in is split into parts/NN_<name>.py run in its one namespace: the names stay on the module (tests and
+    core.use see them), the joined parts are what was one file, and an error points at the part file and its line."""
+    import traceback
+    parts = pathlib.Path(me.__file__).parent / "parts"
+    assert sorted(p.stem for p in parts.glob("*.py")) == sorted(me.PARTS)
+    assert me._sha.__module__ == me.__name__ and me._sha.__code__.co_filename == str(parts / "00_base.py")
+    with pytest.raises(AttributeError) as e:
+        me._sha(None)
+    last = traceback.extract_tb(e.value.__traceback__)[-1]
+    assert last.filename == str(parts / "00_base.py")
+    assert "tok.encode()" in (parts / "00_base.py").read_text(encoding="utf-8").splitlines()[last.lineno - 1]

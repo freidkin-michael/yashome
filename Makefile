@@ -44,6 +44,8 @@ test:           ## the core's unit tests inside the home image + a smoke test (p
 lint:           ## ruff, py_compile, JS syntax, JSON, sh -n (what CI runs)
 	$(RUFF) check app.py core helper discover tools/*.py tools/yashctl plugins tests
 	python3 tools/core_source.py | $(RUFF) check --stdin-filename core_as_one.py -
+	for d in $$(find plugins -path '*/parts/[0-9][0-9]_*.py' | xargs -n1 dirname | xargs -n1 dirname | sort -u); do \
+	    python3 tools/plugin_source.py "$$d" | $(RUFF) check --stdin-filename "$$d/as_one.py" - || exit 1; done
 	python3 -c 'import sys; compile(open("tools/yashctl").read(), "tools/yashctl", "exec")'
 	python3 -m py_compile app.py core/*.py helper/helper.py discover/runner.py tools/*.py
 	python3 tools/check_plugins.py
