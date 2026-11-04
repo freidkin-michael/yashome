@@ -136,6 +136,18 @@ def _atomic_json_dump(path: Path, obj, **kw):
             os.close(dfd)
 
 
+def _section_copy(get, tries: int = 3):
+    """A plug-in section as the save's own deep copy: a getter may hand out a live dict its plug-in changes under its
+    own lock, not ours. A copy caught by such a change (RuntimeError "changed size during iteration") is taken again,
+    up to `tries` times. A getter may return a snapshot it took under its own lock; the copy is ours either way."""
+    for i in range(tries):
+        try:
+            return copy.deepcopy(get())
+        except RuntimeError:
+            if i == tries - 1:
+                raise
+
+
 def _save_settings():
     """Atomically persist all config from the authoritative in-memory vars."""
     with _settings_lock:
@@ -147,7 +159,7 @@ def _save_settings():
             if key in data:
                 continue
             try:
-                val = get()
+                val = _section_copy(get)                  # ours: the plug-in may change its dict while we write
                 json.dumps(val, ensure_ascii=False)       # must be storable, or it would break every save
                 data[key] = val
             except Exception:

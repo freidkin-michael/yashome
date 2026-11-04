@@ -5,7 +5,9 @@ import pathlib
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import test_pure  # noqa: E402,F401  (sets HOME_STACK_ROOT to a private copy of the fixtures)
@@ -258,6 +260,62 @@ class Isolation(unittest.TestCase):
             app._save_settings()                                   # must not raise
         finally:
             app.SETTINGS_SECTIONS.pop("bad_set", None)
+
+    def test_a_section_its_plugin_changes_during_a_save_is_saved_as_read(self):
+        """A getter hands out its plug-in's live dict; the plug-in's own thread (its own lock, not the settings lock)
+        adds a key while the save writes the file: the save must not fail ("dictionary changed size during iteration"
+        -> a 500) and stores the section as it was when read."""
+        live = {"zz_a": 1, "zz_b": 2}
+        go, done = threading.Event(), threading.Event()
+
+        def plugin_thread():
+            if go.wait(5):
+                live["zz_c"] = 3
+            done.set()
+
+        real = os.fdopen
+
+        def fdopen(fd, *a, **kw):                                  # the save's file: the plug-in acts mid-write
+            f = real(fd, *a, **kw)
+            write = f.write
+
+            def hooked(chunk):
+                if chunk == '"zz_a"' and not go.is_set():
+                    go.set()
+                    done.wait(5)
+                return write(chunk)
+            f.write = hooked
+            return f
+        t = threading.Thread(target=plugin_thread)
+        t.start()
+        app.SETTINGS_SECTIONS["zz_live"] = lambda: live
+        try:
+            with unittest.mock.patch("os.fdopen", fdopen):
+                app._save_settings()
+            saved = json.loads(app.SETTINGS_PATH.read_text(encoding="utf-8"))
+        finally:
+            go.set()
+            t.join(5)
+            app.SETTINGS_SECTIONS.pop("zz_live", None)
+        self.assertTrue(done.is_set())                             # the plug-in did change it mid-save
+        self.assertEqual(saved["zz_live"], {"zz_a": 1, "zz_b": 2})
+
+    def test_a_getter_caught_by_a_change_of_its_dict_is_asked_again(self):
+        """A copy hit by the plug-in's change (RuntimeError) is taken again, up to 3 times, before the old value stays."""
+        calls = []
+
+        def get():
+            calls.append(1)
+            if len(calls) < 3:
+                raise RuntimeError("dictionary changed size during iteration")
+            return {"try": len(calls)}
+        app.SETTINGS_SECTIONS["zz_retry"] = get
+        try:
+            app._save_settings()
+            saved = json.loads(app.SETTINGS_PATH.read_text(encoding="utf-8"))
+        finally:
+            app.SETTINGS_SECTIONS.pop("zz_retry", None)
+        self.assertEqual(saved["zz_retry"], {"try": 3})
 
     def test_token_checks_admit_only_an_exact_true(self):
         app.TOKEN_CHECKS[:] = [lambda t, m, p: (_ for _ in ()).throw(RuntimeError("boom")), lambda t, m, p: "yes",
