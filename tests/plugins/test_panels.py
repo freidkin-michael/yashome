@@ -1035,3 +1035,19 @@ def test_a_tablet_is_renamed_in_the_house():
     assert p({"name": "kitchen TAB"}, "and-fedcba9876543210").status_code == 409
     assert p({}).status_code == 400
     assert me._pair_load(me.PAIR_DB, {})["and-0123456789abcdef"]["name_set"] is True
+
+
+def test_a_part_runs_in_the_plugin_and_a_traceback_names_its_own_file_and_line():
+    """panels is split into parts/NN_<name>.py run in its one namespace (as family): names stay on the module and an
+    error points at the part file and its own line."""
+    import os
+    import traceback
+    parts = os.path.join(os.path.dirname(me.__file__), "parts")
+    assert sorted(f[:-3] for f in os.listdir(parts) if f.endswith(".py")) == sorted(me.PARTS)
+    assert me._sha.__module__ == me.__name__ and me._sha.__code__.co_filename == os.path.join(parts, "01_auth.py")
+    with pytest.raises(AttributeError) as e:
+        me._sha(None)
+    last = traceback.extract_tb(e.value.__traceback__)[-1]
+    assert last.filename == os.path.join(parts, "01_auth.py")
+    with open(last.filename, encoding="utf-8") as f:
+        assert "tok.encode()" in f.read().splitlines()[last.lineno - 1]

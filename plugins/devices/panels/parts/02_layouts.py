@@ -1,0 +1,356 @@
+@core.app.get("/api/panels/ui")
+def ui_stamp():
+    """Changes when the kiosk page changes: an open tablet reloads itself."""
+    stamp = 0
+    for f in ("static/view.html", "static/widgets.js", "i18n.json"):
+        try:
+            stamp = max(stamp, os.stat(os.path.join(HERE, f)).st_mtime_ns)
+        except OSError:
+            pass
+    return {"stamp": str(stamp)}
+
+
+def _key_of(request: Request) -> str:
+    return core.request_token(request.headers)
+
+
+_HW = {
+    "knob128": {"label": "VIEWE knob 1.28in (ESP32-C3)", "kind": "list", "w": 240, "h": 240,
+                "can": ["toggle", "dimmer", "climate"]},
+}
+_KNOB_HWS = {k for k, v in _HW.items() if v["kind"] == "list"}
+_KNOB_WIDGETS = {"toggle", "dimmer", "climate"}
+_KNOB_ONLY = {"climate"}
+_KNOB_MAX_ROWS = 4
+_WIDGET_TYPES = {"clock", "date", "temp", "label", "toggle", "dimmer", "button", "sensor",
+                 "camera", "voice", "climate", "weather", "ac", "remote", "touchmouse"}
+_ANDROID_ONLY = {"camera", "voice", "touchmouse"}
+_TILE_ICONS = {"bulb", "plug", "thermo", "drop", "fan", "tv", "ac"}   # an Android tile's icon (view.html TILE_ICONS)
+_LEGACY_TYPES = {"temp"}     # an older name: the builder turns it into "sensor" when it loads a layout; valid, never offered
+LAYOUT_CHECKS: list = []     # fn(name, body) before a layout is stored: a deployment's own limits (the public demo's)
+BUILDER_LIMITS: dict = {}    # what the builder offers: {"hide": [element ids], "only": a panel, "notice": text}; empty = all
+_ACTS = {"toggle", "dimmer", "button", "ac", "remote", "climate"}   # only these give a key control: a new type fails closed
+_TAP_TYPES = {"toggle", "button", "dimmer"}       # the kiosk taps their state topic's device when no cmd is set
+_TOPIC_KEYS = ("state_topic", "cmd_topic", "dim_topic", "onoff_topic", "temp_state", "temp_cmd", "mode_state",
+               "mode_cmd", "fan_state", "fan_cmd", "room_state", "power_state", "power_cmd")
+_CMD_KEYS = ("cmd_topic", "dim_topic", "temp_cmd", "mode_cmd", "fan_cmd", "power_cmd")
+
+
+def _resolve(name: str) -> str:
+    """A renamed panel answers to its old names too, until its launcher learns the new one."""
+    if name in _layouts:
+        return name
+    return next((n for n, p in list(_layouts.items()) if name in (p.get("was") or [])), name)
+
+
+def _command_topics() -> set:
+    """Command topics the registered MQTT devices declare: a panel may publish there besides home/cmd/."""
+    return {c["command_topic"] for cfg in list(core.DEVICES.values()) for c in cfg.get("controls") or []
+            if isinstance(c, dict) and isinstance(c.get("command_topic"), str) and c["command_topic"]}
+
+
+def _core_cmd(topic: str) -> bool:
+    """home/cmd/<device>/<code> of a device of the house, no wildcards."""
+    lv = topic.split("/")
+    return (len(lv) == 4 and lv[:2] == ["home", "cmd"] and lv[2] in core.DEVICES and bool(lv[3])
+            and not any(ch in topic for ch in "+#"))
+
+
+def _need(name: str) -> dict:
+    if name not in _layouts:
+        raise HTTPException(404, "unknown panel")
+    return _layouts[name]
+
+
+@core.app.get("/api/panels")
+def list_panels():
+    live = _pair_load(PAIR_DB, {})
+    with _lock:
+        return [{"name": n, "title": p.get("title") or n, "hw": p.get("hw", "waveshare7"),
+                 "rotation": p.get("rotation"), "w": p.get("w", 800), "h": p.get("h", 480),
+                 "device": p.get("device"), "charger": p.get("charger"), "room": p.get("room"),
+                 "caps": _live(p.get("device"), live.get(p.get("device")) or {}).get("caps") or p.get("caps") or {},
+                 "seen": _live(p.get("device"), live.get(p.get("device")) or {}).get("beat"),
+                 "can": p.get("can") or list(_HW.get(p.get("hw", "waveshare7"), {}).get("can") or []),
+                 "mac": p.get("mac"),
+                 "candidate": None if p.get("mac") or p.get("hw") not in _esp.gen.profiles() else _esp.candidate(n),
+                 "widgets": len(p.get("widgets", []))} for n, p in _layouts.items()]
+
+
+@core.app.get("/api/panels/hw")
+def list_hw():
+    return [{"hw": k, **v} for k, v in _HW.items()]
+
+
+@core.app.get("/api/panels/{name}/layout")
+def get_layout(name: str):
+    with _lock:
+        return _need(_resolve(name))
+
+
+class BarItem(core.Body):
+    """A status-bar button of an Android panel: the touchpad for a touchmouse receiver."""
+    type: Literal["touchmouse"]
+    receiver: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _old_shape(cls, v):
+        # cutover-compat: layouts of the previous stack: {"type": "airmouse", "device": <receiver id>}
+        if isinstance(v, dict) and v.get("type") == "airmouse":
+            return {"type": "touchmouse", "receiver": v.get("device")}
+        return v
+
+
+class LayoutBody(core.Body):
+    hw: Optional[str] = None
+    w: int = 800
+    h: int = 480
+    widgets: list = []
+    title: Optional[str] = None
+    rotation: Optional[int] = None
+    bar: Optional[List[BarItem]] = Field(None, max_length=4)
+
+
+def _check_widget(w, hw: str, allowed_cmd: set):
+    wid, wtype = w.get("id"), w.get("type")
+    if wtype not in _WIDGET_TYPES:
+        raise HTTPException(400, f"bad widget type '{wtype}' for {wid}")
+    if wtype in _ANDROID_ONLY and hw != "android":
+        raise HTTPException(400, f"widget '{wtype}' exists only on Android panels")
+    if wtype == "touchmouse" and not (isinstance(w.get("receiver"), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", w["receiver"])):
+        raise HTTPException(400, f"widget {wid}: receiver must be the id of a touchmouse receiver")
+    if hw in _KNOB_HWS and wtype not in _KNOB_WIDGETS:
+        raise HTTPException(400, f"the knob supports only toggle/dimmer/climate, not '{wtype}'")
+    if wtype in _KNOB_ONLY and hw not in _KNOB_HWS:
+        raise HTTPException(400, f"widget '{wtype}' exists only on the knob")
+    for k, lo, hi in (("temp_min", -50, 100), ("temp_max", -50, 100), ("temp_step", -50, 100),
+                      ("state_max", 1, 65535), ("cmd_max", 1, 65535)):
+        v = w.get(k)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi):
+            raise HTTPException(400, f"widget {wid} {k} must be an int {lo}..{hi}")
+    for k in ("cmd_on", "cmd_off", "state_on", "cmd_payload", "mode", "power_on", "power_off"):
+        v = w.get(k)
+        if v is not None and not (isinstance(v, str) and 0 < len(v) <= 32 and "\n" not in v):
+            raise HTTPException(400, f"widget {wid} {k} must be a short string")
+    try:                             # NaN, infinity or a number past float anywhere in it: GET would fail on it
+        json.dumps(w, allow_nan=False)
+    except (ValueError, OverflowError):
+        raise HTTPException(400, f"widget {wid}: numbers must be finite")
+    for k in ("x", "y", "w", "h"):
+        if isinstance(w.get(k), bool) or not isinstance(w.get(k), (int, float)) or not math.isfinite(w[k]) \
+                or not -10000 <= w[k] <= 100000:
+            raise HTTPException(400, f"widget {wid} missing numeric '{k}' (-10000..100000)")
+    if w.get("icon") is not None and (w["icon"] not in _TILE_ICONS or hw != "android"):
+        raise HTTPException(400, f"widget {wid}: icon is one of {', '.join(sorted(_TILE_ICONS))}, on Android panels")
+    for k in ("bg", "fg", "accent"):
+        v = w.get(k)
+        if v is not None and not (isinstance(v, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", v)):
+            raise HTTPException(400, f"widget {wid} bad color '{k}'={v}")
+    for k in _TOPIC_KEYS:
+        v = w.get(k)
+        if v is not None and not (isinstance(v, str) and len(v) <= 256 and v.isprintable()):
+            raise HTTPException(400, f"widget {wid} {k} must be a topic")
+    for k in _CMD_KEYS:              # a panel publishes there verbatim: the core's bus or a device's own topic
+        v = w.get(k)
+        if v is not None and not (_core_cmd(v) or v in allowed_cmd):
+            raise HTTPException(400, f"widget {wid} {k} must start with home/cmd/ or be a command topic of a device")
+    bl = w.get("buttons")
+    if bl is not None and not (isinstance(bl, list) and 0 < len(bl) <= 48 and all(
+            isinstance(b, dict) and isinstance(b.get("id"), str) and 0 < len(b["id"]) <= 32
+            and isinstance(b.get("label", ""), str) and len(b.get("label", "")) <= 32 for b in bl)):
+        raise HTTPException(400, f"widget {wid} buttons must be up to 48 {{id, label}} entries")
+    for k in ("modes", "fans"):
+        lv = w.get(k)
+        if lv is not None and not (isinstance(lv, list) and 0 < len(lv) <= 8 and all(
+                isinstance(p, list) and len(p) == 2 and all(isinstance(s, str) and 0 < len(s) <= 16 for s in p)
+                for p in lv)):
+            raise HTTPException(400, f"widget {wid} {k} must be up to 8 [value, label] pairs")
+
+
+def _taken_panel(name: str, but: str = "") -> bool:
+    return any(k.casefold() == name.casefold() for k in _layouts if k != but)
+
+
+@core.app.get("/api/panels/limits")
+def builder_limits():
+    """What the builder offers here (BUILDER_LIMITS): everything, unless a deployment narrowed it."""
+    return BUILDER_LIMITS
+
+
+@core.app.put("/api/panels/{name}/layout")
+def put_layout(name: str, body: LayoutBody):
+    core.check_topic_name(name, "panel name")
+    for fn in list(LAYOUT_CHECKS):
+        fn(name, body)
+    if name not in _layouts:                          # a new panel: its name becomes topics (and an ESP node's name)
+        if not NAME_RE.fullmatch(name):
+            raise HTTPException(400, "panel name: 1-32 latin letters, digits, - or _")
+        if _taken_panel(name):
+            raise HTTPException(409, f"panel '{name}' already exists")
+    if not (16 <= body.w <= 4096 and 16 <= body.h <= 4096):
+        raise HTTPException(400, "panel w/h out of range")
+    if body.rotation is not None and body.rotation not in (0, 90, 180, 270):
+        raise HTTPException(400, "rotation must be 0, 90, 180 or 270")
+    allowed_cmd = _command_topics()
+    with _lock:
+        saved = _layouts.get(name, {})
+        if body.hw is not None:
+            if body.hw not in _HW:
+                raise HTTPException(400, f"unknown hardware '{body.hw}'; known: {', '.join(_HW)}")
+            if saved.get("hw") and body.hw != saved["hw"]:
+                raise HTTPException(400, f"a panel's hardware is fixed ({saved['hw']}); create a new panel")
+        hw = saved.get("hw") or body.hw
+        if not hw:
+            raise HTTPException(400, "a new panel needs its hardware (hw)")
+        if body.bar and hw != "android":
+            raise HTTPException(400, "the status bar exists only on Android panels")
+        if hw in _KNOB_HWS and len(body.widgets) > _KNOB_MAX_ROWS:
+            raise HTTPException(400, f"the knob takes at most {_KNOB_MAX_ROWS} rows")
+        if not all(isinstance(w, dict) for w in body.widgets):
+            raise HTTPException(400, "widget must be an object")
+        ids = [w.get("id") for w in body.widgets]
+        if any(not i or not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
+            raise HTTPException(400, "widget id missing or duplicated")
+        for w in body.widgets:
+            _check_widget(w, hw, allowed_cmd)
+        if hw in _esp.gen.profiles():         # a new or changed widget of an ESP panel must map to the house bus
+            old = {w.get("id"): w for w in saved.get("widgets") or [] if isinstance(w, dict)}
+            _esp.bus_layout(name, {"widgets": [w for w in body.widgets if old.get(w.get("id")) != w]})
+        # merge, never rebuild: an entry keeps keys the builder does not know
+        upd = {"w": body.w, "h": body.h, "widgets": body.widgets}
+        if not saved.get("hw"):
+            upd["hw"] = hw
+        if body.title is not None:
+            t = body.title.strip()
+            if t and t != saved.get("title"):              # a changed title: checked, never cut
+                t = core.check_name(t, "panel", [p.get("title") for k, p in _layouts.items() if k != name], most=40)
+            upd["title"] = t or name
+        if body.rotation is not None:
+            upd["rotation"] = body.rotation
+        if body.bar is not None:
+            upd["bar"] = [b.model_dump() for b in body.bar]
+        _layouts.setdefault(name, {}).update(upd)
+        _save_layouts()
+        _publish(name)
+    return {"ok": True, "name": name, "w": body.w, "h": body.h, "widgets": len(body.widgets)}
+
+
+@core.app.delete("/api/panels/{name}")
+def delete_panel(name: str, request: Request):
+    """The layout, the tablets bound to it (their keys die with them) and its retained topics."""
+    core.house_token_only(request)
+    with _lock:
+        _need(name)
+        _layouts.pop(name)
+        _save_layouts()
+        db = _pair_load(PAIR_DB, {})
+        gone = sorted(k for k, d in db.items() if isinstance(d, dict) and d.get("panel") == name)
+        for k in gone:
+            db.pop(k)
+            _BEATS.pop(k, None)
+        if gone:
+            _pair_save(PAIR_DB, db)
+    if _esp._jobs.pop(name, None) is not None:
+        _esp._save_jobs()
+    _esp._drop_account(name)
+    keys = _esp._keys()
+    if keys.pop(name, None) is not None:
+        _esp._save_keys(keys)
+    _AWAY.pop(name, None)
+    cleared = _clear_retained(name)
+    core.log.info(f"[panels] deleted {name}: unpaired {gone or '-'}, retained {cleared}")
+    return {"ok": True, "deleted": name, "unpaired": gone, "retained_cleared": cleared}
+
+
+class RenameBody(core.Body):
+    to: str
+
+
+@core.app.post("/api/panels/{name}/rename")
+def rename_panel(name: str, body: RenameBody):
+    """Only an Android panel: an ESP panel's name is compiled into its firmware with all its topics."""
+    to = (body.to or "").strip()
+    if not NAME_RE.fullmatch(to):
+        raise HTTPException(400, "panel name: 1-32 latin letters, digits, - or _")
+    with _lock:
+        if _need(name).get("hw") != "android":
+            raise HTTPException(400, "only an Android panel can be renamed; an ESP panel's name is in its firmware")
+        if to == name:
+            return {"ok": True, "panel": to}
+        if _taken_panel(to, but=name) or _resolve(to) != to:
+            raise HTTPException(409, f"panel '{to}' already exists")
+        rec = _layouts.pop(name)
+        rec["was"] = sorted(set(rec.get("was") or []) | {name})
+        _layouts[to] = rec
+        _save_layouts()
+        db = _pair_load(PAIR_DB, {})
+        moved = sorted(k for k, d in db.items() if isinstance(d, dict) and d.get("panel") == name)
+        for k in moved:
+            db[k]["panel"] = to
+        if moved:
+            _pair_save(PAIR_DB, db)
+    _clear_retained(name)
+    core.log.info(f"[panels] renamed {name} -> {to}, devices {moved or '-'}")
+    return {"ok": True, "panel": to, "devices": moved}
+
+
+class RoomBody(core.Body):
+    room: Optional[str] = None
+
+
+@core.app.put("/api/panels/{name}/room")
+@_locked
+def set_room(name: str, body: RoomBody):
+    """The room a panel hangs in (None = none); the Panels tab groups by it."""
+    p = _need(name)
+    if body.room is not None and core.find_room(body.room) < 0:
+        raise HTTPException(404, "unknown room")
+    if body.room is None:
+        p.pop("room", None)
+    else:
+        p["room"] = body.room
+    _save_layouts()
+    return {"ok": True, "panel": name, "room": body.room}
+
+
+core.ROOM_REFS.append(lambda rid: [{"kind": "panel", "name": p.get("title") or n} for n, p in _layouts.items() if p.get("room") == rid])
+
+
+def _on_rename(old: str, new: str):
+    """Widgets carry full MQTT topics, and a charger is a device: both follow a device rename."""
+    hit = set()
+    with _lock:
+        for pname, lay in _layouts.items():
+            for w in lay.get("widgets", []):
+                if w.get("device") == old:
+                    w["device"] = new
+                    hit.add(pname)
+                for k in _TOPIC_KEYS:
+                    t = w.get(k)
+                    if isinstance(t, str) and f"/{old}/" in t:
+                        w[k] = t.replace(f"/{old}/", f"/{new}/", 1)
+                        hit.add(pname)
+            if (lay.get("charger") or {}).get("device") == old:
+                lay["charger"]["device"] = new
+                hit.add(pname)
+        if hit:
+            _save_layouts()
+            for pname in hit:
+                _publish(pname)
+
+
+core.ON_RENAME.append(_on_rename)
+
+
+def _merge_plan(old: str, new: str) -> dict:
+    with _lock:
+        n = sum(1 for lay in _layouts.values() for w in lay.get("widgets", [])
+                if w.get("device") == old or any(isinstance(w.get(k), str) and f"/{old}/" in w[k] for k in _TOPIC_KEYS))
+        n += sum(1 for lay in _layouts.values() if (lay.get("charger") or {}).get("device") == old)
+    return {"panels: widgets": n} if n else {}
+
+
+core.MERGE_PLAN.append(_merge_plan)
+
+

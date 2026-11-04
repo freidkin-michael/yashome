@@ -20,3 +20,4 @@ ignore = ["E402", "E501", "E731", "E702", "E741"]
 # `make lint` checks each one as one text (tools/plugin_source.py) with every rule
 "plugins/*/*/parts/*.py" = ["F401", "F821", "F822"]
 "plugins/tools/family/__init__.py" = ["F401"]
+"plugins/devices/panels/__init__.py" = ["F401"]
