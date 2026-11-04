@@ -255,6 +255,43 @@ def test_a_stuck_router_is_restarted_once_and_the_restart_is_reported(net):
     assert row["state"] == "warn" and row["detail"].startswith("restarted by the house at") and "its border router does not answer" in row["args"]
 
 
+def test_a_router_that_answers_again_is_asked_its_status_at_once(net):
+    """An OTBR that came back (restarted, its radio replugged): ctl.sh status runs in that same check - it sets the radio
+    to full power - instead of up to STATUS_S later."""
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    net.otbrs[2].dataset, net.otbrs[2].state = NET_A, "router"
+    me.tick()
+    net.otbrs[2].up = False
+    me.tick()
+    asked = lambda: len([c for c in net.calls if c[0] == "/v1/hosts/thread" and c[1]["cmd"] == "status" and c[1]["host"] == "192.0.2.33"])
+    n = asked()
+    net.otbrs[2].up = True                                          # back, in the same state its last status saw
+    me.tick()
+    assert asked() == n + 1
+    me.tick()
+    assert asked() == n + 1                                        # then cached again
+
+
+def test_a_router_whose_agent_died_with_its_radio_back_is_restarted_at_the_first_check(net):
+    """otbr-agent exits when its radio is replugged ("RCP device disconnected") and the container keeps running: with the
+    radio there again the house restarts it at once, not after STUCK_CHECKS minutes; a dead agent with no radio waits."""
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    net.otbrs[2].dataset, net.otbrs[2].state = NET_A, "router"
+    me.tick()
+    restarts = lambda: [b["host"] for p, b in net.calls if p == "/v1/hosts/thread" and b["cmd"] == "restart"]
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(agent="down", radio="no")
+    me.tick()
+    assert restarts() == []                                        # no radio: the normal wait (STUCK_CHECKS)
+    net.otbrs[2].up = True
+    net.status["192.0.2.33"].update(agent="up", radio="yes")
+    me.tick()                                                      # well again: the count starts over
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"]["agent"] = "down"
+    me.tick()
+    assert restarts() == ["192.0.2.33"]                           # radio there, agent dead: the first check restarts it
+
+
 def test_health_rows_trel_and_the_leader(net):
     net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
     net.otbrs[2].dataset, net.otbrs[2].state = NET_A, "router"
@@ -612,7 +649,7 @@ def test_ctl_status_lists_the_srp_hosts_of_the_router(tmp_path):
     r = subprocess.run(["sh", str(tmp_path / "opt" / "ctl.sh"), "status"], capture_output=True, text=True,
                        env={"PATH": f"{b}:/usr/bin:/bin", "SRP": str(tmp_path / "srp")})
     assert r.returncode == 0 and r.stdout.splitlines() == [
-        "routes_fixed=0", "running=true", "state=router", "leaderweight=router", "txpower=20", "trel_peers=1",
+        "routes_fixed=0", "running=true", "agent=up", "radio=no", "state=router", "leaderweight=router", "txpower=20", "trel_peers=1",
         "srp=thread-node-b fd00:db8:1:1::4", "srp=thread-node-a fd00:db8:1:1::3", "srp=thread-node-a fd00:db8:1:1::33"]
 
 
@@ -711,10 +748,10 @@ def test_the_helper_runs_only_the_fixed_ctl_commands(monkeypatch, tmp_path):
     (tmp_path / ".helper" / "hosts_known_hosts").write_text("")
     seen = []
     monkeypatch.setattr(h, "run", lambda cmd, cfg, timeout=10, input=None: seen.append((cmd, input)) or
-                        subprocess.CompletedProcess(cmd, 0, "routes_fixed=0\nrunning=true\nstate=leader\nleaderweight=255\ntxpower=20\ntrel_peers=1\nbad line\n"
+                        subprocess.CompletedProcess(cmd, 0, "routes_fixed=0\nrunning=true\nagent=up\nradio=yes\nstate=leader\nleaderweight=255\ntxpower=20\ntrel_peers=1\nbad line\n"
                                                     "srp=thread-node-a fd00:db8:1:1::3\nsrp=thread-node-b fd00:db8:1:1::4\nsrp=a;b fd00::1\nsrp=x 1.2.3.4\n", ""))
     st, out = h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "status"})
-    assert out == {"rc": 0, "out": {"routes_fixed": "0", "running": "true", "state": "leader", "leaderweight": "255", "txpower": "20", "trel_peers": "1",
+    assert out == {"rc": 0, "out": {"routes_fixed": "0", "running": "true", "agent": "up", "radio": "yes", "state": "leader", "leaderweight": "255", "txpower": "20", "trel_peers": "1",
                                     "srp": ["thread-node-a fd00:db8:1:1::3", "thread-node-b fd00:db8:1:1::4"]}}
     assert seen[-1][0][-1] == "sudo -n /opt/yashome-thread/ctl.sh status"
     h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "leaderweight", "weight": 255})

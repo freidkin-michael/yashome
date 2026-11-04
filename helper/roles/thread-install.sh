@@ -136,6 +136,10 @@ status)
     r=$(docker inspect -f '{{.State.Running}}' yashome-otbr 2>/dev/null || echo false)
     echo "running=$r"
     [ "$r" = true ] || exit 0
+    # the agent may die while its container runs (its radio unplugged: "RCP device disconnected"): the house restarts at once
+    echo "agent=$(docker exec yashome-otbr pgrep -x otbr-agent >/dev/null 2>&1 && echo up || echo down)"
+    rad=$(sed -n 's|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p' compose.yml | head -1)
+    echo "radio=$( [ -n "$rad" ] && [ -e "/dev/serial/by-id/$rad" ] && echo yes || echo no)"
     echo "state=$(ot state | head -1)"
     echo "leaderweight=$(ot leaderweight | head -1)"
     tx=$(ot txpower | head -1 | cut -d' ' -f1)

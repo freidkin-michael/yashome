@@ -283,10 +283,10 @@ def _check_router(r: dict, now: float) -> dict:
     st["node"] = {k: node.get(k) for k in ("state", "extAddress", "extPanId", "networkName", "rloc16", "leaderData")} if st["rest"] else {}
     code, ver = _rest(r["slot"], "GET", "/node/coprocessor/version") if st["rest"] else (0, "")
     st["rcp"] = code == 200 and ver.strip().strip('"').strip() != ""
-    # status is read every STATUS_S, at once when the REST fails or its state is not the one status saw (e.g. still
-    # "disabled" from before the router got the network): the leader weight and the health rows go by it
-    seen = (old.get("status") or {}).get("state")
-    _status(r, st, old, now, force=not st["rest"] or bool(st["node"].get("state")) and seen != st["node"].get("state"))
+    # status is read every STATUS_S, at once when the REST fails, when it answers again (a started OTBR: status sets its
+    # radio to full power now, not in 5 min) or when its state is not the one status saw (still "disabled" from before)
+    seen, back = (old.get("status") or {}).get("state"), st["rest"] and old.get("rest") is False
+    _status(r, st, old, now, force=not st["rest"] or back or bool(st["node"].get("state")) and seen != st["node"].get("state"))
     if st["rest"] and st["rcp"]:
         try:
             _network(r, st)
@@ -296,7 +296,9 @@ def _check_router(r: dict, now: float) -> dict:
     why = _stuck(st)
     st["bad"] = (old.get("bad") or 0) + 1 if why else 0
     st["why"] = why
-    if why and st["bad"] >= STUCK_CHECKS and now - (old.get("restarted") or 0) > RESTART_GAP_S:
+    s = st.get("status") or {}
+    need = 1 if s.get("agent") == "down" and s.get("radio") == "yes" else STUCK_CHECKS      # its agent died, its radio is back: now
+    if why and st["bad"] >= need and now - (old.get("restarted") or 0) > RESTART_GAP_S:
         try:
             res = _ctl(r, "restart", timeout=150)
             if res.get("rc") == 0:

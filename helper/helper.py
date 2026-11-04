@@ -899,7 +899,7 @@ def post_hosts_player(cfg, body):
 THREAD_CTL = "sudo -n /opt/yashome-thread/ctl.sh"
 THREAD_TIMEOUT = {"status": 30, "restart": 150, "leaderweight": 30, "joiner": 40, "pair": 45}
 PAIR_FIELDS = ("house_id", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_password", "ota_password")   # docs/pairing.md, Thread
-THREAD_KEYS = ("running", "state", "leaderweight", "txpower", "trel_peers", "routes_fixed")
+THREAD_KEYS = ("running", "agent", "radio", "state", "leaderweight", "txpower", "trel_peers", "routes_fixed")
 THREAD_SRP_RE = re.compile(r"^[A-Za-z0-9-]{1,63} [0-9a-f:]{2,39}$")      # srp=<host name> <IPv6 address>, a list
 PSKD_RE = re.compile(r"^[0-9A-HJ-NPR-Y]{6,32}$")
 
