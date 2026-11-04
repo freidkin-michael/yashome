@@ -282,14 +282,14 @@ const DIGIT_D = {
   7: 'M0 0L6 0L2.2 10',
   8: 'M3 4.6C1.6 4.6 0.6 3.7 0.6 2.3C0.6 0.9 1.6 0 3 0C4.4 0 5.4 0.9 5.4 2.3C5.4 3.7 4.4 4.6 3 4.6C1.3 4.6 0.2 5.6 0.2 7.3C0.2 9 1.4 10 3 10C4.6 10 5.8 9 5.8 7.3C5.8 5.6 4.7 4.6 3 4.6Z',
   9: 'M0.7 9.6C1.3 9.9 1.9 10 2.6 10C4.7 10 6 7.6 6 4.1C6 1.4 4.8 0 3 0C1.2 0 0 1.3 0 3.2C0 5 1.2 6.2 2.9 6.2C4.2 6.2 5.4 5.4 5.9 4.2',
-  // I, II, III as the typeface draws them: the strokes and one bar on top and one at the bottom across them all
-  i: 'M3 0L3 10M1.4 0L4.6 0M1.4 10L4.6 10', ii: 'M1.2 0L1.2 10M4.8 0L4.8 10M-0.2 0L6.2 0M-0.2 10L6.2 10',
-  iii: 'M-0.6 0L-0.6 10M3 0L3 10M6.6 0L6.6 10M-2 0L8 0M-2 10L8 10',
+  // I, II, III: bare strokes, no bars and no frame (the speeds of a fan read at a glance)
+  i: 'M3 0L3 10', ii: 'M1.3 0L1.3 10M4.7 0L4.7 10', iii: 'M-0.4 0L-0.4 10M3 0L3 10M6.4 0L6.4 10',
 };
 const fitD = (d, x0, y0, k) => { let i = 0; return d.replace(/-?\d*\.?\d+/g, n => +((i++ % 2 ? y0 : x0) + n * k).toFixed(2)); };   // numbers come in x, y pairs
 const inBox = (d, k = 1, w = 1.9) => S_('<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path stroke-width="' + w + '" d="' + fitD(d, 12 - 3 * k, 12 - 5 * k, k) + '"/>', true);
+const bare = d => S_('<path stroke-width="2.2" d="' + fitD(d, 12 - 3 * 1.5, 12 - 5 * 1.5, 1.5) + '"/>', true);   // big, no box
 const hdmiN = n => S_('<path d="M3 3.5h18V7l-1.5 1.5h-15L3 7zM6.5 5.6h11"/><path stroke-width="1.9" d="' + fitD(DIGIT_D[n], 9.45, 11.6, 0.85) + '"/>', true);
-for (const k of Object.keys(DIGIT_D)) IR_ICON[/^\d$/.test(k) ? 'x_d' + k : 'x_' + k] = /^\d$/.test(k) ? inBox(DIGIT_D[k]) : inBox(DIGIT_D[k], 1, 1.6);
+for (const k of Object.keys(DIGIT_D)) IR_ICON[/^\d$/.test(k) ? 'x_d' + k : 'x_' + k] = /^\d$/.test(k) ? inBox(DIGIT_D[k]) : bare(DIGIT_D[k]);
 for (const n of [1, 2, 3, 4]) IR_ICON['hdmi' + n] = hdmiN(n);
 // the icon picker's sets: [set, [icon keys]]
 const IR_ICON_SETS = [["power", ["power", "on", "off"]], ["sound", ["vol_up", "vol_down", "mute", "x_music", "x_speaker", "x_mic", "x_subs"]], ["navigation", ["up", "down", "left", "right", "ok", "back", "home", "menu", "info", "exit", "guide", "tools", "ch_up", "ch_down", "x_plus", "x_minus", "x_refresh", "x_aspect"]], ["playback", ["play", "pause", "playpause", "stop", "prev", "next", "rew", "ff"]], ["inputs", ["source", "hdmi", "hdmi1", "hdmi2", "hdmi3", "hdmi4", "x_tv"]], ["colors", ["red", "green", "yellow", "blue"]], ["light", ["x_bulb", "x_sun", "x_moon"]], ["climate", ["x_cool", "x_heat", "x_dry", "x_fan", "x_auto", "x_low", "x_med", "x_max", "x_thermo", "x_swing", "x_eco", "x_turbo", "x_timer"]], ["numbers", ["x_d1", "x_d2", "x_d3", "x_d4", "x_d5", "x_d6", "x_d7", "x_d8", "x_d9", "x_d0", "x_i", "x_ii", "x_iii"]], ["misc", ["x_star", "x_bell", "x_lock", "x_wifi", "x_gear", "x_camera", "del"]]];
