@@ -12,7 +12,6 @@ import pluginlib  # noqa: E402
 # A fix lowers its numbers here in the same commit; a new lookup or private read anywhere fails.
 DEBT = {
     "plugins/tools/computers/__init__.py": (0, 1, "map session: a role plug-in's _cfg (its config offered publicly)"),
-    "plugins/tools/map/__init__.py": (7, 6, "map session: R3 (MAP_THINGS / MAP_LINKS hooks)"),
     "plugins/tools/pair/__init__.py": (1, 4, "d0: provision and its privates"),
     "plugins/tools/connect/__init__.py": (0, 7, "d0 (onboarding): zigbee._pairing, panels._pair_load, panels._esp"),
     "plugins/tools/family/parts/03_apk_build.py": (1, 0, "d0: build"),

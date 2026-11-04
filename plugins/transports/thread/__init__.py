@@ -38,6 +38,7 @@ PAIR_S = 180
 MAIN_WEIGHT, OTHER_WEIGHT = 255, 64
 DEFAULTS = {"main": "", "slots": {}, "network": {"name": "Yashome", "channel": 15}, "names": {}, "labels": {}, "told": {}}
 DATASET = core.plugin_state("thread") / "dataset.hex"
+NODES_FILE = core.plugin_state("thread") / "nodes.json"     # the last node list: names and roles at once after a restart, stale
 PSKD_RE = re.compile(r"^[0-9A-HJ-NPR-Y]{6,32}$")      # Thread PSKd: upper case, no I O Q Z
 # the joiner code every Yash Thread firmware has (yashGen): public, like Zigbee's well-known key; the house lets such a
 # node in only while a pairing is open, and the node takes the house's pair request only while it blinks blue
@@ -535,6 +536,7 @@ def _read_nodes(main: dict, now: float) -> None:
     with _lock:
         if devs:
             _nodes.update(list=devs, ts=now)
+            _keep_nodes(devs)
         stage = _nodes.get("stage")
         due = now - _nodes["asked"] >= NODES_S
         _nodes["stage"] = "devices" if due else "diagnostics" if stage == "devices" else stage
@@ -775,7 +777,7 @@ def api_pair_status(request: Request):
 def _view() -> dict:
     with _lock:
         routers = sorted((dict(r) for r in _routers.values()), key=lambda r: (not r["main"], r["name"].lower()))
-        nodes = [dict(n) for n in _nodes["list"]]
+        nodes = [dict(n) for n in _nodes["list"]] if _nodes["ts"] else [dict(n, stale=True) for n in _nodes.get("kept") or []]
     for r in routers:
         for k in ("slot", "user"):
             r.pop(k, None)
@@ -933,3 +935,39 @@ def _health() -> list:
 
 
 core.HEALTH_CHECKS.append(_health)
+
+
+# ---- the last node list on disk: after a restart the map and the Thread page name the routers at once (stale) ----
+def _keep_nodes(devs: list) -> None:
+    try:
+        core.atomic_json_dump(NODES_FILE, devs, indent=1, ensure_ascii=False)
+    except OSError as e:
+        core.log.warning(f"[thread] {NODES_FILE.name}: {e.strerror}")
+
+
+def _kept_nodes() -> list:
+    try:
+        v = json.loads(NODES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [n for n in v if isinstance(n, dict) and n.get("ext")] if isinstance(v, list) else []
+
+
+_nodes["kept"] = _kept_nodes()
+
+
+def _map_things() -> list:
+    """The home map: a Thread router or border router that is no device of the house; before the first fresh read after a
+    start the kept list stands in, with no online state (stale)."""
+    with _lock:
+        fresh = bool(_nodes["ts"])
+        nodes = [dict(n) for n in (_nodes["list"] if fresh else _nodes.get("kept") or [])]
+    for n in nodes:
+        n["label"] = _cfg.get("labels", {}).get(n["ext"]) or n.get("label")
+    return [{"id": "thread:" + str(n["ext"]), "name": str(n.get("label") or n.get("name") or "Thread " + str(n["ext"])[-4:]), "kind": "router",
+             "online": True if fresh else None, "detail": "Thread border router" if n.get("border_router") else "Thread router"}
+            for n in nodes if n.get("ext") and not n.get("device") and (n.get("router") or n.get("border_router"))]
+
+
+core.MAP_THINGS.append(_map_things)
+

@@ -354,3 +354,28 @@ def _merge_plan(old: str, new: str) -> dict:
 core.MERGE_PLAN.append(_merge_plan)
 
 
+# ---- the home map: the panels as things, their widgets as links (core.MAP_THINGS / MAP_LINKS) ----
+_MAP_KEYS = ("cmd_topic", "dim_topic", "power_cmd", "temp_cmd", "mode_cmd", "fan_cmd")
+
+
+def _map_things() -> list:
+    with _lock:
+        names = list(_layouts)
+    return [{"id": f"panel:{n}", "name": n, "kind": "panel", "online": None} for n in names]
+
+
+def _map_links() -> list:
+    out = []
+    with _lock:
+        lays = [(n, list(lay.get("widgets") or [])) for n, lay in _layouts.items()]
+    for name, widgets in lays:
+        for w in widgets:
+            for k in _MAP_KEYS:
+                m = re.fullmatch(r"(?:home/cmd|panel/[^/]+/cmd)/([^/]+)/([^/]+)", str(w.get(k) or ""))
+                if m and m.group(1) in core.DEVICES:
+                    out.append({"from": f"panel:{name}", "to": m.group(1), "via": "panel", "note": m.group(2)})
+    return out
+
+
+core.MAP_THINGS.append(_map_things)
+core.MAP_LINKS.append(_map_links)

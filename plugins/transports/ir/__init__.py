@@ -1188,3 +1188,21 @@ core.STARTUP_TASKS.append(_probe_loop)
 _own_name = core.own_names(lambda: None, _named, _save_named, _lock)   # one name: the record's
 _one_name_each()
 _sync()
+
+
+def _map_links() -> list:
+    """The home map: each appliance with its blaster (core.MAP_LINKS); an IR-only appliance is its own device, a bare IR
+    node is its blaster card."""
+    with _lock:
+        apps = [dict(a) for a in APPLIANCES if isinstance(a, dict) and a.get("blaster")]
+    out = []
+    for a in apps:
+        tgt = a.get("device") if a.get("device") in core.DEVICES else a.get("id") if a.get("id") in core.DEVICES else None
+        src = str(a["blaster"]) if str(a["blaster"]) in core.DEVICES else f"blaster:{a['blaster']}"
+        if tgt:
+            out.append({"from": src, "to": tgt, "via": "ir", "note": str(a.get("name") or "")})
+    return out
+
+
+core.MAP_LINKS.append(_map_links)
+

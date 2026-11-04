@@ -64,7 +64,7 @@ def test_what_may_be_placed(mp, monkeypatch):
     out = mp.get("/api/map/candidates", headers=HOUSE).json()
     ids = {c["id"] for c in out}
     assert "vc_x" not in ids and me._things()[0]["id"] in ids
-    monkeypatch.setattr(me, "_panels", lambda: {"panel7": {"widgets": []}})
+    monkeypatch.setattr(sys.modules["yashome_plugins.panels"], "_layouts", {"panel7": {"widgets": []}})     # the panels plug-in says (MAP_THINGS)
     got = {c["id"]: c for c in mp.get("/api/map/candidates", headers=HOUSE).json()}
     assert got["panel:panel7"]["category"] == "panel" and got["panel:panel7"]["kind"] == "panel"
 
@@ -72,7 +72,7 @@ def test_what_may_be_placed(mp, monkeypatch):
 def test_the_links_the_house_knows_are_computed_not_stored(mp, monkeypatch):
     a, b = list(core.DEVICES)[:2]
     monkeypatch.setattr(core, "bindings", {a: {"state": {"single": {"target": b, "code": "state", "action": "on"}}}, "ghost": {"x": {"single": {"target": "nobody"}}}})
-    monkeypatch.setattr(me, "_panels", lambda: {"p1": {"widgets": [{"cmd_topic": f"panel/p1/cmd/{b}/state"}, {"cmd_topic": "home/cmd/nobody/state"}]}})
+    monkeypatch.setattr(sys.modules["yashome_plugins.panels"], "_layouts", {"p1": {"widgets": [{"cmd_topic": f"panel/p1/cmd/{b}/state"}, {"cmd_topic": "home/cmd/nobody/state"}]}})
     out = mp.get("/api/map/auto", headers=HOUSE).json()
     assert {"from": a, "to": b, "via": "rule", "note": "state single"} in out
     assert {"from": "panel:p1", "to": b, "via": "panel", "note": "state"} in out
@@ -208,7 +208,8 @@ def test_only_physical_things_can_be_placed_and_a_tv_is_one_thing(mp, monkeypatc
     (tmp_path / me.THINGS_FILE).write_text(json.dumps({"things": [{"dev": "tv_a", "name": "TV (room 1)", "kind": "tv", "members": ["remote_a"]}]}))
     ir = sys.modules["yashome_plugins.ir"]
     monkeypatch.setattr(ir, "BLASTERS", [{"node": "blaster-9", "name": "IR room 2"}])
-    monkeypatch.setattr(ir, "_node_online", lambda node: False)
+    monkeypatch.setitem(core.DEVICES, "blaster:blaster-9", ir._blaster_dev(ir.BLASTERS[0]))     # the IR plug-in registers its bare blaster (_sync)
+    monkeypatch.setitem(core.status_cache, "blaster:blaster-9", {"online": False, "values": {}})
     got = {c["id"]: c for c in mp.get("/api/map/candidates", headers=HOUSE).json()}
     assert got["tv_a"]["name"] == "TV A" and got["tv_a"]["category"] == "tv" and got["tv_a"]["members"] == ["remote_a"]       # one TV, its remote is a part of it
     assert got["sw_a"]["category"] == "switch" and got["plug_a"]["category"] == "socket"
@@ -724,3 +725,23 @@ def test_phones_come_only_from_the_family_public_function_and_only_to_the_owner(
     assert mp.get("/api/map/phones", headers=HOUSE).json() == []                    # an older family plug-in: no phones, no 500
     monkeypatch.setattr(fam, "phones_in_rooms", lambda now: [{"uid": "a", "name": "Ann", "room_id": "r1"}], raising=False)
     assert mp.get("/api/map/phones", headers=HOUSE).json() == [{"uid": "a", "name": "Ann", "room_id": "r1"}]
+
+
+def test_the_map_takes_things_and_links_only_from_the_plugins_hooks_and_skips_a_failing_one(mp, monkeypatch):
+    def broken():
+        raise RuntimeError("down")
+    monkeypatch.setattr(core, "MAP_THINGS", list(core.MAP_THINGS) + [broken, lambda: [{"id": "x:one", "name": "One", "kind": "router", "online": True}]])
+    monkeypatch.setattr(core, "MAP_LINKS", list(core.MAP_LINKS) + [broken, lambda: [{"from": "x:one", "to": "x:two", "via": "test"}]])
+    got = {c["id"]: c for c in mp.get("/api/map/candidates", headers=HOUSE).json()}
+    assert got["x:one"]["name"] == "One" and got["x:one"]["category"] == "router" and got["x:one"]["online"] is True
+    assert {"from": "x:one", "to": "x:two", "via": "test", "note": ""} in mp.get("/api/map/auto", headers=HOUSE).json()     # the others stay
+
+
+def test_a_phone_or_a_tablet_satellite_is_no_speaker_on_the_map(mp, monkeypatch):
+    voice = sys.modules["yashome_plugins.voice"]
+    for did in ("s_room_mic", "s_phone_mic", "s_tab_mic"):
+        monkeypatch.setitem(core.DEVICES, did, {"id": did, "name": did, "category": "voice", "voice_role": "mic", "controls": []})
+    monkeypatch.setattr(voice, "_sats", lambda: [{"id": "s_room", "room": "r1"}, {"id": "s_phone", "phone": True},
+                                                {"id": "s_tab", "panel": "hall"}, {"id": "s_nomic"}])
+    assert [t["id"] for t in voice._map_things()] == ["s_room_mic"]      # phone, panel and one with no microphone device: none
+

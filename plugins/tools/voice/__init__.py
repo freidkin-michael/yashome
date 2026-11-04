@@ -183,6 +183,21 @@ def _room_refs(rid: str) -> list:
 core.ROOM_REFS.append(_room_refs)
 
 
+def _map_things() -> list:
+    """The home map: a satellite is one thing, its microphone device with its speaker as a member (phones and panels are none)."""
+    out = []
+    for x in _sats():
+        mic = x.get("id", "") + "_mic"
+        if x.get("phone") or x.get("panel") or mic not in core.DEVICES:
+            continue
+        out.append({"id": mic, "name": str(core.DEVICES[mic].get("name") or x.get("name") or x["id"]), "kind": "speaker", "room": x.get("room"),
+                    "online": core.status_copy(mic, {}).get("online"), "members": [x["id"] + "_spk"]})
+    return out
+
+
+core.MAP_THINGS.append(_map_things)
+
+
 def _sat(sid: str):
     return next((s for s in _sats() if s["id"] == sid or sid in (s["id"] + "_mic", s["id"] + "_spk")), None)
 

@@ -11,7 +11,6 @@ import math
 import pathlib
 import re
 import xml.etree.ElementTree as ET
-import sys
 import threading
 import time
 import uuid
@@ -782,9 +781,15 @@ def _migrate_geometry():
 
 
 # ---- what can be put on the map ----
-def _panels() -> dict:
-    mod = sys.modules.get("yashome_plugins.panels")
-    return dict(getattr(mod, "_layouts", {}) or {}) if mod is not None else {}
+def _hook_rows(hooks: list, what: str) -> list:
+    """The rows of every plug-in's MAP_THINGS / MAP_LINKS; one that fails is skipped (logged), the others stay."""
+    out = []
+    for fn in list(hooks):
+        try:
+            out += [r for r in fn() or [] if isinstance(r, dict)]
+        except Exception as e:  # noqa: BLE001 - one plug-in's answer must not empty the map
+            core.log.warning(f"[map] {what} {getattr(fn, '__module__', fn)}: {type(e).__name__}: {e}")
+    return out
 
 
 def _things_cfg() -> dict:
@@ -803,7 +808,7 @@ def _kind_of(did: str, d: dict) -> str:
     codes = {c.get("code") for c in d.get("controls") or []}
     model = str(d.get("model") or "").lower()
     cat = d.get("category") or ""
-    ir = sys.modules.get("yashome_plugins.ir")
+    ir = core.use("ir")
     if cat == "tv":
         return "tv"
     if cat == "climate":
@@ -865,10 +870,10 @@ def _zone_of(x: float, y: float, zones: list):
 
 def _room_referenced(room: dict) -> bool:
     """Something that names the room (by id or name) keeps it from disappearing: a rule, a binding, a favourite, the order of its tab, a satellite."""
-    voice = sys.modules.get("yashome_plugins.voice")
-    sats = [{k: v for k, v in x.items() if "room" in k} for x in (getattr(voice, "_sats", lambda: [])() or [])]
-    blob = json.dumps([core.cfg_section(k, []) for k in ("automations", "bindings", "favorites", "tab_order")] + [sats], ensure_ascii=False)
-    return any(json.dumps(k, ensure_ascii=False) in blob for k in (room.get("id"), "room:" + str(room.get("id")), room.get("name")) if k)
+    blob = json.dumps([core.cfg_section(k, []) for k in ("automations", "bindings", "favorites", "tab_order")], ensure_ascii=False)
+    if any(json.dumps(k, ensure_ascii=False) in blob for k in (room.get("id"), "room:" + str(room.get("id")), room.get("name")) if k):
+        return True
+    return any(r.get("kind") != "rule" for r in core.room_refs(room["id"])) if room.get("id") else False     # a satellite, a panel ... (ROOM_REFS)
 
 
 def _new_room_id(taken: set) -> str:
@@ -1147,26 +1152,13 @@ def _things() -> list:
         st = core.status_copy(did, {})
         add(did, str(reg), str(c.get("kind") or _kind_of(did, d)), _room_label(d.get("room")) or _dash_room_of(did), st.get("online") if "online" in st else None,
             c.get("members") or ())
-    voice = sys.modules.get("yashome_plugins.voice")
-    for s in list(getattr(voice, "_sats", lambda: [])() or []):
-        if s.get("phone") or s.get("panel") or s.get("id", "") + "_mic" not in core.DEVICES:
+    for t in _hook_rows(core.MAP_THINGS, "MAP_THINGS"):              # satellites, panels, bare Thread routers: their plug-ins say
+        tid = str(t.get("id") or "")
+        if not tid:
             continue
-        mic = s["id"] + "_mic"
-        c = cfg.get(mic) or {}
-        add(mic, str(core.DEVICES[mic].get("name") or s.get("name") or s["id"]), str(c.get("kind") or "speaker"), _room_label(s.get("room")) or _dash_room_of(mic),
-            core.status_copy(mic, {}).get("online"), [s["id"] + "_spk"])
-    ir = sys.modules.get("yashome_plugins.ir")
-    for b in list(getattr(ir, "BLASTERS", None) or []):
-        node = str(b.get("node") or "")
-        if node and node not in core.DEVICES and "blaster:" + node not in core.DEVICES:      # an older IR plug-in: no device of its own
-            add("blaster:" + node, str(ir._blaster_name(node)), "blaster", "", bool(ir._node_online(node)))
-    for name in _panels():
-        add(f"panel:{name}", name, "panel", "", None)
-    thread = sys.modules.get("yashome_plugins.thread")              # a Thread router or border router that is no device of the house
-    for n in list((getattr(thread, "_nodes", None) or {}).get("list") or []):
-        if n.get("ext") and not n.get("device") and (n.get("router") or n.get("border_router")):
-            add("thread:" + str(n["ext"]), str(n.get("label") or n.get("name") or "Thread " + str(n["ext"])[-4:]), "router", "", True,
-                detail="Thread border router" if n.get("border_router") else "Thread router")
+        c = cfg.get(tid) or {}
+        add(tid, str(t.get("name") or tid), str(c.get("kind") or t.get("kind") or "other"), _room_label(t.get("room")) or _dash_room_of(tid),
+            t.get("online"), c.get("members") or t.get("members") or (), str(t.get("detail") or ""))
     order = ("lamp", "switch", "dimmer", "socket", "lock", "ac", "tv", "blaster", "motion", "climate", "door", "button", "speaker", "panel", "router", "other")
     return sorted(out, key=lambda x: (order.index(x["category"]) if x["category"] in order else len(order), str(x["name"]).lower()))
 
@@ -1215,20 +1207,8 @@ def map_auto(request: Request):
                     tgt = b.get("target")
                     if tgt in core.DEVICES:
                         add(src, tgt, "rule", f"{code} {g}")
-    for name, lay in _panels().items():
-        for w in lay.get("widgets") or []:
-            for k in ("cmd_topic", "dim_topic", "power_cmd", "temp_cmd", "mode_cmd", "fan_cmd"):
-                m = re.fullmatch(r"(?:home/cmd|panel/[^/]+/cmd)/([^/]+)/([^/]+)", str(w.get(k) or ""))
-                if m and m.group(1) in core.DEVICES:
-                    add(f"panel:{name}", m.group(1), "panel", m.group(2))
-    ir = sys.modules.get("yashome_plugins.ir")
-    for a in list(getattr(ir, "APPLIANCES", None) or []) if ir is not None else []:
-        if not isinstance(a, dict) or not a.get("blaster"):
-            continue
-        tgt = a.get("device") if a.get("device") in core.DEVICES else a.get("id") if a.get("id") in core.DEVICES else None   # an IR-only appliance is its own device
-        src = str(a["blaster"]) if str(a["blaster"]) in core.DEVICES else f"blaster:{a['blaster']}"                     # a bare IR node: its blaster card
-        if tgt:
-            add(src, tgt, "ir", str(a.get("name") or ""))
+    for ln in _hook_rows(core.MAP_LINKS, "MAP_LINKS"):              # a panel's widgets, a blaster's appliances: their plug-ins say
+        add(str(ln.get("from") or ""), str(ln.get("to") or ""), str(ln.get("via") or ""), str(ln.get("note") or ""))
     return out
 
 

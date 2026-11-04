@@ -891,3 +891,23 @@ def test_the_told_names_survive_a_restart(monkeypatch):
     finally:
         me._cfg.clear()
         me._cfg.update(keep)
+
+
+def test_after_a_restart_the_kept_node_list_names_the_routers_at_once_as_stale(monkeypatch, tmp_path):
+    """The map and the Thread page name a bare router before the first fresh read (it may take minutes): from the list
+    kept on disk, with no online state; the first fresh read replaces it and is kept in turn."""
+    monkeypatch.setattr(me, "NODES_FILE", tmp_path / "nodes.json")
+    relay = {"ext": "ce9379fca707ff43", "name": None, "router": True, "border_router": False, "device": None, "role": "router"}
+    me._keep_nodes([relay])
+    monkeypatch.setattr(me, "_nodes", {"list": [], "ts": None, "asked": 0.0, "kept": me._kept_nodes()})
+    monkeypatch.setitem(me._cfg, "labels", {"ce9379fca707ff43": "Relay kitchen"})
+    rows = me._map_things()
+    assert rows == [{"id": "thread:ce9379fca707ff43", "name": "Relay kitchen", "kind": "router", "online": None, "detail": "Thread router"}]
+    assert me._view()["nodes"][0]["stale"] is True
+    fresh = dict(relay, ext="aaaabbbbccccdddd")
+    with me._lock:
+        me._nodes.update(list=[fresh], ts=1.0)
+    me._keep_nodes([fresh])
+    assert [r["id"] for r in me._map_things()] == ["thread:aaaabbbbccccdddd"] and me._map_things()[0]["online"] is True
+    assert "stale" not in me._view()["nodes"][0] and me._kept_nodes()[0]["ext"] == "aaaabbbbccccdddd"
+
