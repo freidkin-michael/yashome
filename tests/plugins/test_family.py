@@ -1476,3 +1476,13 @@ def test_a_phone_may_send_only_so_many_logs_an_hour(phones, logs_dir):
         assert c.post("/api/family/me/log", headers=_phone(PHONE), json={"text": "x"}).status_code == 200
     assert c.post("/api/family/me/log", headers=_phone(PHONE), json={"text": "x"}).status_code == 429
     assert len(list((logs_dir / "kid").iterdir())) == me.LOG_KEEP
+
+
+def test_the_token_index_follows_the_phone_list_file(phones):
+    assert me._uid_of(PHONE) == "kid" and me._uid_of(FULL) == "adult" and me._uid_of("yfd_nobody") is None
+    data = json.loads(me.DB.read_text())
+    data["kid"]["sha256"] = me._sha("yfd_newtoken")
+    me.DB.write_text(json.dumps(data))
+    me._cache["mtime"] = None                                    # as after a write by another path
+    assert me._uid_of(PHONE) is None and me._uid_of("yfd_newtoken") == "kid"
+    assert not me._allowed({}, "POST", "/api/devices/x/control")              # the dead second test is gone, the rest holds

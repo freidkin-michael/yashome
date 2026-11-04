@@ -95,14 +95,27 @@ def _sha(tok: str) -> str:
     return hashlib.sha256(tok.encode()).hexdigest()
 
 
+_by_sha = {"key": None, "map": {}}
+
+
+def _sha_index(data: dict) -> dict:
+    """sha256 of a phone token -> its uid; rebuilt when _load() hands out another dict (the file changed)."""
+    key = (id(data), _cache["mtime"])
+    if _by_sha["key"] != key:
+        _by_sha.update(key=key, map={d["sha256"]: u for u, d in data.items() if isinstance(d, dict) and d.get("sha256")})
+    return _by_sha["map"]
+
+
 def _uid_of(tok: str):
     """The phone a `yfd_` token belongs to, or None. The QR never holds one: it holds a one-time code
     the app swaps for its token (/api/family/claim), so a photo of a QR opens nothing once used."""
     if not tok.startswith(PREFIX):
         return None
-    h = _sha(tok)
-    uid = next((u for u, d in _load().items() if hmac.compare_digest(h, d.get("sha256") or "")), None)
-    if uid and _load()[uid].get("claimed") is False:     # a token from before the one-time codes, never used
+    data, h = _load(), _sha(tok)
+    uid = _sha_index(data).get(h)
+    if uid is None or not hmac.compare_digest(h, (data.get(uid) or {}).get("sha256") or ""):
+        return None
+    if data[uid].get("claimed") is False:     # a token from before the one-time codes, never used
         return None
     return uid
 
@@ -115,7 +128,7 @@ def _allowed(rights, method: str, path: str) -> bool:
         return True
     if rights is None:
         return core.is_use_route(method, path)
-    if (method, path) in _OPEN_FOR_RESTRICTED or (method == "GET" and path in _FILTERED) or (method, path) in _OPEN_WS:
+    if method == "GET" and path in _FILTERED:
         return True
     m = _DEV_PATH.match(path)
     return bool(m) and m.group(1) in rights and (m.group(2) != "control" or rights[m.group(1)] == "control")
