@@ -3,7 +3,6 @@ The TVs are the devices.json entries with transport "webos" (the same file as be
 their SSAP client-keys live in webos_keys.json, their current IPs in webos_hosts.json."""
 import asyncio
 import json
-import os
 import re
 import threading
 
@@ -14,6 +13,7 @@ import app as core
 
 from . import _ssap as webos
 from .. import tv as tv_plugin         # the remote's keys (file requires: tv)
+from ..tv import tvbase
 
 PLUGIN = {"name": "LG webOS TV", "version": "1.0.0", "icon": "tv", "menu_group": "devices"}
 
@@ -21,6 +21,7 @@ DATA = core.plugin_data("webos")
 DEVICES_PATH = DATA / "devices.json"
 WEBOS_KEYS_PATH = core.plugin_state_file("webos", "webos_keys.json")
 WEBOS_HOSTS_PATH = DATA / "webos_hosts.json"    # {dev_id: ip}, optional: written by a helper of yours
+_as_me = lambda fn, *a, **k: fn(*a, **k)            # core calls made by tvbase count as this plug-in's
 
 
 def _read_json(path, default):
@@ -30,43 +31,32 @@ def _read_json(path, default):
         return default
 
 
-def _load_keys():
-    """The client-keys; a file that exists but cannot be read is NOT treated as empty: a pair
-    would then rewrite it with one key and every other TV would need a new on-screen confirm."""
-    try:
-        keys = json.loads(WEBOS_KEYS_PATH.read_text(encoding="utf-8"))
-        if not isinstance(keys, dict):
-            raise ValueError("not an object")
-        return keys, False
-    except FileNotFoundError:
-        return {}, False
-    except (OSError, ValueError) as e:
-        core.log.error(f"[webos] {WEBOS_KEYS_PATH.name} unreadable ({e}): pairing is off until it is fixed")
-        return {}, True
-
-
-_webos_keys, _keys_broken = _load_keys()
+_webos_keys, _keys_broken = tvbase.load_keys(WEBOS_KEYS_PATH, "webos")
 
 
 def _with_keys(d: dict) -> dict:
     """The device as registered: its devices.json entry plus the remote's keys and every player key (never written to the file)."""
-    d = dict(d)
+    d = dict(d, wakes=True)                      # a TV off is asleep, not offline: power-on goes out
     d["controls"] = [dict(c, range=[m for m in webos.MEDIA if not m.startswith("volume")]) if c.get("code") == "media" else c
                      for c in d.get("controls") or [] if c.get("kind") != "tv_key"] + tv_plugin.key_controls(webos.BUTTONS)
     return d
 
 
 def _register_tvs() -> list:
-    """Every webos entry of devices.json; a bad one is skipped with a log line, not all TVs."""
+    """Every webos entry of devices.json; a bad one is skipped with a log line, not all TVs. One merged into another
+    device is that device's part (no device of its own)."""
     static = _read_json(DEVICES_PATH, [])
     out = []
     for d in static if isinstance(static, list) else []:
         if not (isinstance(d, dict) and d.get("transport") == "webos"):
             continue
         try:
-            out.append(core.register_device(_with_keys(d)))
+            got = tvbase.place(_as_me, "webos", _with_keys(d))
         except (ValueError, TypeError) as e:
             core.log.error(f"[webos] devices.json entry {str(d.get('id'))[:40]!r} skipped: {e}")
+            continue
+        if got:
+            out.append(got)
     return out
 
 
@@ -79,7 +69,8 @@ def _entry(entries, dev_id: str):
 
 
 def _tvs():
-    return [d for d in list(core.DEVICES.values()) if d.get("transport") == "webos"]
+    """Every LG TV: the devices, and the settings of those merged into another device (polled all the same)."""
+    return [d for d in list(core.DEVICES.values()) if d.get("transport") == "webos"] + tvbase.parted("webos")
 
 
 def _webos_apply(cfg, code, val, timeout: float = 15.0):
@@ -117,7 +108,7 @@ async def _webos_poll_one(d, expect=None) -> bool:
         cur = core.status_copy(d["id"], empty)
         cur.setdefault("values", {})["power"] = False
         cur["online"] = False
-        core.store_status(d["id"], cur)
+        tvbase.store("webos", d["id"], cur)
         return False
     new = {}
     try:
@@ -136,7 +127,7 @@ async def _webos_poll_one(d, expect=None) -> bool:
     cur.pop("stale", None)
     if expect is None or bool(power) == bool(expect):
         vals["power"] = power
-    core.store_status(d["id"], cur)
+    tvbase.store("webos", d["id"], cur)
     return bool(power)
 
 
@@ -151,7 +142,7 @@ async def _webos_kick_loop(dev_id: str, expect):
     try:
         for delay in _WEBOS_KICK_DELAYS:
             await asyncio.sleep(delay)
-            d = core.DEVICES.get(dev_id)
+            d = tvbase.find("webos", dev_id)
             if d is None:
                 return
             power = await _webos_poll_one(d, expect)
@@ -247,7 +238,6 @@ async def _webos_control(cfg, code, val):
 
 
 _WEBOS_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
-_ON, _OFF = {"on", "true", "1"}, {"off", "false", "0"}
 
 
 def _webos_value(cfg: dict, code: str, val):
@@ -261,19 +251,9 @@ def _webos_value(cfg: dict, code: str, val):
             return v
         raise HTTPException(400, f"{name}: {code} {val!r} is not a known name or an id (letters, digits, _.:-)")
     if code == "volume":
-        try:
-            f = float(val) if not isinstance(val, bool) else None
-            v = int(f) if f is not None and f.is_integer() else None       # 50, 50.0 and "50.0"; not 1.5
-        except (TypeError, ValueError, OverflowError):
-            v = None
-        if v is None or not 0 <= v <= 100:
-            raise HTTPException(400, f"{name}: volume is a whole number 0-100, not {val!r}")
-        return v
+        return tvbase.volume(name, val)
     if code == "mute":
-        s = str(val).strip().lower()
-        if isinstance(val, bool) or s in _ON | _OFF:
-            return val if isinstance(val, bool) else s in _ON
-        raise HTTPException(400, f"{name}: mute is on or off, not {val!r}")
+        return tvbase.on_off(name, code, val)
     if code.startswith("key_"):
         if code[4:] not in webos.BUTTONS:
             raise HTTPException(400, f"{name}: no remote key {code[4:]!r}")
@@ -285,7 +265,7 @@ def _webos_value(cfg: dict, code: str, val):
 
 @core.app.post("/api/webos/{dev_id}/pair")
 async def webos_pair(dev_id: str):
-    cfg = core.DEVICES.get(dev_id)
+    cfg = tvbase.find("webos", dev_id)
     if not cfg or cfg.get("transport") != "webos":
         raise HTTPException(404, "unknown webos device")
     if _keys_broken:
@@ -298,8 +278,7 @@ async def webos_pair(dev_id: str):
         with core.settings_lock:
             _webos_keys[dev_id] = key
             try:
-                core.atomic_json_dump(WEBOS_KEYS_PATH, _webos_keys)
-                os.chmod(WEBOS_KEYS_PATH, 0o600)
+                tvbase.save_keys(WEBOS_KEYS_PATH, _webos_keys)
             except Exception as e:
                 # the TV hands out a new key only after another confirmation on its screen: say it now
                 core.log.warning(f"[webos] pair key NOT persisted: {e}")
@@ -326,13 +305,13 @@ def _learn_mac(dev_id: str, mac: str):
             return
         d["mac"] = mac
         core.atomic_json_dump(DEVICES_PATH, entries, indent=1, ensure_ascii=False)
-        core.update_device(_with_keys(d))
+        tvbase.place(_as_me, "webos", _with_keys(d))
 
 
 @core.app.get("/api/webos/tvs/{dev_id}/lists")
 async def webos_lists(dev_id: str):
     """The TV's own inputs and apps ({id: label}) to pick from in Edit; when it does not answer, only those set."""
-    cfg = core.DEVICES.get(dev_id)
+    cfg = tvbase.find("webos", dev_id)
     if not cfg or cfg.get("transport") != "webos":
         raise HTTPException(404, "unknown webos device")
     key = _webos_keys.get(dev_id)
@@ -399,8 +378,8 @@ def webos_tv_put(dev_id: str, body: TvBody, request: Request):
             elif c.get("code") == "app":
                 c["range"] = list(apps)
         core.atomic_json_dump(DEVICES_PATH, entries, indent=1, ensure_ascii=False)
-        core.update_device(_with_keys(d))
-    return {"tv": _row(core.DEVICES[dev_id])}
+        tvbase.place(_as_me, "webos", _with_keys(d))
+    return {"tv": _row(tvbase.find("webos", dev_id))}
 
 
 class NewTvBody(core.Body):
@@ -462,15 +441,27 @@ def webos_tv_delete(dev_id: str, request: Request):
         core.atomic_json_dump(DEVICES_PATH, keep, indent=1, ensure_ascii=False)
         with core.settings_lock:
             if _webos_keys.pop(dev_id, None) is not None and not _keys_broken:
-                core.atomic_json_dump(WEBOS_KEYS_PATH, _webos_keys)
+                tvbase.save_keys(WEBOS_KEYS_PATH, _webos_keys)
         if dev_id in core.DEVICES:
             core.remove_device(dev_id, "webos")
+        tvbase.unpart(_as_me, "webos", {e.get("id") for e in keep if isinstance(e, dict) and e.get("transport") == "webos"})
     return {"ok": True}
 
 
-core.TRANSPORTS["webos"] = lambda cfg, code, val, kind: _webos_apply(cfg, code, val)
-core.ASYNC_CONTROL["webos"] = _webos_control
+def _health() -> list:
+    entries = _read_json(DEVICES_PATH, [])
+    tvs = [e for e in entries if isinstance(e, dict) and e.get("transport") == "webos" and isinstance(e.get("id"), str)] if isinstance(entries, list) else []
+    return tvbase.health("webos", "LG webOS TV", _keys_broken and WEBOS_KEYS_PATH.name, tvs, lambda did: bool(_webos_keys.get(did)))
+
+
+def _merged(old: str, new: str):
+    """DEVICE_MERGED: an LG TV merged into another device is that device's part from now on (and after a restart)."""
+    d = _entry(_read_json(DEVICES_PATH, []), old)
+    if d is not None:
+        tvbase.part(_as_me, "webos", _with_keys(d), new)
+
+
+tvbase.wire("webos", _webos_apply, _webos_control, _health, lambda: {d.get("host"): d.get("name") or d["id"] for d in _tvs()}, _merged)
 core.STARTUP_TASKS.append(_webos_poller)
 _own_name = core.own_names(lambda: _read_json(DEVICES_PATH, []), _entry,                  # one name: the TV's entry
                            lambda entries: core.atomic_json_dump(DEVICES_PATH, entries, indent=1, ensure_ascii=False), _lock)
-tv_plugin.KNOWN_HOSTS.append(lambda: {d.get("host"): d.get("name") or d["id"] for d in _tvs()})   # the tv plug-in's Add a TV: "already added"

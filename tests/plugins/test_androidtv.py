@@ -161,3 +161,31 @@ def test_edit_checks_the_lists_and_rewrites_the_device(fake):
     assert got["inputs"] == {"PS5": "TV_INPUT_HDMI_3"}
     ranges = {x["code"]: x.get("range") for x in core.DEVICES[tv["id"]]["controls"]}
     assert ranges["input"] == ["PS5"] and ranges["app"] == ["Plex", "YouTube"]
+
+
+def _box(monkeypatch, tv_id):
+    """What POST /api/devices/merge leaves: tv_id is an alias of the device media_box (another plug-in's, own power)."""
+    monkeypatch.setattr(core, "PARTS", {})
+    monkeypatch.setattr(core, "_aliases", {"media_box": [tv_id]})
+    monkeypatch.setitem(core.DEVICES, "media_box", core._plugin_device({"id": "media_box", "name": "Box", "transport": "boxnet",
+                                                                        "category": "media", "controls": [{"kind": "switch", "code": "power"}]}))
+    monkeypatch.setitem(core._status_cache, "media_box", {"online": True, "values": {}, "raw": {}})
+    sent = []
+
+    async def ctl(cfg, code, val):
+        sent.append((cfg["id"], code, val))
+    return sent, ctl
+
+
+def test_a_tv_merged_into_another_device_is_its_part_also_after_a_restart(fake, monkeypatch):
+    _c, tv = fake
+    sent, ctl = _box(monkeypatch, tv["id"])
+    core.DEVICES.pop(tv["id"])                                   # the merge drops the old device
+    me._sync()                                                   # a restart registers the TVs again
+    box = core.DEVICES["media_box"]
+    assert tv["id"] not in core.DEVICES and box["_ctl"]["volume"]["_part"] == "androidtv" and "_part" not in box["_ctl"]["power"]
+    monkeypatch.setitem(core.ASYNC_CONTROL, "androidtv", ctl)
+    asyncio.run(core.control("media_box", core.ControlBody(code="volume", value=20)))
+    assert sent == [(tv["id"], "volume", 20)]
+    me._store(tv["id"], power=True, volume=40)
+    assert core.status_copy("media_box", {})["values"] == {"volume": 40}

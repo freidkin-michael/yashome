@@ -43,6 +43,8 @@
     "The TV is off: the usual apps only; switch it on and open Edit again for its own list": "Телевизор выключен: показаны только обычные приложения; включите его и снова откройте «Изменить», чтобы увидеть его список",
     "Give the TV a name": "Дайте телевизору имя",
     "not paired: press Pairing with the TV on": "не сопряжён: включите телевизор и нажмите «Сопряжение»",
-    "The address is under Advanced": "Адрес - в «Дополнительно»"
+    "The address is under Advanced": "Адрес - в «Дополнительно»",
+    "{0} is unreadable: pairing is off": "{0} не читается: сопряжение отключено",
+    "Fix or remove it, then restart": "Исправьте или удалите его, затем перезапустите"
   }
 }

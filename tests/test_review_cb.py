@@ -997,6 +997,7 @@ class OfflineRefusedAndSkipped(unittest.TestCase):
                 {"kind": "switch", "code": "power", "command_topic": f"{i}/set", "state_topic": f"{i}/st"}]}
             app.DEVICES[i]["_ctl"] = {"power": app.DEVICES[i]["controls"][0]}
             app.BY_ID_NAME[i] = i.upper()
+        app.DEVICES["of3"]["wakes"] = True             # a TV plug-in's device: it sleeps, never offline
         self.sent = []
         test = self
 
@@ -1625,7 +1626,7 @@ class OfflineEveryKind(unittest.TestCase):
         app._status_cache["ok1"]["offline_since"] = now - 601
         rows = {r["id"]: r for r in app._core_health()}
         self.assertIn("Col", str(rows["devices"]["args"]))
-        app.DEVICES["ok1"]["transport"] = "webos"
+        app.DEVICES["ok1"]["wakes"] = True                 # a TV plug-in's device sleeps: it is never counted offline
         self.assertNotIn("devices", {r["id"] for r in app._core_health()})
 
 

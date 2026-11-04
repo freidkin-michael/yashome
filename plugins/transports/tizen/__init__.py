@@ -2,19 +2,18 @@
 their tokens (one Allow on the TV each) live in plugin-state/tizen/tokens.json. Power on = Wake-on-LAN (core.wake_on_lan),
 then an IR press as the fallback when one is set; everything else over the remote channel, UPnP and the REST API."""
 import asyncio
-import json
-import os
 import re
 import threading
 import time
 from typing import Optional
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 import app as core
 
 from . import _tv as tv
 from .. import tv as tv_plugin         # the remote's keys (file requires: tv)
+from ..tv import tvbase
 
 PLUGIN = {"name": "Samsung TV", "version": "1.0.0", "icon": "tv", "menu_group": "devices"}
 TRANSPORT = "tizen"
@@ -28,7 +27,7 @@ HOLD_OFF_S = 600                                     # ... within this long afte
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
 _HOST = re.compile(r"[A-Za-z0-9.-]{1,64}")
 _MAC = re.compile(r"[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(\1[0-9A-Fa-f]{2}){4}")
-_ON, _OFF = {"on", "true", "1"}, {"off", "false", "0"}
+_as_me = lambda fn, *a, **k: fn(*a, **k)            # core calls made by tvbase count as this plug-in's
 
 _lock = threading.RLock()
 TVS: list = [t for t in core.cfg_section("tizen_tvs", []) if isinstance(t, dict) and isinstance(t.get("id"), str)]
@@ -39,26 +38,11 @@ _last_on: dict = {}         # dev_id -> when UPnP last answered (monotonic)
 _last_off: dict = {}        # dev_id -> when we sent KEY_POWER (monotonic)
 
 
-def _load_tokens():
-    """A file that exists but cannot be read is NOT empty: a pairing would rewrite it and every other TV would need Allow."""
-    try:
-        t = json.loads(TOKENS_PATH.read_text(encoding="utf-8"))
-        if not isinstance(t, dict):
-            raise ValueError("not an object")
-        return t, False
-    except FileNotFoundError:
-        return {}, False
-    except (OSError, ValueError) as e:
-        core.log.error(f"[tizen] {TOKENS_PATH.name} unreadable ({type(e).__name__}): pairing is off until it is fixed")
-        return {}, True
-
-
-_tokens, _tokens_broken = _load_tokens()
+_tokens, _tokens_broken = tvbase.load_keys(TOKENS_PATH, "tizen")
 
 
 def _save_tokens():
-    core.atomic_json_dump(TOKENS_PATH, _tokens)
-    os.chmod(TOKENS_PATH, 0o600)
+    tvbase.save_keys(TOKENS_PATH, _tokens)
 
 
 def _tv(dev_id: str) -> Optional[dict]:
@@ -81,16 +65,7 @@ def _device(t: dict) -> dict:
 
 
 def _sync():
-    """The TVs of the settings -> devices of the house: new ones registered, changed ones replaced, removed ones dropped."""
-    live = {t["id"] for t in TVS}
-    for did in [k for k, d in list(core.DEVICES.items()) if d.get("transport") == TRANSPORT and k not in live]:
-        core.remove_device(did, TRANSPORT)
-        _seen.pop(did, None)
-    for t in TVS:
-        try:
-            (core.update_device if t["id"] in core.DEVICES else core.register_device)(_device(t))
-        except ValueError as e:
-            core.log.error(f"[tizen] {t['id']!r} skipped: {e}")
+    tvbase.sync(_as_me, TRANSPORT, TVS, _device, lambda did: _seen.pop(did, None))
 
 
 # ---- state: the screen is on while UPnP answers (it stops ~5 s after standby; REST lags 20 s) ----
@@ -155,7 +130,7 @@ def _store(dev_id: str, seen_on: Optional[bool], vals: dict):
             _expect.pop(dev_id, None)
     cur["online"] = True
     cur.pop("stale", None)
-    core.store_status(dev_id, cur)
+    tvbase.store(TRANSPORT, dev_id, cur)
 
 
 async def _poll_one(t: dict):
@@ -187,34 +162,8 @@ def _power_now(dev_id: str):
 
 # ---- control ----
 def _value(t: dict, code: str, val):
-    """The value a code takes, or 400 (as the webos plug-in: volume 0-100, mute on/off, a known input / app / media)."""
-    name = t.get("name") or t["id"]
-    if code == "volume":
-        try:
-            f = float(val) if not isinstance(val, bool) else None
-            v = int(f) if f is not None and f.is_integer() else None
-        except (TypeError, ValueError, OverflowError):
-            v = None
-        if v is None or not 0 <= v <= 100:
-            raise HTTPException(400, f"{name}: volume is a whole number 0-100, not {val!r}")
-        return v
-    if code in ("mute", "power"):
-        s = str(val).strip().lower()
-        if isinstance(val, bool) or s in _ON | _OFF:
-            return val if isinstance(val, bool) else s in _ON
-        raise HTTPException(400, f"{name}: {code} is on or off, not {val!r}")
-    if code == "media":
-        if str(val) not in tv.MEDIA:
-            raise HTTPException(400, f"{name}: media is one of {', '.join(sorted(tv.MEDIA))}, not {val!r}")
-        return str(val)
-    if code.startswith("key_") and code[4:] in tv.REMOTE:
-        return True
-    if code in ("input", "app"):
-        known = t.get("inputs" if code == "input" else "apps") or {}
-        if str(val) in known:
-            return str(val)
-        raise HTTPException(400, f"{name}: {code} {val!r} is not one of {', '.join(known) or 'none set'}")
-    raise HTTPException(400, f"{name}: no channel {code!r}")
+    """The value a code takes, or 400 (volume 0-100, mute on/off, a known input / app / media)."""
+    return tvbase.value(t, code, val, tv.MEDIA, tv.REMOTE, sorted(tv.MEDIA))
 
 
 async def _wake(dev_id: str, delay: float):
@@ -317,11 +266,7 @@ async def _control(cfg: dict, code: str, val):
 
 
 def _apply(cfg, code, val):
-    """The sync transport (bindings, timers, the scheduler run in worker threads): onto the main loop."""
-    loop = core.main_loop
-    if loop is None or not loop.is_running():
-        raise HTTPException(503, "the event loop is not running")
-    return asyncio.run_coroutine_threadsafe(_control(cfg, code, val), loop).result(30)
+    return tvbase.apply(_control, cfg, code, val)
 
 
 # ---- settings (the dashboard: Settings -> Samsung TV) ----
@@ -379,7 +324,8 @@ def tizen_get():
 
 
 @core.app.put("/api/tizen/tvs/{dev_id}")
-def tizen_put(dev_id: str, body: TvBody):
+def tizen_put(dev_id: str, body: TvBody, request: Request):
+    core.house_token_only(request)
     if body.id != dev_id:
         raise HTTPException(400, "the id in the path and the body differ")
     rec = _check(body)
@@ -399,7 +345,8 @@ def tizen_put(dev_id: str, body: TvBody):
 
 
 @core.app.delete("/api/tizen/tvs/{dev_id}")
-def tizen_delete(dev_id: str):
+def tizen_delete(dev_id: str, request: Request):
+    core.house_token_only(request)
     with _lock:
         t = _tv(dev_id)
         if not t:
@@ -413,8 +360,9 @@ def tizen_delete(dev_id: str):
 
 
 @core.app.post("/api/tizen/tvs/{dev_id}/pair")
-async def tizen_pair(dev_id: str):
+async def tizen_pair(dev_id: str, request: Request):
     """The TV asks its owner (Allow, ~30 s); the token it gives is kept for this TV."""
+    core.house_token_only(request)
     t = _tv(dev_id)
     if not t:
         raise HTTPException(404, "no such TV")
@@ -467,8 +415,9 @@ async def tizen_apps(dev_id: str):
 
 
 @core.app.post("/api/tizen/tvs/{dev_id}/adopt")
-def tizen_adopt(dev_id: str, body: AdoptBody):
+def tizen_adopt(dev_id: str, body: AdoptBody, request: Request):
     """A pairing kept under another key (made before the TV was set up) becomes this TV's."""
+    core.house_token_only(request)
     with _lock:
         if not _tv(dev_id):
             raise HTTPException(404, "no such TV")
@@ -481,24 +430,14 @@ def tizen_adopt(dev_id: str, body: AdoptBody):
     return {"ok": True, "paired": True}
 
 
-tv_plugin.KNOWN_HOSTS.append(lambda: {t.get("host"): t.get("name") or t["id"] for t in TVS})   # the tv plug-in's Add a TV: "already added"
-
-
 def _health() -> list:
-    rows = []
-    if _tokens_broken:
-        rows.append(core.health_row("tizen", "bad", "Samsung TV", "tokens.json is unreadable: pairing is off", "Fix or remove it, then restart", []))
-    for t in TVS:
-        if not _tokens.get(t["id"]):
-            rows.append(core.health_row(f"tizen:{t['id']}", "warn", "Samsung TV", "{0}: not paired", "Pair it on the TVs page", [t.get("name") or t["id"]], link="tv"))
-    return rows
+    return tvbase.health("tizen", "Samsung TV", _tokens_broken and TOKENS_PATH.name, TVS, lambda did: bool(_tokens.get(did)))
 
 
 core.SETTINGS_SECTIONS["tizen_tvs"] = lambda: TVS
 _own_name = core.own_names(lambda: TVS, lambda _t, did: _tv(did), lambda _t: core.save_settings(), _lock)   # one name: the TV's entry
-core.TRANSPORTS[TRANSPORT] = lambda cfg, code, val, kind: _apply(cfg, code, val)
-core.ASYNC_CONTROL[TRANSPORT] = _control
-core.DEVICE_FIELDS.append("wakes")
+
+
 def _on_rename(old: str, new: str):
     """The IR on key of a TV names a device: a rename or a merge (the IR remote became the TV's own part) moves it."""
     hit = [t for t in TVS if (t.get("ir_on") or {}).get("device") == old]
@@ -513,8 +452,15 @@ def _merge_plan(old: str, new: str) -> dict:
     return {"samsung: IR on key": n} if n else {}
 
 
+def _merged(old: str, new: str):
+    """DEVICE_MERGED: a TV merged into another device is that device's part from now on (and after a restart)."""
+    t = _tv(old)
+    if t:
+        tvbase.part(_as_me, TRANSPORT, _device(t), new)
+
+
+tvbase.wire(TRANSPORT, _apply, _control, _health, lambda: {t.get("host"): t.get("name") or t["id"] for t in TVS}, _merged)
 core.ON_RENAME.append(_on_rename)
 core.MERGE_PLAN.append(_merge_plan)
-core.HEALTH_CHECKS.append(_health)
 core.STARTUP_TASKS.append(_poller)
 _sync()

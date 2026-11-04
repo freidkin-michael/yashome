@@ -36,6 +36,10 @@
     "Ticked ones are buttons on the card; a name of your own, e.g. PlayStation, is optional": "Отмеченные входы - кнопки на карточке; своё имя, например PlayStation, по желанию",
     "not paired: press Pairing with the TV on": "не сопряжён: включите телевизор и нажмите «Сопряжение»",
     "Living room TV": "ТВ в салоне",
-    "Give the TV a name": "Дайте телевизору имя"
+    "Give the TV a name": "Дайте телевизору имя",
+    "{0} is unreadable: pairing is off": "{0} не читается: сопряжение отключено",
+    "Fix or remove it, then restart": "Исправьте или удалите его, затем перезапустите",
+    "{0}: not paired": "{0}: не сопряжён",
+    "Pair it on the TVs page": "Сопрягите его на странице «Телевизоры»"
   }
 }

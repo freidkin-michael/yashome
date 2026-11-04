@@ -16,6 +16,7 @@ import app as core
 
 from . import _atv as atv
 from .. import tv as tv_plugin         # the remote's keys, Add a TV (file requires: tv)
+from ..tv import tvbase
 
 PLUGIN = {"name": "Android TV", "version": "1.0.0", "icon": "tv", "menu_group": "devices"}
 TRANSPORT = "androidtv"
@@ -28,7 +29,7 @@ _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
 _HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]{0,63}")
 _MAC = re.compile(r"([0-9a-f]{2}:){5}[0-9a-f]{2}")
 _APP = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,20}://[^\s]{1,200}|[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+")
-_ON, _OFF = {"on", "true", "1"}, {"off", "false", "0"}
+_as_me = lambda fn, *a, **k: fn(*a, **k)            # core calls made by tvbase count as this plug-in's
 
 _lock = threading.RLock()
 TVS: list = [t for t in core.cfg_section("androidtv_tvs", []) if isinstance(t, dict) and isinstance(t.get("id"), str)]
@@ -71,16 +72,7 @@ def _device(t: dict) -> dict:
 
 
 def _sync():
-    """The TVs of the settings -> devices of the house: new ones registered, changed ones replaced, removed ones dropped."""
-    live = {t["id"] for t in TVS}
-    for did in [k for k, d in list(core.DEVICES.items()) if d.get("transport") == TRANSPORT and k not in live]:
-        core.remove_device(did, TRANSPORT)
-        _drop(did)
-    for t in TVS:
-        try:
-            (core.update_device if t["id"] in core.DEVICES else core.register_device)(_device(t))
-        except ValueError as e:
-            core.log.error(f"[androidtv] {t['id']!r} skipped: {e}")
+    tvbase.sync(_as_me, TRANSPORT, TVS, _device, _drop)
 
 
 # ---- state: pushed by the TV over its connection; no connection = off (a TV is never offline, it sleeps) ----
@@ -89,7 +81,7 @@ def _store(dev_id: str, **vals):
     cur.setdefault("values", {}).update(vals)
     cur["online"] = True
     cur.pop("stale", None)
-    core.store_status(dev_id, cur)
+    tvbase.store(TRANSPORT, dev_id, cur)
 
 
 def _volume_vals(info: dict) -> dict:
@@ -146,33 +138,7 @@ async def _keeper():
 
 # ---- control ----
 def _value(t: dict, code: str, val):
-    name = t.get("name") or t["id"]
-    if code == "volume":
-        try:
-            f = float(val) if not isinstance(val, bool) else None
-            v = int(f) if f is not None and f.is_integer() else None
-        except (TypeError, ValueError, OverflowError):
-            v = None
-        if v is None or not 0 <= v <= 100:
-            raise HTTPException(400, f"{name}: volume is a whole number 0-100, not {val!r}")
-        return v
-    if code in ("mute", "power"):
-        s = str(val).strip().lower()
-        if isinstance(val, bool) or s in _ON | _OFF:
-            return val if isinstance(val, bool) else s in _ON
-        raise HTTPException(400, f"{name}: {code} is on or off, not {val!r}")
-    if code == "media":
-        if str(val) not in atv.MEDIA:
-            raise HTTPException(400, f"{name}: media is one of {', '.join(atv.MEDIA)}, not {val!r}")
-        return str(val)
-    if code.startswith("key_") and code[4:] in atv.REMOTE:
-        return True
-    if code in ("input", "app"):
-        known = t.get("inputs" if code == "input" else "apps") or {}
-        if str(val) in known:
-            return str(val)
-        raise HTTPException(400, f"{name}: {code} {val!r} is not one of {', '.join(known) or 'none set'}")
-    raise HTTPException(400, f"{name}: no channel {code!r}")
+    return tvbase.value(t, code, val, atv.MEDIA, atv.REMOTE, list(atv.MEDIA))
 
 
 async def _set_volume(c, target: int):
@@ -226,11 +192,7 @@ async def _control(cfg: dict, code: str, val):
 
 
 def _apply(cfg, code, val):
-    """The sync transport (bindings, timers, the scheduler run in worker threads): onto the main loop."""
-    loop = core.main_loop
-    if loop is None or not loop.is_running():
-        raise HTTPException(503, "the event loop is not running")
-    return asyncio.run_coroutine_threadsafe(_control(cfg, code, val), loop).result(30)
+    return tvbase.apply(_control, cfg, code, val)
 
 
 # ---- settings (Settings -> TVs: the card, Add a TV, the pairing) ----
@@ -405,20 +367,18 @@ def _health() -> list:
     if TVS and atv.MISSING:
         rows.append(core.health_row("androidtv", "bad", "Android TV", "the androidtvremote2 package is missing: {0}",
                                     "Add them to EXTRA_PIP in .env and run make update", [atv.PACKAGES]))
-    for t in TVS:
-        if t["id"] not in _paired:
-            rows.append(core.health_row(f"androidtv:{t['id']}", "warn", "Android TV", "{0}: not paired", "Pair it on the TVs page",
-                                        [t.get("name") or t["id"]], link="tv"))
-    return rows
+    return rows + tvbase.health("androidtv", "Android TV", None, TVS, lambda did: did in _paired)
 
 
-tv_plugin.KNOWN_HOSTS.append(lambda: {t.get("host"): t.get("name") or t["id"] for t in TVS})   # the tv plug-in's Add a TV
+def _merged(old: str, new: str):
+    """DEVICE_MERGED: a TV merged into another device is that device's part from now on (and after a restart)."""
+    t = _tv(old)
+    if t:
+        tvbase.part(_as_me, TRANSPORT, _device(t), new)
+
+
 core.SETTINGS_SECTIONS["androidtv_tvs"] = lambda: TVS
 _own_name = core.own_names(lambda: TVS, lambda _t, did: _tv(did), lambda _t: core.save_settings(), _lock)   # one name: the TV's entry
-core.TRANSPORTS[TRANSPORT] = lambda cfg, code, val, kind: _apply(cfg, code, val)
-core.ASYNC_CONTROL[TRANSPORT] = _control
-core.HEALTH_CHECKS.append(_health)
-if "wakes" not in core.DEVICE_FIELDS:                 # the tv plug-in's hold while it wakes (tizen may have added it)
-    core.DEVICE_FIELDS.append("wakes")
+tvbase.wire(TRANSPORT, _apply, _control, _health, lambda: {t.get("host"): t.get("name") or t["id"] for t in TVS}, _merged)
 core.STARTUP_TASKS.append(_keeper)
 _sync()

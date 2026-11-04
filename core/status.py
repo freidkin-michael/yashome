@@ -529,9 +529,6 @@ def _cmd_report(dev_id: str, before: dict, after: dict, codes=None):
             _cmd_prune(key, now)
 
 
-_NEVER_REFUSED = {"webos"}  # an unreachable TV sleeps: power-on (Wake-on-LAN) must still go out
-
-
 def _not_live_word(dev_id: str) -> str:
     """Why a device does not count now, for a log line: gone (unknown), waiting, or offline."""
     st = _status_cache.get(dev_id)
@@ -542,7 +539,7 @@ def _is_offline(dev_id: str) -> bool:
     """Gone by its own word, its bridge, a failed poll or silence (docs/device-state.md): a command
     to it is refused, a rule skips it. Waiting is not offline."""
     d = DEVICES.get(dev_id) or {}
-    if d.get("transport") in _NEVER_REFUSED or d.get("wakes"):      # wakes: a plug-in's device that sleeps, woken by WoL
+    if d.get("wakes"):          # a plug-in's device that sleeps (a TV): power-on (Wake-on-LAN) must still go out
         return False
     return bool((_status_cache.get(dev_id) or {}).get("offline_since"))
 

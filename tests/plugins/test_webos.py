@@ -437,3 +437,56 @@ def test_a_pairing_of_a_tv_without_a_mac_learns_the_one_it_tells(monkeypatch, tm
     monkeypatch.setattr(me.webos, "mac", mac)
     assert asyncio.run(me.webos_pair("tv_test"))["paired"]
     assert json.loads(path.read_text())[0]["mac"] == "00:11:22:33:44:55" and updated == ["00:11:22:33:44:55"]
+
+
+def test_an_lg_tv_wakes_so_an_unreachable_one_is_never_offline(monkeypatch):
+    assert core.DEVICES["tv_test"]["wakes"] is True and core.DEVICE_FIELDS.count("wakes") == 1
+    monkeypatch.setitem(core._status_cache, "tv_test", {"online": False, "offline_since": 1.0, "values": {"power": False}})
+    assert not core._is_offline("tv_test")                       # power-on (Wake-on-LAN) must still go out
+    assert not hasattr(core, "_NEVER_REFUSED")
+
+
+def test_health_names_an_unpaired_lg_tv_and_an_unreadable_keys_file(monkeypatch):
+    rows = {r["id"]: r for r in me._health()}
+    assert rows["webos:tv_unpaired"]["state"] == "warn" and "webos:tv_test" not in rows and "webos" not in rows
+    monkeypatch.setattr(me, "_keys_broken", True)
+    rows = {r["id"]: r for r in me._health()}
+    assert rows["webos"]["state"] == "bad" and rows["webos"]["args"] == [me.WEBOS_KEYS_PATH.name]
+    assert me._health in core.HEALTH_CHECKS
+
+
+def _box(monkeypatch, tv_id):
+    """What POST /api/devices/merge leaves: tv_id is an alias of the device media_box (another plug-in's, own power)."""
+    monkeypatch.setattr(core, "PARTS", {})
+    monkeypatch.setattr(core, "_aliases", {"media_box": [tv_id]})
+    monkeypatch.setitem(core.DEVICES, "media_box", core._plugin_device({"id": "media_box", "name": "Box", "transport": "boxnet",
+                                                                        "category": "media", "controls": [{"kind": "switch", "code": "power"}]}))
+    monkeypatch.setitem(core._status_cache, "media_box", {"online": True, "values": {}, "raw": {}})
+    sent = []
+
+    async def ctl(cfg, code, val):
+        sent.append((cfg["id"], code, val))
+    return sent, ctl
+
+
+def test_an_lg_tv_merged_into_another_device_is_its_part_also_after_a_restart(ssap, monkeypatch, tmp_path):
+    import json
+    entry = next(e for e in json.loads(me.DEVICES_PATH.read_text()) if e.get("id") == "tv_test")
+    path = tmp_path / "devices.json"
+    path.write_text(json.dumps([entry]))
+    monkeypatch.setattr(me, "DEVICES_PATH", path)
+    sent, ctl = _box(monkeypatch, "tv_test")
+    monkeypatch.setitem(core.DEVICES, "tv_test", core.DEVICES["tv_test"])
+    core.DEVICES.pop("tv_test")                                  # the merge drops the old device
+    assert me._register_tvs() == []                              # a restart: no device of its own
+    box = core.DEVICES["media_box"]
+    assert "tv_test" not in core.DEVICES and box["_ctl"]["volume"]["_part"] == "webos" and "_part" not in box["_ctl"]["power"]
+    assert "tv_test" in [d["id"] for d in me._tvs()]           # still polled
+    monkeypatch.setitem(core.ASYNC_CONTROL, "webos", ctl)
+    asyncio.run(core.control("media_box", core.ControlBody(code="volume", value=20)))
+    assert sent == [("tv_test", "volume", 20)] and me._webos_keys.get("tv_test")                  # the pairing stays
+    asyncio.run(me._webos_poll_one(me._tvs()[-1]))
+    assert core.status_copy("media_box", {})["values"] == {"volume": 12}       # its channels only: the box keeps its power
+    me.tvbase.unpart(me._as_me, "webos", set())
+    assert "volume" not in core.DEVICES["media_box"]["_ctl"]
+    core._status_cache.pop("tv_test", None)

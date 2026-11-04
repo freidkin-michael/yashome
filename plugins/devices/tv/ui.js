@@ -268,6 +268,6 @@
     cardFaces: [{match: d => d.category === 'tv', render, update}],
     help: [{id: 'tv.add', screen: 'settings:tv', sel: '[data-tvw="open"]', title: 'Add a TV',
             text: 'Finds the TVs on the network and tells their make itself; one that is not listed: type its address. A TV that is off does not answer: switch it on first.'}],
-    holds: [(d, code, value) => d && (d.transport === 'webos' || d.wakes) && code === 'power' && value === true ? 12000 : 0],
+    holds: [(d, code, value) => d && d.wakes && code === 'power' && value === true ? 12000 : 0],
   });
 })();

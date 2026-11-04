@@ -477,3 +477,55 @@ def test_pairing_learns_the_mac_and_edit_offers_the_tv_s_own_apps(fake):
     r = c.get("/api/tizen/tvs/tv_t/apps", headers=HOUSE).json()
     ids = [a["id"] for a in r["apps"]]
     assert r["from_tv"] and ids[:2] == ["111", "3201907018807"] and "bad id!" not in ids and ids.count("3201907018807") == 1
+
+
+def _box(monkeypatch, tv_id):
+    """What POST /api/devices/merge leaves: tv_id is an alias of the device media_box (another plug-in's, own power)."""
+    monkeypatch.setattr(core, "PARTS", {})
+    monkeypatch.setattr(core, "_aliases", {"media_box": [tv_id]})
+    monkeypatch.setitem(core.DEVICES, "media_box", core._plugin_device({"id": "media_box", "name": "Box", "transport": "boxnet",
+                                                                        "category": "media", "controls": [{"kind": "switch", "code": "power"}]}))
+    monkeypatch.setitem(core._status_cache, "media_box", {"online": True, "values": {}, "raw": {}})
+    sent = []
+
+    async def ctl(cfg, code, val):
+        sent.append((cfg["id"], code, val))
+    return sent, ctl
+
+
+def test_a_tv_merged_into_another_device_is_its_part_also_after_a_restart(fake, monkeypatch):
+    c = TestClient(core.app)
+    assert _add(c).status_code == 200
+    sent, ctl = _box(monkeypatch, "tv_t")
+    me._merged("tv_t", "media_box")                              # DEVICE_MERGED: at once
+    core.DEVICES.pop("tv_t")                                     # the merge drops the old device
+    me._sync()                                                   # a restart registers the TVs again
+    assert "tv_t" not in core.DEVICES and not [d for d in core.DEVICES.values() if d.get("transport") == "tizen"]
+    box = core.DEVICES["media_box"]
+    assert box["_ctl"]["volume"]["_part"] == "tizen" and "_part" not in box["_ctl"]["power"]      # the box keeps its own power
+    monkeypatch.setitem(core.ASYNC_CONTROL, "tizen", ctl)
+    asyncio.run(core.control("media_box", core.ControlBody(code="volume", value=20)))
+    assert sent == [("tv_t", "volume", 20)]                      # the TV's own settings, its pairing under its id
+    me._store("tv_t", True, {"volume": 33, "mute": False})
+    assert core.status_copy("media_box", {})["values"] == {"volume": 33, "mute": False}
+    me.TVS[:] = []
+    me._sync()                                                   # the TV removed: its part leaves the box
+    assert "volume" not in core.DEVICES["media_box"]["_ctl"]
+    core._status_cache.pop("tv_t", None)
+
+
+def test_only_the_dashboard_changes_a_samsung_tv_a_plug_in_key_still_reads(fake):
+    c = TestClient(core.app)
+    assert _add(c).status_code == 200
+    key = {"Authorization": "Bearer panel-key-0123456789"}
+    core.TOKEN_CHECKS.append(lambda tok, m, p: tok == "panel-key-0123456789")
+    try:
+        assert c.get("/api/tizen", headers=key).status_code == 200
+        body = {"id": "tv_t", "name": "X", "host": "127.0.0.1"}
+        assert c.put("/api/tizen/tvs/tv_t", headers=key, json=body).status_code == 403
+        assert c.delete("/api/tizen/tvs/tv_t", headers=key).status_code == 403
+        assert c.post("/api/tizen/tvs/tv_t/pair", headers=key).status_code == 403
+        assert c.post("/api/tizen/tvs/tv_t/adopt", headers=key, json={"key": "x"}).status_code == 403
+    finally:
+        core.TOKEN_CHECKS.pop()
+    assert me._tv("tv_t")["name"] == "Tizen bench TV" and "tv_t" in core.DEVICES
