@@ -711,10 +711,10 @@ def test_the_helper_runs_only_the_fixed_ctl_commands(monkeypatch, tmp_path):
     (tmp_path / ".helper" / "hosts_known_hosts").write_text("")
     seen = []
     monkeypatch.setattr(h, "run", lambda cmd, cfg, timeout=10, input=None: seen.append((cmd, input)) or
-                        subprocess.CompletedProcess(cmd, 0, "routes_fixed=0\nrunning=true\nstate=leader\nleaderweight=255\ntrel_peers=1\nbad line\n"
+                        subprocess.CompletedProcess(cmd, 0, "routes_fixed=0\nrunning=true\nstate=leader\nleaderweight=255\ntxpower=20\ntrel_peers=1\nbad line\n"
                                                     "srp=thread-node-a fd00:db8:1:1::3\nsrp=thread-node-b fd00:db8:1:1::4\nsrp=a;b fd00::1\nsrp=x 1.2.3.4\n", ""))
     st, out = h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "status"})
-    assert out == {"rc": 0, "out": {"routes_fixed": "0", "running": "true", "state": "leader", "leaderweight": "255", "trel_peers": "1",
+    assert out == {"rc": 0, "out": {"routes_fixed": "0", "running": "true", "state": "leader", "leaderweight": "255", "txpower": "20", "trel_peers": "1",
                                     "srp": ["thread-node-a fd00:db8:1:1::3", "thread-node-b fd00:db8:1:1::4"]}}
     assert seen[-1][0][-1] == "sudo -n /opt/yashome-thread/ctl.sh status"
     h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "leaderweight", "weight": 255})

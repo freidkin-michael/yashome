@@ -14,6 +14,7 @@
     const bad = !r.rest ? i18n('its border router does not answer') : !r.rcp ? i18n('no radio (RCP)') : r.net === 'other' ? i18n('on another Thread network') : r.why ? i18n(r.why) : '';
     const bits = [n.state ? i18n(ROLE[n.state] || n.state) : '', s.trel_peers !== undefined && v.routers.length > 1 ? i18n('TREL peers: {0}', s.trel_peers) : '',
                   s.leaderweight ? i18n('leader weight {0}', s.leaderweight) : '',
+                  s.txpower ? i18n('TX power {0} dBm', s.txpower) : '',          // what the radio was told; an nRF52840 RCP sends at its own top, +8
                   r.restarted ? i18n('restarted by the house at {0}', new Date(r.restarted * 1000).toTimeString().slice(0, 5)) : ''].filter(Boolean);
     return `<div style="${CARD}"><div><span style="color:${bad ? 'var(--bad)' : 'var(--ok)'}">\u25cf</span> <b>${esc(r.name)}</b>${r.main ? ` <span class="bindcaption">(${esc(i18n('main'))})</span>` : ''}</div>
       ${bad ? `<div class="bindcaption" style="color:var(--bad)">${esc(bad)}</div>` : ''}<div class="bindcaption">${esc(bits.join(' \u00b7 '))}</div></div>`;
