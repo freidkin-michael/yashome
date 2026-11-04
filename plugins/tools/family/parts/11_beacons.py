@@ -41,14 +41,17 @@ def _placed() -> set:
 
 
 def _node_room(node: str, placed: set):
-    """The room of a beacon node: one of its devices placed on the map, in a room; None when it is not on the map."""
+    """The room a beacon node STANDS in: one of its devices placed on the map, in the room that lists it (the map keeps
+    that list); None when it is not on the map. Never the room it serves: a yard-lock bridge in the salon is in the salon."""
     ids = [k for k, d in list(core.DEVICES.items()) if k == node or k.endswith(":" + node)
            or (isinstance(d, dict) and d.get("esphome_node") == node)]
-    rooms = {r["id"]: r for r in core.get_rooms()}
+    rooms = core.get_rooms()
     for k in ids:
-        rid = core.served_room(k) if k in placed else ""
-        if rid in rooms:
-            return rid, rooms[rid].get("name") or rid
+        if k not in placed:
+            continue
+        r = next((r for r in rooms if k in (r.get("devices") or [])), None)
+        if r is not None:
+            return r["id"], r.get("name") or r["id"]
     return None
 
 

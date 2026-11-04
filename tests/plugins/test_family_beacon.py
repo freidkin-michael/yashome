@@ -27,7 +27,7 @@ def bc(monkeypatch, tmp_path):
     for k in ("node-salon", "blaster:node-bed", "node-yard"):
         monkeypatch.setitem(core.DEVICES, k, {"id": k})
     monkeypatch.setattr(core, "get_rooms", lambda: ROOMS)
-    monkeypatch.setattr(core, "served_room", lambda dev: next((r["id"] for r in ROOMS if dev in r["devices"]), ""))
+    monkeypatch.setattr(core, "served_room", lambda dev: "r3" if dev == "node-salon" else "")   # serves the yard: not its place
     placed = [{"kind": "device", "dev": "node-salon"}, {"kind": "device", "dev": "blaster:node-bed"}]   # not the lockbridge
     monkeypatch.setattr(mp, "_load", lambda: {"items": placed})
     for node, mac in (("node-salon", M(1).lower()), ("node-bed", M(2)), ("node-yard", M(3))):
@@ -46,6 +46,11 @@ def test_one_uuid_made_once(bc):
 def test_the_loudest_placed_node_decides(bc):
     assert near((M(1), -70), (M(2).lower(), -55)) == "Bedroom"
     assert me._near["phone1"]["node"] == "node-bed"
+
+
+def test_a_node_gives_the_room_it_stands_in_not_the_room_it_serves(bc):
+    assert near((M(1), -60)) == "Salon"                # node-salon stands in Salon, serves Yard (a yard-lock bridge)
+    assert me._near["phone1"]["room_id"] == "r1"
 
 
 def test_a_node_off_the_map_counts_for_nothing(bc):
