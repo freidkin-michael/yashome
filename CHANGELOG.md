@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- switchbot: an ESP32 node can bridge a lock instead of the host bridge (yashGen part `switchbot_lock`, the same
+  topics): `PUT/DELETE /api/switchbot/locks/<id>/bridge` gives a paired node its lock, its account `switchbot/<id>/#`
+  and the lock's MAC and keys on `switchbot/<id>/config` (retained, hidden from the shared device accounts); the lock
+  goes offline with its node; `host/switchbot-to-esp.py` moves the keys from the host bridge's env file. pair:
+  `grant(node, topics)` widens or narrows a device account by a plug-in topic (the broker role changed in place,
+  modifyRole). README "ESP32 bridge".
 - voice: one container `voice`, built from the plug-in, runs the TTS and the recognizer service (stream -> VAD -> Vosk ->
   intent -> house, the model fallback) that was a house stack (`voice-vad`); the model hosts, the wake check on the
   satellites and the TV of the TV commands are Settings -> Voice fields (`llm_url`, `big_url`, `big_health`,

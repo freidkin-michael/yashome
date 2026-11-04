@@ -1,7 +1,10 @@
-"""SwitchBot locks (BLE only): a bridge on a host near the lock (host/switchbot-lock.py) speaks MQTT on
-switchbot/<id>/...; this plug-in adds the lock as a generic MQTT device of that shape (Add -> SwitchBot
-lock), lists the locks and puts the bridge's and the battery's state on the health page."""
+"""SwitchBot locks (BLE only): a bridge on a host near the lock (host/switchbot-lock.py) or an ESP32 node (yashGen part
+switchbot_lock) speaks MQTT on switchbot/<id>/...; this plug-in adds the lock as a generic MQTT device of that shape
+(Add -> SwitchBot lock), lists the locks, gives an ESP bridge its lock and keys, and puts the bridge's and the
+battery's state on the health page."""
+import json
 import re
+import sys
 
 from fastapi import HTTPException, Request
 from pydantic import Field
@@ -13,6 +16,11 @@ PLUGIN = {"name": "SwitchBot", "version": "1.0.0", "icon": "lock"}
 MODELS = {"lock": "SwitchBot Lock", "lock_pro": "SwitchBot Lock Pro", "lock_ultra": "SwitchBot Lock Ultra"}
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 LOW_BATTERY = 20
+MAC_RE = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
+KEY_ID_RE = re.compile(r"^[0-9a-f]{2}$")
+KEY_RE = re.compile(r"^[0-9a-f]{32}$")
+BRIDGES = core.plugin_state_file("switchbot", "bridges.json")   # lock id -> {node, mac, key_id, key}: its ESP bridge (0600)
+HIDDEN = "switchbot/+/config"      # the lock keys: only the bridge node's own account reads them (setup/broker.json)
 core.DEVICE_FIELDS.append("switchbot")
 
 
@@ -47,7 +55,7 @@ def locks() -> list:
         v = st.get("values") or {}
         out.append({"id": d["id"], "name": d.get("name") or d["id"], "model": d["switchbot"].get("model"),
                     "online": bool(st.get("online")), "state": v.get("state"), "battery": v.get("battery"),
-                    "door": v.get("door")})
+                    "door": v.get("door"), "bridge": (_bridges().get(d["id"]) or {}).get("node")})
     return out
 
 
@@ -94,6 +102,132 @@ def switchbot_put(lid: str, body: Lock, request: Request):
     return {"id": lid, "name": e["name"], "model": body.model}
 
 
+# ---------------------------------------------------------------- an ESP32 node as the lock's bridge
+
+def _bridges() -> dict:
+    try:
+        b = json.loads(BRIDGES.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return b if isinstance(b, dict) else {}
+
+
+def _save_bridges(b: dict) -> None:
+    core.atomic_json_dump(BRIDGES, b)
+    BRIDGES.chmod(0o600)
+
+
+def _pair():
+    return sys.modules.get("yashome_plugins.pair")
+
+
+def _publish(lid: str, rec: dict, model: str, cli=None) -> None:
+    """The node's lock (<node>/switchbot/lock) and the lock's config (switchbot/<id>/config), both retained."""
+    cli = cli or core.mqtt_client
+    cfg = {"model": model, "mac": rec["mac"], "key_id": rec["key_id"], "key": rec["key"]}
+    core.mqtt_pub(cli, f"switchbot/{lid}/config", json.dumps(cfg), retain=True)
+    core.mqtt_pub(cli, f"{rec['node']}/switchbot/lock", lid, retain=True)
+
+
+def _release(lid: str, node: str) -> None:
+    """The node bridges this lock no more: its lock topic and the keys are emptied, its account loses switchbot/<id>/#."""
+    core.mqtt_pub(core.mqtt_client, f"{node}/switchbot/lock", None, retain=True)
+    core.mqtt_pub(core.mqtt_client, f"switchbot/{lid}/config", None, retain=True)
+    pm = _pair()
+    if pm is not None and not pm.grant(node, [f"switchbot/{lid}/#"], give=False):
+        core.log.warning(f"[switchbot] {node}: its account keeps switchbot/{lid}/# until its next pairing")
+
+
+def _hide_keys() -> None:
+    """The shared device accounts never read the keys: what setup/broker.json says for the broker's next start,
+    told to the running broker too (an answer "exists" is fine, so only logged)."""
+    pm = _pair()
+    if pm is not None:
+        pm._broker([{"command": "addRoleACL", "rolename": "devices", "acltype": k, "topic": HIDDEN, "allow": False,
+                     "priority": 10} for k in ("publishClientReceive", "subscribePattern")])
+
+
+class BridgeBody(core.Body):
+    node: str = Field(..., max_length=28)
+    mac: str = Field("", max_length=17)
+    key_id: str = Field("", max_length=2)
+    key: str = Field("", max_length=32)
+
+
+@core.app.put("/api/switchbot/locks/{lid}/bridge")
+def switchbot_bridge_put(lid: str, body: BridgeBody, request: Request):
+    """An ESP32 node paired with the house (yashGen part switchbot_lock) bridges this lock: its account gets switchbot/<id>/#,
+    it gets the lock id and the lock's MAC and keys (retained, hidden from other device accounts). Keys left empty: the
+    ones the house has for this lock. Stop the host bridge of the lock first (README "ESP32 bridge")."""
+    core.house_token_only(request)
+    d = core.DEVICES.get(lid)
+    if not _ours(d):
+        raise HTTPException(404, "no SwitchBot lock of this id")
+    pm = _pair()
+    if pm is None:
+        raise HTTPException(409, "the pair plug-in is off: the bridge node needs its own account")
+    node = body.node.strip()
+    if node not in (pm._load(pm.PAIRINGS) or {}):
+        raise HTTPException(409, f"{node!r} is not a node paired with the house")
+    bridges = _bridges()
+    old = bridges.get(lid) or {}
+    mac = body.mac.strip().upper() or old.get("mac", "")
+    kid = body.key_id.strip().lower() or old.get("key_id", "")
+    key = body.key.strip().lower() or old.get("key", "")
+    if not MAC_RE.match(mac) or not KEY_ID_RE.match(kid) or not KEY_RE.match(key):
+        raise HTTPException(400, "mac AA:BB:CC:DD:EE:FF, key_id 2 hex digits, key 32 hex digits (switchbot-get-key.py)")
+    if any(lk != lid and b.get("node") == node for lk, b in bridges.items()):
+        raise HTTPException(409, f"{node!r} bridges another lock: one lock per node")
+    if old.get("node") and old["node"] != node:
+        _release(lid, old["node"])
+    if not pm.grant(node, [f"switchbot/{lid}/#"]):
+        raise HTTPException(503, "the broker did not widen the node's account: try again")
+    _hide_keys()
+    rec = {"node": node, "mac": mac, "key_id": kid, "key": key}
+    bridges[lid] = rec
+    _save_bridges(bridges)
+    _publish(lid, rec, d["switchbot"].get("model", "lock_ultra"))
+    return {"id": lid, "node": node}
+
+
+@core.app.delete("/api/switchbot/locks/{lid}/bridge")
+def switchbot_bridge_delete(lid: str, request: Request):
+    """The lock has no ESP bridge any more (the keys stay with the house only if it is given a node again with them)."""
+    core.house_token_only(request)
+    bridges = _bridges()
+    rec = bridges.pop(lid, None)
+    if rec is None:
+        raise HTTPException(404, "this lock has no ESP bridge")
+    _release(lid, rec["node"])
+    core.mqtt_pub(core.mqtt_client, f"switchbot/{lid}/availability", "offline", retain=True)
+    _save_bridges(bridges)
+    return {"id": lid, "node": None}
+
+
+def _on_connect(cli) -> None:
+    for lid, rec in _bridges().items():
+        d = core.DEVICES.get(lid)
+        if _ours(d):
+            _publish(lid, rec, d["switchbot"].get("model", "lock_ultra"), cli)
+
+
+def _on_event(ev: dict) -> None:
+    """A bridge node went offline: its lock is offline too (the node's last will is its own status topic)."""
+    if ev.get("kind") != "offline":
+        return
+    pm, dev = _pair(), core.DEVICES.get(ev.get("device"))
+    if pm is None or not isinstance(dev, dict):
+        return
+    names = pm._levels(dev)
+    for lid, rec in _bridges().items():
+        if rec.get("node") in names:
+            core.mqtt_pub(core.mqtt_client, f"switchbot/{lid}/availability", "offline", retain=True)
+
+
+core.ON_MQTT_CONNECT.append(_on_connect)
+core.ON_EVENT.append(_on_event)
+
+
 def _battery(v):
     try:
         return int(float(v))
@@ -105,7 +239,10 @@ def _health() -> list:
     rows = []
     for k in locks():
         rid, bat = "switchbot-" + k["id"], _battery(k["battery"])
-        if not k["online"]:
+        if not k["online"] and k.get("bridge"):
+            rows.append(core.health_row(rid, "bad", "SwitchBot lock", "{0}: the bridge or the lock is silent",
+                                        "Is the ESP bridge {1} online and near the lock?", (k["id"], k["bridge"])))
+        elif not k["online"]:
             rows.append(core.health_row(rid, "bad", "SwitchBot lock", "{0}: the bridge or the lock is silent",
                                         "Is the bridge running on its host?", (k["id"],), cmd="systemctl status switchbot-lock@{0}"))
         elif bat is not None and bat < LOW_BATTERY:

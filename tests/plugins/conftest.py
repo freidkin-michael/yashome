@@ -8,6 +8,8 @@ import shutil
 import sys
 import tempfile
 
+import pytest
+
 HERE = pathlib.Path(__file__).resolve().parent
 CORE = HERE.parent.parent
 _FIX = tempfile.mkdtemp(prefix="yashome-test-")
@@ -29,3 +31,12 @@ LOADED = app._load_plugins(CORE / "plugins", top="yashome_plugins")
 # as at a real start: the catch-all /plugins/<name>/<file> comes after the plug-ins' own routes
 _ASSETS = [r for r in app.app.router.routes if getattr(r, "path", "") == "/plugins/{name}/{path:path}"]
 app.app.router.routes[:] = [r for r in app.app.router.routes if r not in _ASSETS] + _ASSETS
+
+
+@pytest.fixture(autouse=True)
+def _plugin_api_aliases_stay_live():
+    """A monkeypatch of an alias (core.mqtt_pub) leaves the old object bound on the module after its undo, so a later
+    test's patch of the private name (_mqtt_pub) no longer shows through it. Drop such leftovers after each test."""
+    yield
+    for name in app.PLUGIN_API:
+        app.__dict__.pop(name, None)

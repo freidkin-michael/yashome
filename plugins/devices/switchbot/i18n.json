@@ -41,6 +41,7 @@
     "Jammed": "Заклинило",
     "door open": "дверь открыта",
     "door closed": "дверь закрыта",
-    "Found": "Найдено"
+    "Found": "Найдено",
+    "Is the ESP bridge {1} online and near the lock?": "Включён ли ESP-мост {1} и стоит ли он рядом с замком?"
   }
 }

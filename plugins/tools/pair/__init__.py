@@ -176,6 +176,35 @@ def make_account(node: str, reads=(), kind: str = "device") -> tuple:
     return user, a["password"]
 
 
+def grant(node: str, topics: list, give: bool = True) -> bool:
+    """A paired device's account dev-<node> also reads and writes these topics of a plug-in's own bus (an ESP lock bridge:
+    switchbot/<id>/#), or no longer (give False). The record keeps them for the broker's next start; the running broker
+    gets the role's ACLs replaced in place (modifyRole: the client keeps its link to the role).
+    False: no such device account, or refused."""
+    if not NODE_RE.fullmatch(node or "") or any(not isinstance(t, str) or t.split("/")[0] in RESERVED | {"", "#", "+", node}
+                                                 or t.startswith("$") for t in topics):
+        return False
+    user = f"dev-{node}"
+    with _lock:
+        lst = _load(ACCOUNTS) or []
+        a = next((x for x in lst if x.get("user") == user), None)
+        if a is None or a.get("kind", "device") != "device":
+            return False
+        before = list(a.get("topics") or [])
+        a["topics"] = [t for t in before if t not in topics] + (list(topics) if give else [])
+        if a["topics"] == before:
+            return True
+        _save(ACCOUNTS, lst)
+        try:
+            ok = _broker([{"command": "modifyRole", "rolename": user, "acls": _acls(a)}])
+            if not ok:
+                a["topics"] = before
+                _save(ACCOUNTS, lst)
+            return ok
+        finally:
+            _persist()
+
+
 def prepare(node: str, house_id: str = "", reads=(), kind: str = "device") -> dict:
     """What the pair request carries for this node: its account and its own OTA password (the house keeps the OTA password)."""
     user, password = make_account(node, reads, kind)

@@ -1,8 +1,10 @@
 """switchbot: a lock is a generic MQTT device on switchbot/<id>/; only the house token adds one, and only
 a SwitchBot device is replaced; the health rows; the bridge's settings, commands and state."""
 import importlib.util
+import json
 import os
 import pathlib
+import stat
 import sys
 import types
 
@@ -199,3 +201,104 @@ def test_a_lock_name_is_a_device_name(devices, monkeypatch):
     core.DEVICES["nm_gate"] = {"id": "nm_gate", "name": "Gate", "transport": "mqtt", "controls": []}
     assert c.put("/api/switchbot/locks/front_lock", headers=HOUSE, json={"name": " gate ", "model": "lock_ultra"}).status_code == 409
     assert c.put("/api/switchbot/locks/front_lock", headers=HOUSE, json={"name": "Yard\x07", "model": "lock_ultra"}).status_code == 400
+
+
+# ---------------------------------------------------------------- an ESP32 node as the bridge (made-up keys only)
+KEYS = {"mac": "00:11:22:33:44:55", "key_id": "A5", "key": "2B7E151628AED2A6ABF7158809CF4F3C"}
+
+
+@pytest.fixture
+def esp(devices, monkeypatch, tmp_path):
+    pm = sys.modules["yashome_plugins.pair"]
+    monkeypatch.setattr(pm, "ACCOUNTS", tmp_path / "mqtt_accounts.json")
+    monkeypatch.setattr(pm, "PAIRINGS", tmp_path / "pairings.json")
+    monkeypatch.setattr(me, "BRIDGES", tmp_path / "bridges.json")
+    sent, pub = [], []
+    monkeypatch.setattr(pm, "_broker", lambda commands, wait=5.0: sent.append(commands) or True)
+    monkeypatch.setattr(pm, "_persist", lambda: None)
+    rec = lambda cli, topic, payload=None, retain=False: pub.append((topic, payload, retain))
+    # only the real names: core.mqtt_pub / mqtt_client are aliases resolved on each use; patching an alias leaves it
+    # bound to the old function after the test and breaks the next plug-in's tests
+    monkeypatch.setattr(core, "_mqtt_pub", rec)
+    monkeypatch.setattr(core, "_mqtt_client", Broker())
+    for node in ("lockbridge-a1b2c3", "other-d4e5f6"):
+        pm.make_account(node)
+        pm._save(pm.PAIRINGS, {**(pm._load(pm.PAIRINGS) or {}), node: {"state": "paired"}})
+    sent.clear()
+    c = TestClient(core.app)
+    assert c.put("/api/switchbot/locks/gate_lock", headers=HOUSE, json={"name": "Yard", "model": "lock_ultra"}).status_code == 200
+    return c, pm, sent, pub
+
+
+def test_an_esp_node_gets_its_lock_and_keys_on_its_own_account(esp):
+    c, pm, sent, pub = esp
+    r = c.put("/api/switchbot/locks/gate_lock/bridge", headers=HOUSE, json={"node": "lockbridge-a1b2c3", **KEYS})
+    assert r.status_code == 200 and r.json() == {"id": "gate_lock", "node": "lockbridge-a1b2c3"}
+    acct = next(a for a in pm._load(pm.ACCOUNTS) if a["user"] == "dev-lockbridge-a1b2c3")
+    assert acct["topics"] == ["lockbridge-a1b2c3/#", "switchbot/gate_lock/#"]
+    role = next(x for cmds in sent for x in cmds if x["command"] == "modifyRole")
+    mine = [x["command"] for cmds in sent for x in cmds if x.get("rolename") == "dev-lockbridge-a1b2c3"]
+    assert mine == ["modifyRole"]   # the client keeps its role link: no delete+create+add
+    assert ("publishClientSend", "switchbot/gate_lock/#") in {(a["acltype"], a["topic"]) for a in role["acls"]}
+    hide = [x for cmds in sent for x in cmds if x["command"] == "addRoleACL"]
+    assert {(x["rolename"], x["topic"], x["allow"]) for x in hide} == {("devices", "switchbot/+/config", False)}
+    cfg = json.loads(next(p for t, p, keep in pub if t == "switchbot/gate_lock/config" and keep))
+    assert cfg == {"model": "lock_ultra", "mac": "00:11:22:33:44:55", "key_id": "a5", "key": KEYS["key"].lower()}
+    assert ("lockbridge-a1b2c3/switchbot/lock", "gate_lock", True) in pub
+    assert stat.S_IMODE(me.BRIDGES.stat().st_mode) == 0o600
+    listed = c.get("/api/switchbot", headers=HOUSE).json()
+    assert listed[0]["bridge"] == "lockbridge-a1b2c3" and "key" not in json.dumps(listed)       # never the keys
+
+
+def test_moving_the_bridge_keeps_the_keys_and_takes_the_old_node_s_rights(esp):
+    c, pm, sent, pub = esp
+    c.put("/api/switchbot/locks/gate_lock/bridge", headers=HOUSE, json={"node": "lockbridge-a1b2c3", **KEYS})
+    pub.clear()
+    assert c.put("/api/switchbot/locks/gate_lock/bridge", headers=HOUSE, json={"node": "other-d4e5f6"}).status_code == 200
+    old = next(a for a in pm._load(pm.ACCOUNTS) if a["user"] == "dev-lockbridge-a1b2c3")
+    assert old["topics"] == ["lockbridge-a1b2c3/#"] and ("lockbridge-a1b2c3/switchbot/lock", None, True) in pub
+    assert ("other-d4e5f6/switchbot/lock", "gate_lock", True) in pub
+    assert json.loads(pub[-2][1])["key"] == KEYS["key"].lower()
+    assert c.delete("/api/switchbot/locks/gate_lock/bridge", headers=HOUSE).status_code == 200
+    assert ("switchbot/gate_lock/config", None, True) in pub and ("switchbot/gate_lock/availability", "offline", True) in pub
+    assert me._bridges() == {}
+
+
+def test_a_bridge_needs_a_paired_node_good_keys_and_the_house_token(esp):
+    c, pm, sent, pub = esp
+    put = lambda body, h=HOUSE, lid="gate_lock": c.put(f"/api/switchbot/locks/{lid}/bridge", headers=h, json=body).status_code
+    assert put({"node": "stranger", **KEYS}) == 409
+    assert put({"node": "lockbridge-a1b2c3"}) == 400                                          # no keys known yet
+    assert put({"node": "lockbridge-a1b2c3", **KEYS, "key": "00"}) == 400
+    assert put({"node": "lockbridge-a1b2c3", **KEYS}, lid="nolock") == 404
+    assert put({"node": "lockbridge-a1b2c3", **KEYS}, h={}) == 401
+    assert not [p for p in pub if p[0].endswith("/config")] and not me._bridges()
+
+
+def test_a_bridge_node_going_offline_takes_its_lock_offline(esp, monkeypatch):
+    c, pm, sent, pub = esp
+    c.put("/api/switchbot/locks/gate_lock/bridge", headers=HOUSE, json={"node": "lockbridge-a1b2c3", **KEYS})
+    core.DEVICES["lockbridge"] = {"id": "lockbridge", "esphome_node": "lockbridge-a1b2c3", "controls": []}
+    pub.clear()
+    me._on_event({"kind": "offline", "device": "lockbridge"})
+    assert pub == [("switchbot/gate_lock/availability", "offline", True)]
+    pub.clear()
+    me._on_event({"kind": "online", "device": "lockbridge"})
+    me._on_event({"kind": "offline", "device": "lamp"})
+    assert pub == []
+
+
+def test_grant_never_touches_the_house_bus(esp):
+    _, pm, _, _ = esp
+    assert not pm.grant("lockbridge-a1b2c3", ["home/cmd/#"]) and not pm.grant("lockbridge-a1b2c3", ["#"])
+    assert not pm.grant("nobody", ["switchbot/x/#"])
+
+
+def test_the_move_script_sends_the_env_file_keys_for_the_node(tmp_path):
+    spec = importlib.util.spec_from_file_location("switchbot_to_esp", HOST / "switchbot-to-esp.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    env = tmp_path / "lock.env"
+    env.write_text("# made up\nSWITCHBOT_LOCK_MAC=00:11:22:33:44:55\nSWITCHBOT_LOCK_KEY_ID=a5\nSWITCHBOT_LOCK_ENC_KEY='" + "0" * 32 + "'\n")
+    assert mod.body(mod.read_env(str(env)), "lockbridge-a1b2c3") == \
+        {"node": "lockbridge-a1b2c3", "mac": "00:11:22:33:44:55", "key_id": "a5", "key": "0" * 32}
