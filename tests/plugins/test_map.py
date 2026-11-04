@@ -565,6 +565,21 @@ def test_names_of_things_json_move_to_their_devices_once_and_leave_the_file(mp, 
     assert core.DEVICES["zb_late"]["name"] == "Later" and json.loads((tmp_path / me.THINGS_FILE).read_text())["things"][-1] == {"dev": "zb_late"}
 
 
+def test_a_blaster_name_of_things_json_goes_through_the_ir_plugin_under_its_lock(mp, tmp_path, monkeypatch):
+    ir, saved = core.use("ir"), []
+    monkeypatch.setattr(ir, "BLASTERS", [{"node": "bl-a"}, {"node": "bl-b", "name": "Own"}, {"node": "bl-c"}])
+    monkeypatch.setattr(ir, "_save", lambda: saved.append(1))
+    monkeypatch.setattr(core, "_name_overrides", {})
+    monkeypatch.setitem(core.DEVICES, "card_c", {"id": "card_c", "name": "card_c", "transport": "mqtt", "controls": [], "ir_blaster": "bl-c"})
+    (tmp_path / me.THINGS_FILE).write_text(json.dumps({"things": [{"dev": "blaster:bl-a", "name": "Salon IR"}, {"dev": "blaster:bl-b", "name": "Other"},
+                                                                  {"dev": "blaster:bl-c", "name": "Bedroom IR"}, {"dev": "blaster:gone", "name": "Kept"}]}))
+    me._migrate_thing_names()
+    assert [b.get("name") for b in ir.BLASTERS] == ["Salon IR", "Own", None] and saved == [1]          # a nameless one takes it; its own stays
+    assert core.DEVICES["card_c"]["name"] == "Bedroom IR"                                              # a blaster with a card: the card is named
+    assert json.loads((tmp_path / me.THINGS_FILE).read_text())["things"] == [{"dev": "blaster:bl-a"}, {"dev": "blaster:bl-b"},
+                                                                           {"dev": "blaster:bl-c"}, {"dev": "blaster:gone", "name": "Kept"}]
+
+
 def test_a_thing_that_is_gone_leaves_the_map_with_its_links(mp):
     items = [{"id": "b1", "kind": "device", "dev": "blaster:t-9", "x": 0.5, "y": 0.5}, {"id": "l1", "kind": "load", "name": "Lamp", "type": "lamp", "x": 0.2, "y": 0.2}]
     d = me._load()

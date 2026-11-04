@@ -17,6 +17,8 @@ from pydantic import Field
 import app as core
 
 PLUGIN = {"name": "Device descriptions", "version": "0.1.0", "icon": "info"}
+# what a guest key may read (route paths as written below)
+GUEST_READ = ("/api/devices/{dev_id}/description",)
 
 MAX_WIRE = 24 * 1024            # a retained message, compressed
 MAX_DECODED = 64 * 1024         # a description after decompression

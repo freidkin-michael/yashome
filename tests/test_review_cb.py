@@ -315,6 +315,35 @@ class DiscoveryTopics(unittest.TestCase):
             (app._need_broker, app._esphome_discover, app._mqtt_devices_upsert,
              app._register_mqtt_device, app._mqtt_resubscribe_generic) = keep
 
+    def test_the_core_s_own_bus_is_refused_in_a_channel_and_in_availability(self):
+        # _node_topic_ok is the only guard: the topics of a node live in its controls, never on the entry
+        node = {"availability_topic": None, "model": None, "title": None, "controls": [
+            {"kind": "switch", "code": "ok", "state_topic": "n1/ok/state", "command_topic": "n1/ok/set"},
+            {"kind": "switch", "code": "st", "state_topic": "home/state/lamp", "command_topic": "n1/st/set"},
+            {"kind": "switch", "code": "cm", "state_topic": "n1/cm/state", "command_topic": "home/cmd/lamp"}]}
+        saved = []
+        keep = (app._need_broker, app._esphome_discover, app._mqtt_devices_upsert,
+                app._register_mqtt_device, app._mqtt_resubscribe_generic)
+        app._need_broker = lambda: None
+        app._esphome_discover = lambda: {"n1": node}
+        app._mqtt_devices_upsert = saved.append
+        app._register_mqtt_device = lambda e: e
+        app._mqtt_resubscribe_generic = lambda: 0
+        try:
+            self.assertEqual(app.esphome_add(app.EsphomeAdd(node="n1", id="t_n1", force=True))["controls"], ["ok"])
+            self.assertEqual([c["code"] for c in saved[0]["controls"]], ["ok"])
+            with self.assertRaises(app.HTTPException) as e:
+                app.esphome_add(app.EsphomeAdd(node="n1", id="t_n1", codes=["st", "cm"], force=True))
+            self.assertEqual(e.exception.status_code, 400)
+            node["availability_topic"] = "home/state/n1"
+            with self.assertRaises(app.HTTPException) as e:
+                app.esphome_add(app.EsphomeAdd(node="n1", id="t_n1", force=True))
+            self.assertIn("availability", e.exception.detail)
+            self.assertEqual(len(saved), 1)
+        finally:
+            (app._need_broker, app._esphome_discover, app._mqtt_devices_upsert,
+             app._register_mqtt_device, app._mqtt_resubscribe_generic) = keep
+
 
 
 

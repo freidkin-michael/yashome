@@ -34,6 +34,9 @@ from starlette.concurrency import run_in_threadpool
 import app as core
 
 PLUGIN = {"name": "IR remotes", "version": "1.0.0", "icon": "ir"}
+# what a guest key may read (route paths as written below) and, with no_locks, use (group 1 = a device id)
+GUEST_READ = ("/api/ir/remotes", "/api/ir/appliances")
+GUEST_USE = (r"^/api/ir/remotes/([^/]+)/buttons/[^/]+/send$",)
 
 TRANSPORT = "ir"
 PROTOS = ("ir", "rf")
@@ -140,6 +143,22 @@ def _blaster_device(node):
     if _blaster(node) is None:
         return None
     return next((did for did, d in list(core.DEVICES.items()) if d.get("ir_blaster") == node and not _own_blaster(did)), None)
+
+
+def blaster_take_name(node: str, name: str):
+    """For another plug-in (the map's old names): the device that fronts this blaster -> ("device", its id), so the caller names
+    that device; else the blaster keeps `name` when it has none -> ("blaster", None); no such blaster -> None. Under the lock."""
+    with _lock:
+        b = _blaster(node)
+        if b is None:
+            return None
+        did = _blaster_device(node)
+        if did:
+            return "device", did
+        if not b.get("name"):
+            b["name"] = name
+            _save()
+        return "blaster", None
 
 
 def _blaster_name(node) -> str:

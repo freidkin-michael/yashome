@@ -16,6 +16,8 @@ from .. import tv as tv_plugin         # the remote's keys (file requires: tv)
 from ..tv import tvbase
 
 PLUGIN = {"name": "LG webOS TV", "version": "1.0.0", "icon": "tv", "menu_group": "devices"}
+# what a guest key may read (route paths as written below)
+GUEST_READ = ("/api/webos/tvs/{dev_id}/lists",)
 
 DATA = core.plugin_data("webos")
 DEVICES_PATH = DATA / "devices.json"

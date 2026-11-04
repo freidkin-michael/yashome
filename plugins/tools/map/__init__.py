@@ -1373,22 +1373,18 @@ def _migrate_thing_names():
     named = [t for t in things if t.get("name") and not str(t.get("dev", "")).startswith("panel:")]
     if not named:
         return
-    ir = sys.modules.get("yashome_plugins.ir")
+    take = getattr(core.use("ir"), "blaster_take_name", None)
     gone = 0
     for t in named:
         dev, name = str(t.get("dev") or ""), str(t["name"]).strip()
         d = core.DEVICES.get(dev)
-        if dev.startswith("blaster:") and ir is not None:
-            b = ir._blaster(dev[len("blaster:"):])
-            did = ir._blaster_device(b["node"]) if b is not None else None
-            d, dev = (core.DEVICES.get(did), did) if did else (None, dev)
-            if b is not None and not did:
-                if not b.get("name"):
-                    b["name"] = name
-                    ir._save()
+        if dev.startswith("blaster:") and take is not None:
+            got = take(dev[len("blaster:"):], name)                  # the IR plug-in names its own blaster, under its lock
+            if got and got[0] == "blaster":
                 t.pop("name")
                 gone += 1
                 continue
+            d, dev = (core.DEVICES.get(got[1]), got[1]) if got else (None, dev)
         if d is not None:
             if not d.get("name") or d.get("name") == dev:
                 core.set_device_name(dev, name)

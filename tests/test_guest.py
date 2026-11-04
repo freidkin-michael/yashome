@@ -251,8 +251,10 @@ def test_a_guest_never_reads_cameras_history_or_the_network(monkeypatch):
     for path in ("/api/cameras", "/api/camera/x/snapshot", "/api/history", "/api/voice/satellites", "/api/zigbee/devices",
                  "/api/computers", "/api/backups", "/api/panels/apk"):
         assert not allowed("view", "GET", path) and not allowed("no_locks", "GET", path), path
-    for path in ("/api/devices", "/api/rooms", "/api/map", "/api/weather"):
+    for path in ("/api/devices", "/api/rooms", "/api/favorites", "/api/house", "/api/devices/forgotten_lamp/status"):
         assert allowed("view", "GET", path), path
+    for path in ("/api/health/report", "/api/devices/forgotten", "/api/devices/merge-plan", "/api/wiring"):
+        assert not allowed("view", "GET", path) and not allowed("no_locks", "GET", path), path
 
 
 def test_a_radar_s_gate_setting_is_no_lock(monkeypatch):
@@ -292,3 +294,111 @@ class Flood(unittest.TestCase):
     def test_a_closed_door_takes_no_request_and_tells_nobody(self):
         app._guest_cfg["accept"] = False
         assert self.ask("198.51.100.7").status_code == 403 and self.told == []
+
+
+def _fake_plugin(name, **attrs):
+    """A plug-in module outside the core (as the loader names one: top.name) with the attributes given."""
+    import types
+    mod = types.ModuleType(f"t_guestfake.{name}")
+    mod.__dict__.update(attrs)
+    sys.modules[mod.__name__] = mod
+    return mod
+
+
+def _fake_route(mod, method, path, use=False):
+    def endpoint():
+        return {"ok": True}
+    endpoint.__module__ = mod.__name__
+    endpoint.__name__ = endpoint.__qualname__ = f"fake_{method.lower()}_{len(app.app.router.routes)}"
+    getattr(app.app, method.lower())(path)(endpoint)
+    if use:
+        app.use_route(endpoint)
+    return endpoint
+
+
+class GuestPluginRoutes(unittest.TestCase):
+    """Default-deny: a plug-in route is the guest's only when its own plug-in lists it (GUEST_READ, GUEST_USE)."""
+    def setUp(self):
+        self.saved = (app.DASHBOARD_TOKEN, app.RESTRICTED, list(app.app.router.routes), dict(app.DEVICES))
+        app.DASHBOARD_TOKEN, app.RESTRICTED = HOUSE, False
+        app._guest_keys.clear()
+        app.DEVICES["bolt"] = device("bolt", [{"kind": "switch", "code": "state"}], category="lock")
+        self.new = _fake_plugin("newbie")
+        self.marked = _fake_plugin("marked", GUEST_READ=("/api/marked/{x}", "/api/newbie"),
+                                   GUEST_USE=(r"^/api/marked/([^/]+)/press$", r"^/api/marked/setup$", r"^/api/newbie/do$"))
+        _fake_route(self.new, "GET", "/api/newbie")
+        _fake_route(self.new, "POST", "/api/newbie/do", use=True)
+        _fake_route(self.marked, "GET", "/api/marked/{x}")
+        _fake_route(self.marked, "GET", "/api/marked/x/secret")
+        _fake_route(self.marked, "POST", "/api/marked/{x}/press", use=True)
+        _fake_route(self.marked, "POST", "/api/marked/setup")              # not a use_route: GUEST_USE alone is no key
+        self.c = TestClient(app.app)
+
+    def tearDown(self):
+        app.DASHBOARD_TOKEN, app.RESTRICTED = self.saved[0], self.saved[1]
+        app.app.router.routes[:] = self.saved[2]
+        app.DEVICES.clear(); app.DEVICES.update(self.saved[3])
+        app._guest_keys.clear()
+        for m in ("t_guestfake.newbie", "t_guestfake.marked"):
+            sys.modules.pop(m, None)
+
+    def key(self, scope):
+        import hashlib
+        tok = "yg_" + scope + "-plugin-test-key-0123456789abcdef"
+        app._guest_keys[scope] = {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "scope": scope,
+                                  "expires": time.time() + 600}
+        return tok
+
+    def test_an_unknown_plugin_route_is_hidden_from_a_guest(self):
+        for scope in ("view", "no_locks"):
+            tok = self.key(scope)
+            self.assertEqual(self.c.get("/api/newbie", headers=bearer(tok)).status_code, 403, scope)
+            self.assertEqual(self.c.post("/api/newbie/do", headers=bearer(tok)).status_code, 403, scope)
+        self.assertEqual(self.c.get("/api/newbie", headers=bearer(HOUSE)).status_code, 200)
+        self.assertFalse(app._guest_allowed("view", "GET", "/api/no/such/route"))
+
+    def test_a_marked_plugin_route_is_visible_and_only_that_one(self):
+        tok = self.key("view")
+        self.assertEqual(self.c.get("/api/marked/a", headers=bearer(tok)).status_code, 200)
+        self.assertNotIn(self.c.head("/api/marked/a", headers=bearer(tok)).status_code, (401, 403))
+        self.assertEqual(self.c.get("/api/marked/x/secret", headers=bearer(tok)).status_code, 403)
+        self.assertEqual(self.c.post("/api/marked/a/press", headers=bearer(tok)).status_code, 403)   # view never uses
+
+    def test_a_no_locks_guest_uses_a_listed_use_route_but_never_a_lock(self):
+        tok = self.key("no_locks")
+        self.assertEqual(self.c.post("/api/marked/lamp/press", headers=bearer(tok)).status_code, 200)
+        self.assertEqual(self.c.post("/api/marked/bolt/press", headers=bearer(tok)).status_code, 403)
+        self.assertEqual(self.c.post("/api/marked/setup", headers=bearer(tok)).status_code, 403)
+
+    def test_a_plugin_cannot_open_another_plugin_s_route_or_a_hidden_core_one(self):
+        tok = self.key("no_locks")
+        self.assertEqual(self.c.get("/api/newbie", headers=bearer(tok)).status_code, 403)      # listed by "marked"
+        self.assertEqual(self.c.post("/api/newbie/do", headers=bearer(tok)).status_code, 403)
+        self.marked.GUEST_READ += ("/api/wiring",)
+        self.assertFalse(app._guest_allowed("view", "GET", "/api/wiring"))
+
+    def test_a_core_endpoint_under_a_plugin_s_path_is_that_plugin_s(self):
+        saved = list(app.PLUGINS)
+        app.PLUGINS.append({"id": "ownme"})
+        own = _fake_plugin("ownme")
+        sys.modules["yashome_plugins.ownme"] = own
+        try:
+            ep = _fake_route(self.new, "GET", "/api/ownme/list")
+            ep.__module__ = app.__name__                                   # as a core helper registers it
+            self.assertFalse(app._guest_allowed("view", "GET", "/api/ownme/list"))
+            self.assertFalse(app._guest_allowed("view", "GET", "/plugins/ownme/secret.txt"))
+            own.GUEST_READ = ("/api/ownme/list",)
+            self.assertTrue(app._guest_allowed("view", "GET", "/api/ownme/list"))
+            if any(getattr(r, "path", "") == "/plugins/{name}/{path:path}" for r in app.app.router.routes):
+                self.assertTrue(app._guest_allowed("view", "GET", "/plugins/ownme/ui.js"))   # a public file of it
+        finally:
+            app.PLUGINS[:] = saved
+            sys.modules.pop("yashome_plugins.ownme", None)
+
+    def test_a_bare_string_or_a_broken_pattern_opens_no_more_than_it_names(self):
+        self.new.GUEST_READ = "/api/newbie/x"                 # a string, not a tuple: no substring match
+        self.new.GUEST_USE = ("(", 5)
+        self.assertFalse(app._guest_allowed("view", "GET", "/api/newbie"))
+        self.assertFalse(app._guest_allowed("no_locks", "POST", "/api/newbie/do"))
+        self.new.GUEST_READ = "/api/newbie"
+        self.assertTrue(app._guest_allowed("view", "GET", "/api/newbie"))

@@ -16,6 +16,8 @@ from .. import tv as tv_plugin         # the remote's keys (file requires: tv)
 from ..tv import tvbase
 
 PLUGIN = {"name": "Samsung TV", "version": "1.0.0", "icon": "tv", "menu_group": "devices"}
+# what a guest key may read (route paths as written below)
+GUEST_READ = ("/api/tizen/tvs/{dev_id}/apps",)
 TRANSPORT = "tizen"
 TOKENS_PATH = core.plugin_state_file("tizen", "tokens.json")
 POLL_S, IDLE_POLL_S, IDLE_AFTER_S = 10, 60, 600     # a TV off for 10 min is asked once a minute

@@ -30,6 +30,10 @@ import app as core
 from . import _sources as src
 
 PLUGIN = {"name": "Player", "version": "1.1.0", "icon": "play"}
+# what a guest key may read (route paths as written below) and, with no_locks, use (group 1 = a device id)
+GUEST_READ = ("/api/player", "/api/player/sources", "/api/player/search", "/api/player/info",
+              "/api/player/poster", "/api/player/recent")
+GUEST_USE = (r"^/api/player/.+$",)
 
 ROLE = "player"
 STATE_TTL = 2.0                    # a player's state is asked again after this

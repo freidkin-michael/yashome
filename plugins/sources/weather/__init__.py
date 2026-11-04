@@ -20,6 +20,8 @@ from pydantic import Field
 import app as core
 
 PLUGIN = {"name": "Weather", "version": "2.0.0", "icon": "cloud"}
+# what a guest key may read (route paths as written below)
+GUEST_READ = ("/api/weather",)
 
 TOPIC = "home/weather"                    # the ESP panels read this retained topic
 EVERY = 900

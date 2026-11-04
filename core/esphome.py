@@ -510,8 +510,6 @@ def esphome_add(body: EsphomeAdd):
         entry["availability_topic"] = n["availability_topic"]
         entry["payload_online"] = "online"
         entry["payload_offline"] = "offline"
-    if any(_own_topic(entry.get(t)) for t in ("state_topic", "command_topic", "availability_topic")):
-        raise HTTPException(400, "a device topic under home/state/ or home/cmd/ is the backend's own bus")
     _mqtt_devices_upsert(entry)
     _register_mqtt_device(entry)
     subscribed = _mqtt_resubscribe_generic()

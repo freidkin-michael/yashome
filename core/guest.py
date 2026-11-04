@@ -152,31 +152,63 @@ def lock_reach() -> tuple:
     return devs, rules
 
 
-# what a no_locks key may change: a device, its timer, the player, an IR button, a favourite; never one
-# lock_reach names. Rules, bindings, voice and any other route could reach a lock: refused.
+# what a no_locks key may change on a core route: a device, its timer, a favourite; never one lock_reach names.
+# Rules, bindings, voice and any other route could reach a lock: refused. A plug-in lists its own (GUEST_USE).
 _GUEST_USE = (re.compile(r"^/api/devices/([^/]+)/control$"), re.compile(r"^/api/automation/([^/]+)/[^/]+$"),
-              re.compile(r"^/api/ir/remotes/([^/]+)/buttons/[^/]+/send$"), re.compile(r"^/api/player/.+$"),
               re.compile(r"^/api/favorites/.+$"))
 
 
-# never for a guest, reading included: cameras, who came and went, voice, the network and the house's machinery
-_GUEST_HIDDEN = ("/api/guest", "/api/family", "/api/signin", "/api/camera", "/api/cameras", "/api/history", "/api/voice",
-                 "/api/helper", "/api/build", "/api/computers", "/api/esphome", "/api/fwgen", "/api/pair", "/api/nfc",
-                 "/api/zigbee", "/api/backups", "/api/wiring", "/api/touchmouse", "/api/panels", "/api/stats",
-                 "/plugins/cameras/", "/plugins/zigbee/ui/")
+# core routes never for a guest, reading included: who lets people in, the helper, the house's machinery and
+# the admin's own views (the health report names addresses and faults); each one with what lies under it
+_GUEST_HIDDEN = ("/api/guest", "/api/signin", "/api/helper", "/api/esphome", "/api/backups", "/api/wiring",
+                 "/api/health/report", "/api/devices/forgotten", "/api/devices/merge-plan")
+
+
+def _guest_route(method: str, path: str):
+    """(route, plug-in module or None for a core route) routing hands this request to; (None, None) if none.
+    A plug-in route: its endpoint lives outside the core, or a core endpoint answers under /api/<id> or
+    /plugins/<id> of a loaded plug-in (only plugin_asset's public files stay core). Its package says what guests get."""
+    r = _matched_route({"type": "http", "path": path, "root_path": "", "headers": [], "query_string": b"",
+                        "method": "GET" if method == "HEAD" else method})
+    if r is None:
+        return None, None
+    mod = getattr(getattr(r, "endpoint", None), "__module__", None) or ""
+    if mod != __name__:
+        return r, sys.modules.get(".".join(mod.split(".")[:2])) or False
+    seg = path.split("/")
+    owner = seg[2] if len(seg) > 2 and seg[1] in ("api", "plugins") and any(m["id"] == seg[2] for m in PLUGINS) else ""
+    if not owner or (r.endpoint is plugin_asset and _OPEN_ASSET.match(path)):
+        return r, None
+    return r, sys.modules.get(f"{_PLUGIN_PKG}.{owner}") or False
+
+
+def _guest_list(plugin, name: str) -> tuple:
+    """A plug-in's GUEST_READ / GUEST_USE as a tuple of strings; one bare string counts as one entry."""
+    v = getattr(plugin, name, ()) or ()
+    if isinstance(v, str):
+        return (v,)
+    return tuple(x for x in v if isinstance(x, str)) if isinstance(v, (tuple, list, set)) else ()
 
 
 def _guest_allowed(scope: str, method: str, path: str) -> bool:
-    if path.startswith(_GUEST_HIDDEN):
+    """Default-deny for plug-ins: a guest reads a plug-in route only if the plug-in lists its path in GUEST_READ,
+    and a no_locks guest uses one only if it is a use_route matching a GUEST_USE pattern (group 1 = a device id)."""
+    if any(path == h or path.startswith(h + "/") for h in _GUEST_HIDDEN):
         return False
-    if method in ("GET", "HEAD"):
-        return True
     if method == "WS":
         return path == "/ws"
+    route, plugin = _guest_route(method, path)
+    if route is None:
+        return False
+    if method in ("GET", "HEAD"):
+        return plugin is None or route.path in _guest_list(plugin, "GUEST_READ")
     if scope != "no_locks" or not is_use_route(method, path):
         return False
-    for rx in _GUEST_USE:
-        m = rx.match(path)
+    for rx in _GUEST_USE if plugin is None else _guest_list(plugin, "GUEST_USE"):
+        try:
+            m = re.match(rx, path)
+        except re.error:                          # a broken pattern of a plug-in opens nothing
+            continue
         if m:
             return not (m.groups() and m.group(1) in lock_reach()[0])
     return False
