@@ -11,7 +11,6 @@ import io
 import ipaddress
 import os
 import re
-import sys
 import tarfile
 
 from fastapi import HTTPException, Request
@@ -31,7 +30,7 @@ core.SETTINGS_SECTIONS[SECTION] = lambda: _receivers
 core.DEVICE_FIELDS.append("touchmouse")
 def _found() -> list:
     """The receivers the house's one broadcast found (the computers plug-in: discovered()), as (host, port, its name)."""
-    m = sys.modules.get("yashome_plugins.computers")
+    m = core.use("computers")
     if not m:
         return [], {}
     try:

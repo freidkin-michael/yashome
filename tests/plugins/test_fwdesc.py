@@ -295,7 +295,7 @@ def test_a_device_this_house_paired_makes_its_own_build_record_and_another_does_
     """No builder registration needed: the description of a device the house paired itself becomes its build record;
     an unpaired device stays "not from this house", and a description that does not match its hash never counts."""
     import types
-    monkeypatch.setitem(sys.modules, "yashome_plugins.pair", types.SimpleNamespace(ota_password=lambda n: "x" if n == "node-a" else None))
+    monkeypatch.setitem(core.PROVIDED, "pair", types.SimpleNamespace(ota_password=lambda n: "x" if n == "node-a" else None))
     d = desc("node-a")
     feed("node-a", d)
     assert json.loads((fw / "devices" / "node-a.json").read_text())["build_known"] is True

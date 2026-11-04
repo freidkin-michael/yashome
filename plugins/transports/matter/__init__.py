@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 import re
-import sys
 import threading
 import time
 
@@ -184,7 +183,7 @@ def call_sync(command: str, timeout: float = CALL_S, **args):
 
 # ---- the Thread dataset: from plug-in thread, to the controller only ----
 def _thread_dataset() -> str:
-    m = sys.modules.get("yashome_plugins.thread")
+    m = core.use("thread")
     try:
         v = m.dataset() if m is not None and hasattr(m, "dataset") else ""
     except Exception:  # noqa: BLE001 - no network kept: Thread devices wait for one
@@ -501,7 +500,7 @@ core.ASYNC_CONTROL[TRANSPORT] = control_async
 
 # ---- the controller's computer and the helper's tunnel ----
 def _controllers() -> list:
-    pcs = sys.modules.get("yashome_plugins.computers")
+    pcs = core.use("computers")
     return pcs.with_role(ROLE) if pcs else []
 
 

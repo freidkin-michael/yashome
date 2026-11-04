@@ -12,7 +12,6 @@ import ipaddress
 import json
 import os
 import re
-import sys
 import threading
 import time
 
@@ -158,7 +157,7 @@ def _view() -> dict:
 
 
 def _mod(plugin: str):
-    return sys.modules.get(f"yashome_plugins.{plugin}")
+    return core.use(plugin)
 
 
 def _build_active():

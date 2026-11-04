@@ -7,7 +7,6 @@ import hmac
 import json
 import os
 import re
-import sys
 import threading
 import time
 import zlib
@@ -211,7 +210,7 @@ def _changes(node: str, old: dict, desc: dict) -> dict:
 
 def _paired_here(node: str) -> bool:
     """The plug-in pair has a record of this node: the house paired it (its account and OTA password are the house's)."""
-    pm = sys.modules.get("yashome_plugins.pair")
+    pm = core.use("pair")
     try:
         return bool(pm and pm.ota_password(node))
     except Exception:                                        # noqa: BLE001 - no pair plug-in data: not paired here

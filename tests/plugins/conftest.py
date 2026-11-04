@@ -40,3 +40,14 @@ def _plugin_api_aliases_stay_live():
     yield
     for name in app.PLUGIN_API:
         app.__dict__.pop(name, None)
+
+
+@pytest.fixture(autouse=True)
+def _provided_stays_as_loaded():
+    """core.PROVIDED is the process's one door between plug-ins: a test that loads a plug-in (the example) or offers
+    one leaves it as it found it, so a later test never meets another test's fake."""
+    keep = dict(app.PROVIDED)
+    yield
+    app.PROVIDED.clear()
+    app.PROVIDED.update(keep)
+

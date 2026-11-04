@@ -1185,7 +1185,7 @@ def map_phones(request: Request):
     """[{uid, name, room_id}]: the phones the family plug-in placed in a room by the beacons they hear (its public
     phones_in_rooms, fresh only): the map draws each in its room. The house's own memory, never the cloud list."""
     _owner(request)
-    rooms = getattr(sys.modules.get("yashome_plugins.family"), "phones_in_rooms", None)
+    rooms = getattr(core.use("family"), "phones_in_rooms", None)
     return list(rooms(time.time())) if callable(rooms) else []
 
 

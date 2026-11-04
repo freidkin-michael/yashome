@@ -9,7 +9,6 @@ import ipaddress
 import json
 import os
 import re
-import sys
 import threading
 import time
 import urllib.error
@@ -157,7 +156,7 @@ def _ctl(r: dict, cmd: str, timeout=30, **kw) -> dict:
 
 
 def _computers():
-    return sys.modules.get("yashome_plugins.computers")
+    return core.use("computers")
 
 
 def _list() -> list:
@@ -667,7 +666,7 @@ def _candidates() -> dict:
 def _auto_pair(started: float) -> None:
     """While a pairing is open (and AUTO_PAIR_AFTER_S after): a Yash node that joined is on Thread but not on the broker;
     each SRP host that is not online and not a name the house has gets the pair request once."""
-    pm, broker = sys.modules.get("yashome_plugins.pair"), (os.environ.get("BIND_ADDRESS") or "").strip()
+    pm, broker = core.use("pair"), (os.environ.get("BIND_ADDRESS") or "").strip()
     if pm is None or not broker or broker in ("0.0.0.0", "::"):
         core.log.warning("[thread] no automatic pairing: the plug-in pair or BIND_ADDRESS is missing")
         return

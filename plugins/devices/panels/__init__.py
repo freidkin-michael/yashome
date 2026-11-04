@@ -18,7 +18,6 @@ import re
 import secrets
 import socket
 import struct
-import sys
 import threading
 import time
 from typing import List, Literal, Optional
@@ -1353,7 +1352,7 @@ def _panel_cameras() -> dict:
     return out
 
 
-_cameras = sys.modules.get(__name__.rsplit(".", 1)[0] + ".cameras")
+_cameras = core.use("cameras")                 # loaded before this one: the file `after`
 if _cameras is not None and hasattr(_cameras, "register_source"):
     _cameras.register_source(_panel_cameras)
 
@@ -1437,7 +1436,7 @@ def _launcher_dir():
 
 def _app():
     """The Home Panel launcher's build (the build plug-in's AppBuild): key and APK in plugin-state/panels/."""
-    mod = sys.modules.get(__package__.rsplit(".", 1)[0] + ".build")
+    mod = core.use("build")
     if mod is None:
         raise HTTPException(503, "the build plug-in is off: PLUGINS in .env needs build (and a computer with the Android app builder)")
     if _app_holder.get("mod") is not mod:

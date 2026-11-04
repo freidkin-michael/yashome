@@ -73,6 +73,7 @@ def _load_plugins(pdir: "Path | None" = None, top: str = _PLUGIN_PKG) -> list:
                         "icon": str(meta.get("icon") or ""), "menu_group": str(meta.get("menu_group") or ""), "menu": meta.get("menu") is not False,
                         "required_by": why.get(name)})
         PLUGIN_PATHS[name] = q
+        PROVIDED.setdefault(name, mod)      # what it did not narrow with core.provide: its public names (core.use)
         loaded.append(name)
         log.info(f"[plugins] {name} loaded")
     return loaded
@@ -205,4 +206,4 @@ __all__ = sorted(PLUGIN_API) + ["app", "log", "DEVICES", "get_status", "get_room
                                 "extend_device", "drop_part", "aliases", "merged", "merge_plan", "PARTS",
                                 "control", "ControlBody", "MQTT_HOST", "MQTT_PORT", "MQTT_NAMESPACES", "CHECKOUT",
                                 "wiring", "wiring_put", "wiring_edit", "wiring_postponed", "wiring_owns", "WiringBroken", "wake_on_lan", "hostsock",
-                                "PLUGIN_API"] + list(_HOOK_LISTS) + list(_HOOK_DICTS)
+                                "provide", "use", "PLUGIN_API"] + list(_HOOK_LISTS) + list(_HOOK_DICTS)

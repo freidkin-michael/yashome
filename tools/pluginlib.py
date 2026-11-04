@@ -35,20 +35,29 @@ def discover(bases) -> tuple:
     return found, dup
 
 
-def read_requires(q: Path) -> list:
-    """The file `requires`: one plug-in name per line, # comments; ValueError when unusable."""
-    f = Path(q) / "requires"
+def read_requires(q: Path, fname: str = "requires") -> list:
+    """The file `requires` (or `after`): one plug-in name per line, # comments; ValueError when unusable."""
+    f = Path(q) / fname
     if not f.is_file():
         return []
     try:
         lines = f.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError) as e:
-        raise ValueError(f"requires: {type(e).__name__}") from None
+        raise ValueError(f"{fname}: {type(e).__name__}") from None
     names = [ln.split("#", 1)[0].strip() for ln in lines]
     wrong = [n for n in names if n and not NAME.match(n)]
     if wrong:
-        raise ValueError(f"requires: {wrong[0]!r} is not one plug-in name per line")
+        raise ValueError(f"{fname}: {wrong[0]!r} is not one plug-in name per line")
     return [n for n in dict.fromkeys(names) if n and n != Path(q).name]
+
+
+def read_after(q: Path) -> list:
+    """The file `after`: plug-ins that load first WHEN they load; unlike `requires` it brings none in. An unusable file
+    orders nothing (a plug-in still loads)."""
+    try:
+        return read_requires(q, "after")
+    except ValueError:
+        return []
 
 
 def requirements(found: list) -> tuple:
@@ -107,15 +116,17 @@ def circles(names, reqs: dict) -> set:
 
 
 def order(found: list, reqs: dict) -> tuple:
-    """Alphabetical, a requirement before what requires it; and every name that sits in a circle."""
+    """Alphabetical, a requirement (or an `after` name) before what names it; and every name that sits in a circle of
+    requirements (an `after` loop only keeps the alphabetical order)."""
     by_name = {q.name: q for q in found}
+    after = {q.name: read_after(q) for q in found}
     out, done, busy = [], set(), set()
 
     def visit(q):
         if q.name in done or q.name in busy:
             return
         busy.add(q.name)
-        for dep in reqs.get(q.name, ()):
+        for dep in list(reqs.get(q.name, ())) + after[q.name]:
             if dep in by_name:
                 visit(by_name[dep])
         busy.discard(q.name)

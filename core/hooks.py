@@ -52,6 +52,7 @@ USE_ROUTES: dict = {}   # id -> route a person of the house uses (use_route): wh
 # restricted mode (YASHOME_RESTRICTED=1, the older YASHOME_DEMO=1 too; the public demo): a route runs only when
 # RESTRICTED_ALLOW names it (the plug-in that turns the mode on fills it), all else is 403
 RESTRICTED = ((os.environ.get("YASHOME_RESTRICTED") or os.environ.get("YASHOME_DEMO")) or "").strip() == "1"
+PROVIDED: dict = {}                # plug-in id -> what it offers other plug-ins (core.provide / core.use): the only door between them
 RESTRICTED_ALLOW: dict = {}        # (method, route path) -> "view" (anyone signed in) | "control" (the guest in control); method WS for a WebSocket
 RESTRICTED_ROLE: list = []         # fn(token, method, path) -> "view" | "control" | None: the demo session behind a token
 RESTRICTED_CHECKS: list = []       # fn(method, route path, path params, body bytes) -> why it is refused | None: limits on what a guest stores
@@ -186,3 +187,18 @@ PERIODIC_KEEP_S = 86400.0          # a learned flag not confirmed for this long 
 STATUS_CACHE_SAVE_DEBOUNCE = 10.0  # batch status-cache writes to disk
 
 EVENTS_MAX = 20
+
+
+def provide(name: str, api) -> None:
+    """A plug-in offers other plug-ins its public functions: core.provide("<its id>", types.SimpleNamespace(f=f, ...)).
+    Others reach it only by core.use(name), never through sys.modules or its _private names (tests/test_plugin_api).
+    A name another plug-in already offers is refused (ValueError: the plug-in fails to load and is taken back)."""
+    if name in PROVIDED and PROVIDED[name] is not api:
+        raise ValueError(f"core.provide: {name!r} is offered by another plug-in already")
+    PROVIDED[name] = api
+
+
+def use(name: str):
+    """What plug-in `name` provides, or None when it is off, failed to load or offers nothing."""
+    return PROVIDED.get(name)
+

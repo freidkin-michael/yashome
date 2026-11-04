@@ -145,7 +145,7 @@ class FakeBuild:
 def build(house, monkeypatch):
     """A build plug-in and a helper that takes runs and tunnels (it keeps the tunnels it was given)."""
     b = FakeBuild()
-    monkeypatch.setitem(sys.modules, "yashome_plugins.build", b)
+    monkeypatch.setitem(core.PROVIDED, "build", b)
     orig = core._helper
     tunnels = {}
 
@@ -243,7 +243,7 @@ def test_the_app_builder_goes_beside_a_build_server(house, build):
 def test_the_tunnels_follow_the_servers_in_use_after_a_helper_restart(house, build, monkeypatch):
     house.post("/api/computers", headers=HOUSE, json={"host": "192.0.2.61"})
     v = FakeVoice()
-    monkeypatch.setitem(sys.modules, "yashome_plugins.voice", v)
+    monkeypatch.setitem(core.PROVIDED, "voice", v)
     build.remote = "192.0.2.61"                                       # in use, but the helper lost its tunnels
     me._sync_tunnels()
     assert build.tunnels["build"]["host"] == "192.0.2.61" and "tts" not in build.tunnels
@@ -281,7 +281,7 @@ class FakeVoice:
 
 def test_the_tts_service_goes_to_a_computer_with_no_key_and_the_house_hands_its_files_on(house, build, monkeypatch):
     v = FakeVoice()
-    monkeypatch.setitem(sys.modules, "yashome_plugins.voice", v)
+    monkeypatch.setitem(core.PROVIDED, "voice", v)
     monkeypatch.setenv("COMPOSE_PROFILES", "build,voice")
     house.post("/api/computers", headers=HOUSE, json={"host": "192.0.2.61"})
     house.post("/api/computers", headers=HOUSE, json={"host": "192.0.2.10"})
@@ -304,7 +304,7 @@ def test_the_tts_service_goes_to_a_computer_with_no_key_and_the_house_hands_its_
 def test_the_big_model_runs_on_a_computer_through_the_house_tunnel(house, build, monkeypatch, tmp_path):
     v = FakeVoice()
     v._cfg = {"config": {"big_model": "qwen3:14b"}}
-    monkeypatch.setitem(sys.modules, "yashome_plugins.voice", v)
+    monkeypatch.setitem(core.PROVIDED, "voice", v)
     monkeypatch.setattr(me, "LLM_TARGET", tmp_path / "llm.json")
     house.post("/api/computers", headers=HOUSE, json={"host": "192.0.2.61"})
     house.post("/api/computers", headers=HOUSE, json={"host": "192.0.2.10"})
@@ -327,7 +327,7 @@ def test_the_big_model_runs_on_a_computer_through_the_house_tunnel(house, build,
 
 
 def test_yashgen_moves_to_a_computer_and_back_through_the_host_piece(house, build, monkeypatch, tmp_path):
-    monkeypatch.setitem(sys.modules, "yashome_plugins.fwgen", type(sys)("fwgen"))
+    monkeypatch.setitem(core.PROVIDED, "fwgen", type(sys)("fwgen"))
     monkeypatch.setattr(me, "YASHGEN_TARGET", tmp_path / "yashgen.json")
     monkeypatch.setenv("YASHGEN_SRC", "/home/someone/fwgen")
     for h in ("192.0.2.61", "192.0.2.10", "192.0.2.33"):

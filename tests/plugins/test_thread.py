@@ -359,7 +359,7 @@ def test_one_button_pairing_uses_the_public_code_and_pairs_the_new_yash_node_ove
                                                                    "ota_password": rec["ota_password"]},
                                pair_with=undelivered)
     monkeypatch.setattr(core, "_helper", helper)
-    monkeypatch.setitem(sys.modules, "yashome_plugins.pair", pm)
+    monkeypatch.setitem(core.PROVIDED, "pair", pm)
     monkeypatch.setenv("BIND_ADDRESS", "192.0.2.10")
     monkeypatch.setattr(core, "_retained_values", lambda topics, timeout=3.0: {t: "online" for t in topics if t == "node-on/status"})
     r = net.post("/api/thread/pair", headers=HOUSE, json={})

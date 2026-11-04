@@ -4,7 +4,6 @@ ESPHome on MQTT, setup networks of yashGen devices and of nodes that lost their 
 and adds through each source's own endpoint. Here only what spans them: start, stop, and a code typed once that
 is matched against every pending device that shows one. A source whose plug-in is off is skipped."""
 import hmac
-import sys
 import threading
 import time
 
@@ -18,7 +17,7 @@ PAIRING_MIN = 5                           # the tablet invite, minutes (the dial
 
 
 def _plugin(name: str):
-    return sys.modules.get(f"yashome_plugins.{name}")
+    return core.use(name)
 
 
 def _try(out: dict, key: str, fn, *args):

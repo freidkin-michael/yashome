@@ -58,7 +58,7 @@ _jobs: dict = _load_jobs()
 
 
 def _build():
-    mod = sys.modules.get(__package__.rsplit(".", 1)[0] + ".build")
+    mod = core.use("build")
     if mod is None or not hasattr(mod, "submit"):
         raise HTTPException(503, "the build plug-in is off: PLUGINS in .env needs build")
     return mod

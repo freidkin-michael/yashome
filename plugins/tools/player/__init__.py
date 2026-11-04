@@ -16,7 +16,6 @@ import asyncio
 import io
 import json
 import os
-import sys
 import tarfile
 import threading
 import time
@@ -41,7 +40,7 @@ _lock = threading.Lock()
 
 
 def _computers():
-    mod = sys.modules.get("yashome_plugins.computers")
+    mod = core.use("computers")
     if mod is None:
         raise HTTPException(409, "the plug-in computers is off: the players are its computers")
     return mod

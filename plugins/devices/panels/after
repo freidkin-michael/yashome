@@ -1,0 +1,2 @@
+# loaded before this plug-in when it loads (not required): panels registers its cameras there at import
+cameras
