@@ -29,7 +29,8 @@ phone of several with a changed MAC does not show there.
        sudo systemctl daemon-reload && sudo systemctl enable --now phone-presence
 
    It runs as a dynamic user with CAP_NET_RAW only. `PRESENCE_IFACE` empty = the interface of the
-   default route. MQTT is plain: across hosts keep it on the LAN or a VPN.
+   default route, re-read on every probe; with no default route it waits and publishes
+   nothing. MQTT is plain: across hosts keep it on the LAN or a VPN.
 
 Check: `journalctl -u phone-presence -f`, and the device `presence` in the dashboard (Settings ->
 Devices -> All devices). There is no Settings page of its own.
