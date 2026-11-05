@@ -52,7 +52,8 @@ class Fake:
         self.nodes, self.bt, self.calls, self.conns, self.fail = nodes, bt, [], [], {}
         self.new = None
         self.loop = asyncio.new_event_loop()
-        threading.Thread(target=self.loop.run_forever, daemon=True).start()
+        self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
+        self.thread.start()
         self.srv = asyncio.run_coroutine_threadsafe(self._start(), self.loop).result(5)
         self.url = f"ws://127.0.0.1:{self.srv.sockets[0].getsockname()[1]}/ws"
 
@@ -79,7 +80,7 @@ class Fake:
             asyncio.run_coroutine_threadsafe(ws.send(json.dumps({"event": event, "data": data})), self.loop).result(5)
 
     def close(self):
-        if self.loop.is_closed() or not self.loop.is_running():
+        if not self.thread.is_alive():
             return                                                  # closed by the test already
         async def stop():
             self.srv.close()
@@ -88,6 +89,8 @@ class Fake:
             await self.srv.wait_closed()
         asyncio.run_coroutine_threadsafe(stop(), self.loop).result(5)
         self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(5)                                         # a loop that is still stopping would swallow a second close
+        assert not self.thread.is_alive()
 
     def of(self, cmd):
         return [a for c, a in self.calls if c == cmd]
@@ -127,6 +130,14 @@ def ctl(monkeypatch, tmp_path):
 
 def client():
     return TestClient(core.app)
+
+
+def test_the_fake_can_be_closed_twice():
+    """test_health_rows closes it and the fixture closes it again. The race is short, so it gets many tries."""
+    for _ in range(20):
+        fake = Fake([])
+        fake.close()
+        fake.close()
 
 
 def test_every_node_is_a_device_with_a_channel_per_cluster(ctl):
