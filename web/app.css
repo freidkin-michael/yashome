@@ -302,12 +302,15 @@
             display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 
   /* inline dimmer on the card (dd strips, dimmable lamps) */
-  .brightrow{display:flex;align-items:center;gap:6px;padding:8px 0 0;
-             max-width:100%;box-sizing:border-box}
+  .brightrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 0 0;
+             width:100%;max-width:100%;box-sizing:border-box;container-type:inline-size}
   .brightrow .brlbl{flex:0 0 auto;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .enumrow{max-width:100%;box-sizing:border-box}
   .enumrow select{min-width:0;max-width:55%}
-  .brightrow input[type=range]{flex:1;min-width:0;accent-color:var(--on);height:22px;margin:0}
+  /* the track shows against the card; a row too narrow for a usable slider gives its label a line of its own */
+  .brightrow input[type=range]{flex:1 1 0;min-width:0;accent-color:var(--on);height:22px;margin:2px 0;
+    background:linear-gradient(var(--dim),var(--dim)) center/100% 6px no-repeat}
+  @container (max-width:170px){ .brightrow .brlbl:not(:empty):has(+ input[type=range]){flex:0 0 100%;max-width:none} }
   .brpc{font-size:11px;color:var(--dim);min-width:32px;flex:0 0 auto;text-align:right}
   .fav-card .brightrow{width:100%;padding:4px 0 0;gap:6px}
   .fav-card .brightrow .brpc{font-size:11px;min-width:30px}
