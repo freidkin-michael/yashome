@@ -9,14 +9,13 @@
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.4 system-ui,Segoe UI,Roboto,sans-serif; background:#0a0c10; color:var(--fg); }
   header { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
-  header .hrow { display:contents; }            /* one flow: the controls of both rows wrap together, only when they must */
+  header .hrow { display:contents; }            /* the first row's controls wrap in the header's own flow */
   header > .hrow > * { flex:none; }
   header .hrow > *, header .hf > * { height:34px; box-sizing:border-box; }
   header h1, header .hf > span, header .hf > label, header .sep, header .grow, header #status, header #hwchip { height:auto; }
   header .hf { display:inline-flex; align-items:center; gap:6px; }
   header .hf[hidden], header #hwchip[hidden] { display:none; }
-  header details.adv > summary { cursor:pointer; }
-  header details.adv[open] { display:inline-flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  header .props2 { display:flex; flex:0 0 100%; flex-wrap:wrap; align-items:center; gap:6px 8px; }   /* always its own row */
   header .props2 .hf + .hf { padding-left:10px; border-left:1px solid var(--line); }
   header .sep { width:1px; align-self:stretch; background:var(--line); margin:4px 2px; }
   header .grow { flex:1 1 0; min-width:0; }
@@ -43,6 +42,9 @@
             justify-content:center; gap:12px; padding:24px; text-align:center; }
   #narrow[hidden], #limitNote[hidden] { display:none; }
   #stage { position:relative; background:var(--bg); border:2px solid var(--line); overflow:hidden; touch-action:none; }
+  #statusBand { position:absolute; left:0; right:0; top:0; display:flex; align-items:center; justify-content:center; overflow:hidden; white-space:nowrap;
+    font-size:12px; color:var(--mut); background:var(--panel); border-bottom:1px dashed var(--line); pointer-events:none; }
+  #statusBand[hidden] { display:none; }
   .w { position:absolute; overflow:hidden; cursor:move; border:1px solid transparent; display:flex; align-items:center; justify-content:center; user-select:none; }
   .w.sel { outline:2px solid var(--acc2); outline-offset:-1px; z-index:5; }
   /* on a switched-on tile the fill has the accent colour, so the selection outline turns dark */
@@ -123,12 +125,10 @@
     <button id="save" class="primary">&#x1F4BE; <span data-t>Save</span></button>
   </div>
   <div class="hrow props2">
-    <details id="advBox" class="adv"><summary class="muted" data-t>Advanced</summary>
     <span class="hf"><label class="muted" data-t>Size</label>
       <input id="panelW" type="number" title="Display width, px" style="width:78px"><span class="muted">&times;</span>
       <input id="panelH" type="number" title="Display height, px" style="width:78px"></span>
     <span class="hf"><label class="muted" title="Screen rotation; the size above is the size AFTER rotation" data-t>rotation</label><select id="panelRot" style="width:215px"><option value="" data-t>auto</option><option value="0">0&deg;</option><option value="90">90&deg;</option><option value="180">180&deg;</option><option value="270">270&deg;</option></select></span>
-    </details>
     <span id="barBox" class="hf" hidden title="A mouse button in the panel status bar: the tablet becomes a touchpad for the chosen receiver"><label class="muted" data-t>Touchmouse</label><select id="barTm" style="width:200px"></select></span>
     <span class="hf"><label class="muted" title="Snap widgets to the grid while dragging"><input id="gridOn" type="checkbox" checked> <span data-t>grid</span></label><input id="gridStep" type="number" value="10" min="2" max="100" style="width:58px" title="Grid step, px"></span>
     <span id="hwchip" class="muted" hidden></span>
@@ -264,6 +264,16 @@ function fitStage(){
   const hint=document.getElementById('canvasHint'); if(hint) hint.textContent = isKnob() ? T('Knob: a list of rows.') : T('Canvas {0}.', curW+'\u00D7'+curH);
   paintGrid();
 }
+// the top of the panel is its status bar (view.html #st and #brand; gen.py st_wifi and brand_ic, RESET_BTN high): widgets start below it
+function statusTop(){ return isKnob() ? 0 : panelHw[curPanel]==='android' ? brandCorner() : 36; }
+// a widget that was moved: all of it below the status bar, inside the panel
+function belowStatus(w){ const t=statusTop(); w.h=Math.min(w.h,curH-t); w.y=Math.max(t,Math.min(curH-w.h,w.y)); }
+function paintBand(){
+  let b = document.getElementById('statusBand');
+  if(!b){ b = document.createElement('div'); b.id = 'statusBand'; stage.prepend(b); }
+  const top = statusTop();
+  b.hidden = !top; b.style.height = (top*SCALE)+'px'; b.textContent = T('Status bar: no widgets here');
+}
 function gridStep(){ return Math.max(2, Math.min(100, +document.getElementById('gridStep').value||10)); }
 function paintGrid(){
   const on = document.getElementById('gridOn').checked;
@@ -275,6 +285,7 @@ function paintGrid(){
       'linear-gradient(to bottom, rgba(255,255,255,.13) 1px, transparent 1px)'
     : 'none';
   stage.style.backgroundSize = on ? mj+'px '+mj+'px, '+mj+'px '+mj+'px, '+st+'px '+st+'px, '+st+'px '+st+'px' : '';
+  paintBand();
 }
 document.getElementById('gridOn').onchange = paintGrid;
 document.getElementById('gridStep').oninput = paintGrid;
@@ -359,7 +370,7 @@ function duplicateWidget(){
   const c=JSON.parse(JSON.stringify(w));
   c.id=uid(c.type);
   c.x=Math.max(0,Math.min(curW-c.w, c.x+10));
-  c.y=Math.max(0,Math.min(curH-c.h, c.y+10));
+  c.y+=10; belowStatus(c);
   layout.push(c); render(); selectWidget(c.id); commit();
 }
 // The array order is the drawing order, so z-order is a reorder
@@ -377,6 +388,7 @@ function alignWidget(mode){
   else if(mode==='t') w.y=0;
   else if(mode==='m') w.y=Math.round((curH-w.h)/2);
   else if(mode==='b') w.y=curH-w.h;
+  if('tmb'.includes(mode)) belowStatus(w);
   render(); syncProps(); commit();
 }
 
@@ -539,7 +551,7 @@ function applyRotation(){
   const sx=curW/oW, sy=curH/oH, sf=Math.min(sx,sy);
   const r2=v=>Math.round(v/2)*2;
   for(const w of layout){
-    w.x=r2(w.x*sx); w.y=r2(w.y*sy); w.w=Math.max(10,r2(w.w*sx)); w.h=Math.max(10,r2(w.h*sy));
+    w.x=r2(w.x*sx); w.y=r2(w.y*sy); w.w=Math.max(10,r2(w.w*sx)); w.h=Math.max(10,r2(w.h*sy)); belowStatus(w);
     if(w.size!=null && !(w.fit ?? (w.type==='clock'))) w.size=Math.max(10,Math.round(w.size*sf));
     if(w.pad!=null) w.pad=Math.max(2,Math.round(w.pad*sf));
   }
@@ -708,22 +720,22 @@ function addWidget(type){
   }
   type = type||'label';
   const d = JSON.parse(JSON.stringify(DEFAULTS()[type]||{w:150,h:80}));
-  d.w = Math.min(d.w, curW); d.h = Math.min(d.h, curH);
+  d.w = Math.min(d.w, curW); d.h = Math.min(d.h, curH - statusTop());
   const [x, y] = freeSpot(d.w, d.h);
   const w = Object.assign({id:uid(type),type,x,y}, d);
   layout.push(w); render(); selectWidget(w.id); commit();
 }
-// The first grid spot, one step in from the edges, where a new widget covers nothing
-// and keeps clear of the brand icon in the top-left corner; on a full canvas a cascade
-// from past that corner that does not start on another widget's corner. Always inside.
-const brandCorner = () => Math.round(Math.max(14, (+document.getElementById('panelH').value || 480) / 26) * 1.6) + 4;   // the view's icon size
+// The first grid spot, one step in from the edges and below the status bar, where a new
+// widget covers nothing; on a full canvas a cascade from under the bar that does not
+// start on another widget's corner. Always inside.
+const brandCorner = () => Math.round(Math.max(14, curH / 26) * 1.6) + 4;   // the view's icon and its margin
 function freeSpot(ww, hh){
-  const st = gridStep(), C = brandCorner();
-  const hit = (x,y)=> (x<C && y<C) || layout.some(o=> x<o.x+o.w && o.x<x+ww && y<o.y+o.h && o.y<y+hh);
-  for(let y=st; y+hh<=curH; y+=st) for(let x=st; x+ww<=curW; x+=st) if(!hit(x,y)) return [x,y];
-  let x=C, y=C;
+  const st = gridStep(), C = statusTop();
+  const hit = (x,y)=> layout.some(o=> x<o.x+o.w && o.x<x+ww && y<o.y+o.h && o.y<y+hh);
+  for(let y=Math.ceil(C/st)*st; y+hh<=curH; y+=st) for(let x=st; x+ww<=curW; x+=st) if(!hit(x,y)) return [x,y];
+  let x=st, y=C;
   while(layout.some(o=> o.x===x && o.y===y) && x+20+ww<=curW && y+20+hh<=curH){ x+=20; y+=20; }
-  return [Math.max(0, Math.min(curW-ww, x)), Math.max(0, Math.min(curH-hh, y))];
+  return [Math.max(0, Math.min(curW-ww, x)), Math.max(C, Math.min(curH-hh, y))];
 }
 
 function rowBindLabel(w){
@@ -968,7 +980,7 @@ function onDrag(e){
   const step=document.getElementById('gridOn').checked ? gridStep() : 5;
   const snap=v=>Math.round(v/step)*step;
   if(drag.resize){ drag.w.w=Math.max(20,snap(drag.ow+dx)); drag.w.h=Math.max(16,snap(drag.oh+dy)); }
-  else { drag.w.x=snap(drag.ox+dx); drag.w.y=snap(drag.oy+dy); }
+  else { drag.w.x=snap(drag.ox+dx); drag.w.y=Math.abs(dy)<3 ? drag.oy : Math.max(statusTop(),snap(drag.oy+dy)); }   // a click's jitter moves nothing
   positionEl(drag.el,drag.w); if(drag.w.id===sel) syncProps();
 }
 function endDrag(e){ if(!drag) return; drag.el.removeEventListener('pointermove',onDrag); drag.el.removeEventListener('pointerup',endDrag); drag=null; commit(); }
@@ -1034,7 +1046,8 @@ document.getElementById('pcam').onchange=()=>{
 };
 document.getElementById('prcv').onchange=()=>{ const w=cur(); if(!w) return; w.receiver=document.getElementById('prcv').value; render(); commit(); };
 document.getElementById('pwmode').onchange=()=>{ const w=cur(); if(!w) return; w.mode=document.getElementById('pwmode').value; render(); commit(); };
-['px','py','pw','ph'].forEach(id=> document.getElementById(id).oninput=()=>{ const w=cur(); if(!w) return; w.x=+px.value;w.y=+py.value;w.w=+pw.value;w.h=+ph.value; render(); });
+['px','py','pw','ph'].forEach(id=> document.getElementById(id).oninput=()=>{ const w=cur(); if(!w) return; w.x=+px.value;if(id==='py') w.y=Math.max(statusTop(),+py.value);w.w=+pw.value;w.h=+ph.value; render(); });
+document.getElementById('py').onchange=syncProps;     // a typed y in the status bar: the box shows where it went
 ptext.oninput=()=>{ const w=cur(); if(w){ w.text=ptext.value; render(); } };
 pfit.onchange=()=>{ const w=cur(); if(w){ w.fit=pfit.checked; psize.disabled=pfit.checked; render(); } };
 psize.oninput=()=>{ const w=cur(); if(!w) return; const mx=FONT_MAX(w); let v=+psize.value; if(v>mx){ v=mx; psize.value=mx; } if(v>0) w.size=v; else delete w.size; render(); };
@@ -1402,7 +1415,7 @@ document.addEventListener('keydown',e=>{
     const w=cur(); if(!w) return;
     const s=e.shiftKey?gridStep():1;
     w.x=Math.round(w.x+NUDGE[e.key][0]*s);
-    w.y=Math.round(w.y+NUDGE[e.key][1]*s);
+    w.y=Math.max(statusTop(),Math.round(w.y+NUDGE[e.key][1]*s));
     render(); syncProps(); commitSoon();   // key auto-repeat = one history step
   }
 });

@@ -514,6 +514,7 @@
     "A screen on the network says it is this panel: confirm it under Advanced so the house can update it.": "Экран в сети говорит, что это эта панель: подтвердите его в разделе «Дополнительно», чтобы дом мог его обновлять.",
     "A tablet": "Планшет",
     "Advanced": "Дополнительно",
+    "Status bar: no widgets here": "Строка состояния: виджетов здесь нет",
     "Bound: its firmware is on the way": "Привязан: прошивка уже в пути",
     "Connected: the panel is ready to fill in the builder.": "Подключён: панель можно заполнять в конструкторе.",
     "Delete panel {0}? What is on it goes, and its tablet must be connected again.": "Удалить панель {0}? Всё, что на ней, удалится, а планшет придётся подключить заново.",

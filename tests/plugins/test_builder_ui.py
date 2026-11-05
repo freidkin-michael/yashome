@@ -54,6 +54,20 @@ PROBE = """(async () => {
 LAST = """(() => { const w = layout[layout.length - 1], el = document.querySelector('#stage [data-id="' + w.id + '"]') || [...document.querySelectorAll('#stage > *')].pop();
   const b = el.getBoundingClientRect(); return JSON.stringify({n: layout.length, id: w.id, x: w.x, y: w.y, at: [b.x + 10, b.y + 10]}); })()"""
 
+STATUS = """(() => { const o = panelHw[curPanel], top = hw => { panelHw[curPanel] = hw; return statusTop(); }, H = curH;
+  const r = {height: curH, top: statusTop(), band: document.getElementById('statusBand').offsetHeight, scale: SCALE, esp: top('waveshare7'), knob: top('knob128')};
+  curH = 1440; r.android1440 = top('android'); curH = 600; r.android600 = top('android'); curH = H; panelHw[curPanel] = o;
+  const t = statusTop(), input = id => document.getElementById(id).dispatchEvent(new Event('input'));
+  addWidget('label'); const w = cur(); w.h = 40;
+  w.y = t + 50; alignWidget('t'); r.alignT = w.y;
+  w.h = curH; alignWidget('b'); r.alignB = [w.y, w.h]; w.h = 40;
+  w.y = t - 20; duplicateWidget(); r.dup = cur().y; selectWidget(w.id);
+  w.y = t; document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true})); r.nudge = w.y;
+  py.value = 0; input('py'); r.typed = w.y;
+  w.y = 1; syncProps(); input('px'); r.kept = w.y;                     // saved there earlier: stays until it is moved
+  curH = 200; addWidget('remote'); r.tall = [cur().y, cur().h, statusTop()]; curH = H;
+  return JSON.stringify(r); })()"""
+
 
 async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
     import websockets
@@ -105,6 +119,9 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             await swipe(*a["at"], 80, 40)
             b = await ev(LAST)
             out[f"moved{width}"] = (b["x"], b["y"]) != (a["x"], a["y"]) and b["id"] == a["id"]
+            await swipe(*b["at"], 0, -500)                                    # up, past the top of the panel
+            c = await ev(LAST)
+            out[f"status{width}"] = {"added": a["y"], "dragged": c["y"], **await ev(STATUS)}
     return out
 
 
@@ -117,3 +134,13 @@ def test_touch_adds_and_drags_and_a_phone_hears_it_is_cramped(monkeypatch):
     assert r["narrow1280"] is False and r["narrow360"] is True and r["after_go360"] is False, r
     assert r["added1280"] == 1 and r["added360"] == 1, r
     assert r["moved1280"] and r["moved360"], r
+    gen = (ROOT / "plugins/devices/panels/firmware/gen.py").read_text(encoding="utf-8")
+    for width in (1280, 360):                                                  # the panel's status bar is no place for a widget
+        s = r[f"status{width}"]
+        assert s["top"] > 0 and s["added"] >= s["top"] and s["dragged"] == s["top"], r
+        assert abs(s["band"] - s["top"] * s["scale"]) <= 1, r
+        assert s["android600"] == 41 and s["android1440"] == 93 and s["knob"] == 0, r     # view.html: the icon and its margin
+        assert s["esp"] == int(re.search(r"^RESET_BTN = \(0, 0, \d+, (\d+)\)", gen, re.M)[1]), r
+        assert s["alignT"] == s["top"] and s["alignB"][0] == s["top"] and sum(s["alignB"]) == s["height"], r
+        assert s["dup"] == s["nudge"] == s["typed"] == s["top"] and s["kept"] == 1, r
+        assert s["tall"][0] >= s["tall"][2] and s["tall"][0] + s["tall"][1] <= 200, r

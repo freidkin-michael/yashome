@@ -18,7 +18,7 @@ Setup: turn `panels` on in Settings -> Maintenance -> Plug-ins and update. `make
 ## The Panels tab (and Settings -> Devices -> Panels)
 
 Each panel is a card with its live picture (`/panel-view`); a click opens the builder (`/panel-builder`) inside the tab,
-"All panels" returns. The Panel builder button and Edit open the builder in the same tab (no new window: an installed dashboard would open it as another app). Under "Manage panels": Edit, Flash, the room,
+"All panels" returns. The top of the canvas is the panel's status bar: the builder keeps new, moved and aligned widgets below it (36 px on an ESP screen, on Android the view's icon and its margin); a widget saved there earlier stays until it is moved. The Panel builder button and Edit open the builder in the same tab (no new window: an installed dashboard would open it as another app). Under "Manage panels": Edit, Flash, the room,
 Pair again, Delete and the screen's MAC. Every card and every picture says its kind, with an icon: "Android tablet" (the
 launcher) or "ESP screen" (its own firmware); "Manage panels" lists the Android tablets first, then the ESP screens,
 each by room.
