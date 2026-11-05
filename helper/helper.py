@@ -62,15 +62,29 @@ ROLE_SCRIPTS = {("build", "install"): (_BUILD_INSTALL, ("house",)),
                 ("player", "remove"): ("helper/roles/player-remove.sh", ()),
                 ("touchmouse", "install"): ("helper/roles/touchmouse-install.sh", ("house",)),
                 ("touchmouse", "remove"): ("helper/roles/touchmouse-remove.sh", ()),
-                ("thread", "install"): ("helper/roles/thread-install.sh", ("radio", "baud")),
+                ("thread", "install"): ("helper/roles/thread-install.sh", ("radio", "baud", "backbone", "trel", "data", "vendor_name",
+                                                                           "model_name", "restport", "debug", "native")),
                 ("thread", "remove"): ("helper/roles/thread-remove.sh", ()),
                 ("matter", "install"): ("helper/roles/matter-install.sh", ()),
                 ("matter", "remove"): ("helper/roles/matter-remove.sh", ())}
+# a Thread router's data dir (bind-mounted into a privileged container, made by root): only below a base of our own (the
+# same rule as plug-in thread PATH_RE and thread-install.sh inbase)
+THREAD_DATA_BASES = r"(?:/opt/yashome-thread/[A-Za-z0-9_.-]+|/var/lib/yashome-thread(?:-[A-Za-z0-9_.-]+)?|/storage/otbr/[A-Za-z0-9_.-]+)"
 ROLE_ARG_RE = {"house": re.compile(r"^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?$"),
                "apk": re.compile(r"^(apk|noapk)$"),
                "model": re.compile(r"^[a-z0-9][a-z0-9._/-]{0,80}(?::[A-Za-z0-9._-]{1,40})?$"),
                "radio": re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:+@-]{0,200}$"),        # a name in /dev/serial/by-id, never a path
-               "baud": re.compile(r"^(115200|230400|460800|921600|1000000)$")}
+               "baud": re.compile(r"^(115200|230400|460800|921600|1000000)$"),
+               # a Thread border router's settings (plug-in thread): the same checks there and in thread-install.sh
+               "backbone": re.compile(r"^([A-Za-z0-9_.-]{1,15})?$"),          # "" = the interface of the default route
+               "trel": re.compile(r"^([A-Za-z0-9_.-]{1,15})?$"),              # "" = the backbone
+               "data": re.compile(r"^((?=.{1,200}$)(?!.*(?:^|/)\.{1,2}(?:/|$))" + THREAD_DATA_BASES + r"(?:/[A-Za-z0-9_.-]+)*/?)?$"),
+               "vendor_name": re.compile(r"^[A-Za-z0-9._:+-]{1,24}$"),        # OTBR kMaxVendorNameLength = 24
+               "model_name": re.compile(r"^[A-Za-z0-9._:+-]{1,24}$"),         # OTBR kMaxProductNameLength = 24
+               "restport": re.compile(r"^(?!8089$)(102[4-9]|10[3-9][0-9]|1[1-9][0-9]{2}|[2-9][0-9]{3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"),
+               "debug": re.compile(r"^[0-7]$"),
+               "native": re.compile(r"^1?$"),                                 # 1: a native router (no docker), /storage/otbr
+               "kernel": re.compile(r"^[A-Za-z0-9._+-]{1,64}$")}              # uname -r of a native router (status only)
 ROLE_ARG_FIXED = {("apk", "install"): {"apk": "apk"}, ("apk", "remove"): {"apk": "noapk"}}   # not the caller's to choose
 HELLO_SCRIPT = "helper/roles/hello-install.sh"   # after every role run: the hello responder (UDP 7708)
 ROLE_TIMEOUT = 1800                  # docker installed and an image built: minutes
@@ -649,6 +663,18 @@ def wsl_arg(value):
     return v
 
 
+# root there (LibreELEC: sudo refuses root) runs it as it is, any other user through sudo -n; $P is the prefix
+PRIV = '[ "$(id -u)" = 0 ] && P= || P="sudo -n "; '
+
+
+def priv(cmd, limit=0):
+    """The remote line that runs cmd as root: itself for root, else sudo -n. limit: timeout(1) ends it there after
+    limit s, where there is one (busybox hosts have none: the caller's own timeout ends it then)."""
+    if not limit:
+        return PRIV + f"exec ${{P}}{cmd}"
+    return PRIV + f"if command -v timeout >/dev/null; then exec timeout -k 10 {limit} ${{P}}{cmd}; else exec ${{P}}{cmd}; fi"
+
+
 def remote(shell, wsl=""):
     """The remote command: a Linux login runs it as it is; a Windows one runs it in its WSL distribution as that user."""
     if not wsl:
@@ -691,6 +717,8 @@ def check_host(cfg, host, user, wsl=""):
             kv[k] = v.strip()
         elif k == "llm_models":
             kv[k] = [m for m in v.strip().split(",") if ROLE_ARG_RE["model"].match(m)][:20]
+        elif k == "thread_native" and v.strip() == "1":
+            kv[k] = True
         elif k in ("host", "os", "mac", "sudo"):
             kv[k] = v.strip()
     if r.returncode != 0 or "sudo" not in kv:
@@ -704,7 +732,7 @@ def check_host(cfg, host, user, wsl=""):
                         else (r.stderr.strip().splitlines() or ["ssh failed"])[-1][:120])
         return out
     out.update({"ssh": True, "hostname": kv.get("host", "")[:64], "os": kv.get("os", "")[:80], "mac": kv.get("mac", "").lower()[:17],
-                "screens": screens, "roles": kv.get("roles", []), "serials": kv.get("serials", []), "sudo": kv["sudo"] == "yes",
+                "screens": screens, "roles": kv.get("roles", []), "serials": kv.get("serials", []), "sudo": kv["sudo"] == "yes", "thread_native": kv.get("thread_native", False),
                 "llm": {"serve": kv.get("llm_serve", ""), "models": kv.get("llm_models", [])}})
     out["ok"] = out["sudo"]
     if not out["sudo"]:
@@ -752,7 +780,7 @@ def _role_run(cfg, host, user, role, action, script, args, wsl=""):
     run_ = _runs[host]
     cmd = ["ssh", "-i", key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes",
            "-o", "UserKnownHostsFile=" + hosts_known(cfg), "-o", "IdentitiesOnly=yes", "-o", "ServerAliveInterval=30",
-           "-l", user, host, remote(f"timeout -k 10 {ROLE_TIMEOUT} sudo -n sh -s", wsl)]   # ends there too when it ends here
+           "-l", user, host, remote(f"timeout -k 10 {ROLE_TIMEOUT} sudo -n sh -s", wsl) if wsl else priv("sh -s", ROLE_TIMEOUT)]
     rc = None
     try:
         with open(script, encoding="utf-8") as f:       # the arguments at its top, not on a command line (a key would show in ps)
@@ -896,10 +924,17 @@ def post_hosts_player(cfg, body):
 
 
 # ---- a Thread border router (role thread): the fixed /opt/yashome-thread/ctl.sh there, nothing else ----
-THREAD_CTL = "sudo -n /opt/yashome-thread/ctl.sh"
+# the docker router's ctl.sh, else a native one's (thread-install.sh writes either)
+THREAD_CTL = 'C=/opt/yashome-thread/ctl.sh; [ -e "$C" ] || C=/storage/otbr/ctl.sh; '
+THREAD_SLACK = 15                   # the helper's own timeout beyond the remote one (a host with no timeout(1))
 THREAD_TIMEOUT = {"status": 30, "restart": 150, "leaderweight": 30, "joiner": 40, "pair": 45}
 PAIR_FIELDS = ("house_id", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_password", "ota_password")   # docs/pairing.md, Thread
-THREAD_KEYS = ("running", "agent", "radio", "state", "leaderweight", "txpower", "trel_peers", "routes_fixed")
+THREAD_KEYS = ("running", "agent", "radio", "state", "leaderweight", "txpower", "trel_peers", "routes_fixed", "native")
+# installed_<key>: the settings the router was installed with (its entry.sh), each checked as the install argument it was
+THREAD_INSTALLED = {"installed_backbone": "backbone", "installed_trel": "trel", "installed_data": "data",
+                    "installed_vendor": "vendor_name", "installed_model": "model_name", "installed_restport": "restport",
+                    "installed_debug": "debug", "installed_radio": "radio", "installed_baud": "baud",
+                    "installed_kernel": "kernel", "kernel": "kernel"}
 THREAD_SRP_RE = re.compile(r"^[A-Za-z0-9-]{1,63} [0-9a-f:]{2,39}$")      # srp=<host name> <IPv6 address>, a list
 PSKD_RE = re.compile(r"^[0-9A-HJ-NPR-Y]{6,32}$")
 
@@ -912,12 +947,12 @@ def post_hosts_thread(cfg, body):
     cmd, stdin = str(body.get("cmd") or ""), None
     if cmd not in THREAD_TIMEOUT:
         raise HttpError(400, "cmd: " + ", ".join(THREAD_TIMEOUT))
-    line = f"{THREAD_CTL} {cmd}"
+    args = cmd
     if cmd == "leaderweight":
         w = body.get("weight")
         if isinstance(w, bool) or not isinstance(w, int) or not 0 <= w <= 255:
             raise HttpError(400, "weight: 0-255")
-        line += f" {w}"
+        args += f" {w}"
     elif cmd == "joiner":
         pskd, eui = str(body.get("pskd") or ""), str(body.get("eui") or "")
         if not PSKD_RE.match(pskd) or not re.match(r"^([0-9a-f]{16}|\*)$", eui):
@@ -928,19 +963,22 @@ def post_hosts_thread(cfg, body):
         if not re.match(r"^[0-9a-f:]{2,39}$", addr) or not isinstance(form, dict) or set(form) - set(PAIR_FIELDS) \
                 or not all(isinstance(v, str) and len(v) <= 128 for v in form.values()):
             raise HttpError(400, "pair: an IPv6 address and the form fields " + ", ".join(PAIR_FIELDS))
-        line += f" {addr}"
+        args += f" {addr}"
         stdin = urllib.parse.urlencode(form)
     if not os.path.isfile(hosts_known(cfg)):
         raise HttpError(409, "check the computer first (its host key is not known yet)")
     r = run(["ssh", "-i", os.path.join(SSH_KEYS, "id"), "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "StrictHostKeyChecking=yes",
-             "-o", "UserKnownHostsFile=" + hosts_known(cfg), "-o", "IdentitiesOnly=yes", "-l", user, host, line],
-            cfg, timeout=THREAD_TIMEOUT[cmd], input=stdin)
+             "-o", "UserKnownHostsFile=" + hosts_known(cfg), "-o", "IdentitiesOnly=yes", "-l", user, host,
+             THREAD_CTL + priv(f'"$C" {args}', THREAD_TIMEOUT[cmd])],
+            cfg, timeout=THREAD_TIMEOUT[cmd] + THREAD_SLACK, input=stdin)
     if r is None:
         raise HttpError(504, "the computer did not answer")
     out = {}
     for x in (r.stdout or "").splitlines():
         k, sep, v = x.strip().partition("=")
         if sep and k in THREAD_KEYS and re.match(r"^[A-Za-z0-9_-]{0,20}$", v):
+            out[k] = v
+        elif sep and k in THREAD_INSTALLED and ROLE_ARG_RE[THREAD_INSTALLED[k]].match(v):     # what its entry.sh carries
             out[k] = v
         elif sep and k == "srp" and THREAD_SRP_RE.match(v) and len(out.setdefault("srp", [])) < 64:
             out["srp"].append(v)
@@ -960,6 +998,7 @@ def post_hosts_thread(cfg, body):
 # backend reaches the helper on the compose network; nothing else does (the helper publishes no port).
 TUNNEL_PORTS = {"build": 8795, "tts": 8092, "matter": 5580, **{f"thread{n}": 8180 + n for n in range(1, 9)}}
 TUNNEL_REMOTE = {f"thread{n}": 8081 for n in range(1, 9)}   # Thread border router N's REST (plug-in thread): its 127.0.0.1:8081
+RPORT_ROLES = set(TUNNEL_REMOTE)     # these take the far port from the caller (a router's REST port is its setting)
 TUNNEL_RETRY_S = 10
 _tunnels = {}                        # role -> {host, user, wsl, gen, state, since, error, proc}
 _tunnels_lock = threading.Lock()
@@ -973,7 +1012,16 @@ def tunnels_file(cfg):
 
 
 def _tunnel_view():
-    return {r: {k: t.get(k) for k in ("host", "user", "wsl", "state", "since", "error")} for r, t in _tunnels.items() if t.get("host")}
+    return {r: {k: t.get(k) for k in ("host", "user", "wsl", "rport", "state", "since", "error")} for r, t in _tunnels.items() if t.get("host")}
+
+
+def rport_arg(role, v):
+    """The far port of a tunnel: only a role that takes one (RPORT_ROLES), 1024-65535; None = the role's fixed one."""
+    if v in (None, "", 0):
+        return None
+    if role not in RPORT_ROLES or isinstance(v, bool) or not isinstance(v, int) or not 1024 <= v <= 65535 or v == 8089:
+        raise HttpError(400, "rport: 1024-65535 but 8089 (the router's web page), for a Thread router's tunnel only")
+    return v
 
 
 def _tunnel_cmd(cfg, t, port, rport=None):
@@ -994,7 +1042,7 @@ def _tunnel_loop(cfg, role, gen):
             t = _tunnels.get(role)
             if not t or t["gen"] != gen or not t.get("host"):
                 return
-            cmd = _tunnel_cmd(cfg, t, port, TUNNEL_REMOTE.get(role))
+            cmd = _tunnel_cmd(cfg, t, port, t.get("rport") or TUNNEL_REMOTE.get(role))
         try:
             p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
         except OSError as e:
@@ -1014,17 +1062,17 @@ def _tunnel_loop(cfg, role, gen):
         threading.Event().wait(TUNNEL_RETRY_S)
 
 
-def set_tunnel(cfg, role, host="", user="", wsl="", save=True):
+def set_tunnel(cfg, role, host="", user="", wsl="", save=True, rport=None):
     with _tunnels_lock:
         old = _tunnels.get(role) or {"gen": 0}
         if old.get("proc"):
             old["proc"].kill()
-        t = {"host": host, "user": user, "wsl": wsl, "gen": old["gen"] + 1, "state": "starting" if host else None,
+        t = {"host": host, "user": user, "wsl": wsl, "rport": rport, "gen": old["gen"] + 1, "state": "starting" if host else None,
              "since": now_iso(), "error": None, "proc": None}
         _tunnels[role] = t
         if save:
             os.makedirs(helper_dir(cfg), exist_ok=True)
-            atomic_write(tunnels_file(cfg), json.dumps({r: {k: x[k] for k in ("host", "user", "wsl")}
+            atomic_write(tunnels_file(cfg), json.dumps({r: {k: x[k] for k in ("host", "user", "wsl", "rport") if k != "rport" or x.get(k)}
                                                         for r, x in _tunnels.items() if x.get("host")}))
     if host:
         threading.Thread(target=_tunnel_loop, args=(cfg, role, t["gen"]), daemon=True, name=f"tunnel-{role}").start()
@@ -1037,21 +1085,27 @@ def restore_tunnels(cfg):
         saved = {}
     for role, t in saved.items():
         if role in TUNNEL_PORTS and isinstance(t, dict) and HOST_RE.match(str(t.get("host") or "")) and USER_RE.match(str(t.get("user") or "")):
-            set_tunnel(cfg, role, t["host"], t["user"], str(t.get("wsl") or ""), save=False)
+            try:
+                rport = rport_arg(role, t.get("rport"))
+            except HttpError:
+                rport = None
+            set_tunnel(cfg, role, t["host"], t["user"], str(t.get("wsl") or ""), save=False, rport=rport)
 
 
 def post_tunnels(cfg, body):
-    """{role, host, user, wsl}: the role's server is that computer's from now on (host empty: none, the tunnel goes)."""
+    """{role, host, user, wsl, rport}: the role's server is that computer's from now on (host empty: none, the tunnel goes);
+    rport: the far port of a Thread router's tunnel (its REST port), else the role's fixed one."""
     role = str(body.get("role") or "")
     if role not in TUNNEL_PORTS:
         raise HttpError(400, "role: " + ", ".join(TUNNEL_PORTS))
     if body.get("host"):
         host, user, wsl = host_arg(body.get("host")), user_arg(body.get("user")), wsl_arg(body.get("wsl"))
+        rport = rport_arg(role, body.get("rport"))
         if not os.path.isfile(hosts_known(cfg)):
             raise HttpError(409, "check the computer first (its host key is not known yet)")
         cur = _tunnels.get(role) or {}
-        if (cur.get("host"), cur.get("user"), cur.get("wsl")) != (host, user, wsl):
-            set_tunnel(cfg, role, host, user, wsl)
+        if (cur.get("host"), cur.get("user"), cur.get("wsl"), cur.get("rport")) != (host, user, wsl, rport):
+            set_tunnel(cfg, role, host, user, wsl, rport=rport)
     else:
         set_tunnel(cfg, role)
     with _tunnels_lock:

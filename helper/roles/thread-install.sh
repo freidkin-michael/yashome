@@ -1,13 +1,23 @@
 #!/bin/sh
 # What the helper runs on a computer (sudo sh -s < this, its arguments set at the top) to make it a Thread border router of
 # the house (plug-in thread): docker when missing, the OpenThread border router (OTBR, image pinned by digest) in
-# /opt/yashome-thread on the radio (RCP) $1 of /dev/serial/by-id at $2 baud, TREL and the backbone on the interface of the
-# default route. Its REST (127.0.0.1:8081, no auth) and web page (127.0.0.1:8089) stay on the loopback: the house reaches the
-# REST through the helper's ssh tunnel. The network (dataset) is the house's: the plug-in gives it after the start.
+# /opt/yashome-thread, or natively (no docker: LibreELEC) in /storage/otbr. Every setting is an argument (the router's settings in the plug-in): radio, baud, backbone, TREL,
+# data dir, vendor, model (where the agent takes them), REST port, log level. The REST and web page stay on the loopback:
+# the house reaches the REST through the helper's ssh tunnel. The network (dataset) is the house's: given after the start.
 set -eu
 RADIO="${1:?the radio: a name in /dev/serial/by-id}"
 BAUD="${2:?the baud rate of the radio}"
+BB="${3:-}"                  # backbone interface ("" = the interface of the default route)
+TREL="${4:-}"                # TREL interface ("" = the backbone)
+DATA="${5:-}"                # the router's settings dir on this computer ("" = /opt/yashome-thread/data)
+VENDOR="${6:-OpenThread}"
+MODEL="${7:-BorderRouter}"
+RESTPORT="${8:-8081}"
+DEBUG="${9:-5}"
+NATIVE="${10:-}"             # 1: a native router (the probe saw the pinned build in /storage/otbr/bin), no docker
 IMAGE="openthread/otbr@sha256:4a64c957909b708041e3afb6f7663837476907d0fee80e0ec964f4eb5db8f186"
+# sha256 of that image's /app/etc/docker/test/docker_entrypoint.sh: entry.sh below mirrors it step by step
+IMAGE_ENTRY_SHA=40329c4ae07428ed20b1a70c9758868120104c8d9d27989379f8a6cfc72cf033
 DIR=/opt/yashome-thread
 NAME=yashome-otbr
 fail() { echo "thread: $*" >&2; exit 1; }
@@ -15,10 +25,177 @@ get() {      # get <url> [timeout]: curl, or python3 where there is no curl
     if command -v curl >/dev/null 2>&1; then curl -fsS -m "${2:-60}" "$1"
     else python3 -c 'import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1], timeout=float(sys.argv[2])).read())' "$1" "${2:-60}"; fi
 }
+# the same checks as the plug-in's: every value ends up in a compose file and a script line
+ok() { printf '%s' "$2" | grep -Eq "$1"; }
 case "$RADIO" in */*|.*) fail "not a name in /dev/serial/by-id: $RADIO" ;; esac
+ok '^[A-Za-z0-9][A-Za-z0-9._:+@-]{0,200}$' "$RADIO" || fail "radio: not valid"
+ok '^(115200|230400|460800|921600|1000000)$' "$BAUD" || fail "baud: not valid"
+[ -z "$BB" ] || ok '^[A-Za-z0-9_.-]{1,15}$' "$BB" || fail "backbone: not an interface name"
+[ -z "$TREL" ] || ok '^[A-Za-z0-9_.-]{1,15}$' "$TREL" || fail "TREL: not an interface name"
+# realpath -m (GNU) or a plain one (busybox has no -m): a path that is not there yet stays as written
+rp() { if realpath -m / >/dev/null 2>&1; then realpath -m "$1"; else realpath "$1" 2>/dev/null || printf '%s\n' "$1"; fi; }
+# the data dir is bind-mounted into a privileged container and made here as root: below one of these, never one itself
+# (the same rule as plug-in thread PATH_RE and helper THREAD_DATA_BASES): bases of our own only
+inbase() {
+    case "$1" in /opt/yashome-thread/?*|/var/lib/yashome-thread|/var/lib/yashome-thread/?*|/var/lib/yashome-thread-?*|/storage/otbr/?*) return 0 ;; esac
+    return 1
+}
+DATA_RE='^(/opt/yashome-thread/[A-Za-z0-9_.-]+|/var/lib/yashome-thread(-[A-Za-z0-9_.-]+)?|/storage/otbr/[A-Za-z0-9_.-]+)(/[A-Za-z0-9_.-]+)*/?$'
+[ -z "$DATA" ] || { [ ${#DATA} -le 200 ] && ok "$DATA_RE" "$DATA" && ! ok '(^|/)[.]{1,2}(/|$)' "$DATA" && inbase "$(rp "$DATA")"; } ||
+    fail "data dir: a folder below /opt/yashome-thread/ or /storage/otbr/, or /var/lib/yashome-thread[-<x>]"
+ok '^[A-Za-z0-9._:+-]{1,24}$' "$VENDOR" || fail "vendor: 1-24 of A-Z a-z 0-9 . _ : + -"
+ok '^[A-Za-z0-9._:+-]{1,24}$' "$MODEL" || fail "model: 1-24 of A-Z a-z 0-9 . _ : + -"
+if ! ok '^[0-9]{4,5}$' "$RESTPORT" || [ "$RESTPORT" -lt 1024 ] || [ "$RESTPORT" -gt 65535 ] || [ "$RESTPORT" = 8089 ]; then
+    fail "REST port: 1024-65535, not 8089 (its web page)"
+fi
+ok '^[0-7]$' "$DEBUG" || fail "log level: 0-7"
+case "$NATIVE" in ''|1) ;; *) fail "native: empty or 1" ;; esac
 [ -e "/dev/serial/by-id/$RADIO" ] || fail "no /dev/serial/by-id/$RADIO here: is the radio plugged in?"
-IF=$(ip route 2>/dev/null | awk '/^default/{print $5; exit}')
-[ -n "$IF" ] || fail "no default route: TREL and the backbone need the LAN interface"
+[ -n "$BB" ] || BB=$(ip route 2>/dev/null | awk '/^default/{print $5; exit}')
+[ -n "$BB" ] || fail "no default route: TREL and the backbone need the LAN interface"
+[ -n "$TREL" ] || TREL=$BB
+if [ "$NATIVE" = 1 ]; then
+# ---- a native router (no docker, e.g. LibreELEC): the pinned build in /storage/otbr/bin, its own systemd unit ----
+# The same settings as the docker one, every one an explicit flag of the agent; its data below /storage/otbr. ctl.sh
+# there answers the house like the docker one does. The build: README of plug-in thread (native border router).
+N=/storage/otbr
+UNITS=/storage/.config/system.d
+AGENT_SHA=32d59406a84d2e83f827b0e3220ef599be45d7e440af09b8804b07e47f4c7e15
+OTCTL_SHA=2d252f6b568e4d4aaa5f47b3a066016495ca5f69804b25942bae58c14ca9e5a5
+[ -d /storage ] && [ -w /storage ] || fail "native: no writable /storage here"
+[ -n "$DATA" ] || DATA=$N/data
+case "$DATA" in "$N"/?*) ;; *) fail "data dir: a native router keeps it below $N/" ;; esac
+shaof() { sha256sum "$1" 2>/dev/null | awk '{print $1}'; }
+[ "$(shaof "$N/bin/otbr-agent")" = "$AGENT_SHA" ] && [ "$(shaof "$N/bin/ot-ctl")" = "$OTCTL_SHA" ] ||
+    fail "binaries missing/changed in $N/bin (otbr-agent, ot-ctl): copy the pinned build there (README of plug-in thread)"
+umask 077
+mkdir -p "$N" "$DATA" "$UNITS"
+inbase "$(realpath "$DATA")" || fail "data dir: $DATA leads out of its base (a link?)"
+URL="spinel+hdlc+uart:///dev/serial/by-id/$RADIO?uart-baudrate=$BAUD"
+cat > "$N/otbr.service" <<EOF
+# Thread border router of the house (plug-in thread), native: written by helper/roles/thread-install.sh.
+[Unit]
+Description=OpenThread border router of the house (native)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# accept_ra=2 BEFORE forwarding=1: a router keeps its SLAAC address (as the docker routers do)
+ExecStartPre=/bin/sh -c 'echo 2 > /proc/sys/net/ipv6/conf/$BB/accept_ra && echo 1 > /proc/sys/net/ipv6/conf/all/forwarding'
+ExecStart=$N/bin/otbr-agent -I wpan0 -B $BB -d $DEBUG --data-path $DATA --rest-listen-address 127.0.0.1 --rest-listen-port $RESTPORT --vendor-name $VENDOR --model-name $MODEL $URL trel://$TREL
+# a radio unplugged or not there yet: try again, never give up
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > "$N/installed.env" <<EOF
+INSTALLED_BACKBONE=$BB
+INSTALLED_TREL=$TREL
+INSTALLED_DATA=$DATA
+INSTALLED_VENDOR=$VENDOR
+INSTALLED_MODEL=$MODEL
+INSTALLED_RESTPORT=$RESTPORT
+INSTALLED_DEBUG=$DEBUG
+INSTALLED_KERNEL=$(uname -r)
+INSTALLED_RADIO=$RADIO
+INSTALLED_BAUD=$BAUD
+EOF
+cat > "$N/ctl.sh" <<'EOF'
+#!/bin/sh
+# ctl.sh status | restart | leaderweight <0-255> | joiner | pair <IPv6> | unforward: the native router's answers to the
+# house, the same as the docker one's (helper/roles/thread-install.sh); no docker, no firewall of its own, no NAT64.
+set -u
+N=/storage/otbr
+cd "$N" || exit 1
+LIMIT=${OT_LIMIT:-10}
+# ot-ctl with a limit of LIMIT s (no timeout(1) here): polled every 0.1 s, so no sleeper outlives it
+ot() {
+    f=$(mktemp) || return 0
+    "$N/bin/ot-ctl" "$@" > "$f" 2>/dev/null & p=$!
+    i=0
+    while kill -0 "$p" 2>/dev/null; do
+        [ "$i" -ge $((LIMIT * 10)) ] && { kill "$p" 2>/dev/null; break; }
+        sleep 0.1; i=$((i + 1))
+    done
+    wait "$p" 2>/dev/null
+    tr -d '\r' < "$f"; rm -f "$f"
+}
+TX=20               # the radio's most: an nRF52840 RCP keeps the number and sends at its own top (+8); set at every status
+case "${1:-}" in
+status)
+    echo "routes_fixed=0"
+    echo "native=1"
+    r=$(systemctl is-active otbr 2>/dev/null)
+    echo "running=$( [ "$r" = active ] && echo true || echo false)"
+    [ "$r" = active ] || exit 0
+    echo "agent=$(pidof otbr-agent >/dev/null 2>&1 && echo up || echo down)"
+    rad=$(sed -n 's/^INSTALLED_RADIO=//p' installed.env)
+    echo "radio=$( [ -n "$rad" ] && [ -e "/dev/serial/by-id/$rad" ] && echo yes || echo no)"
+    echo "state=$(ot state | head -1)"
+    echo "leaderweight=$(ot leaderweight | head -1)"
+    tx=$(ot txpower | head -1 | cut -d' ' -f1)
+    if [ -n "$tx" ] && [ "$tx" != "$TX" ]; then
+        ot txpower "$TX" >/dev/null
+        was=$tx; tx=$(ot txpower | head -1 | cut -d' ' -f1)
+        [ "$tx" = "$was" ] || echo "tx power $was -> $tx dBm" | logger -t yashome-thread
+    fi
+    echo "txpower=$tx"
+    echo "trel_peers=$(ot trel peers | grep -c '^| *[0-9]')"
+    echo "kernel=$(uname -r)"
+    awk -F= '/^INSTALLED_[A-Z]+=/ && $1 !~ /^INSTALLED_(VENDOR|MODEL)$/ {k = tolower(substr($1, 11)); sub(/^[^=]*=/, ""); print "installed_" k "=" $0}' installed.env
+    echo "installed_vendor=$(ot vendor name | head -1)"         # as the agent has them (Settings shows the truth)
+    echo "installed_model=$(ot vendor model | head -1)"
+    ot srp server host | awk '/^[^ ]/ {h = $1; sub(/[.].*/, "", h)} /deleted: true/ {h = ""}
+        /addresses:/ && h != "" {gsub(/[][,]/, " "); for (i = 2; i <= NF; i++) print "srp=" h " " $i}' ;;
+restart)
+    systemctl restart otbr && echo restarted ;;
+pair)
+    echo "${2:-}" | grep -Eq '^[0-9a-f:]{2,39}$' || { echo "an IPv6 address" >&2; exit 1; }
+    python3 -c 'import sys, json, urllib.request, urllib.error
+r = urllib.request.Request("http://[" + sys.argv[1] + "]/yash/pair", data=sys.stdin.buffer.read(4096),
+                           headers={"Content-Type": "application/x-www-form-urlencoded"})
+try:
+    x = urllib.request.urlopen(r, timeout=25)
+    c, b = x.status, x.read(600)
+except urllib.error.HTTPError as e:
+    c, b = e.code, e.read(600)
+except Exception as e:
+    c, b = 0, json.dumps({"ok": False, "error": str(e)[:120]}).encode()
+print("pair_status=%d" % c)
+print("pair_reply=" + b.decode("utf-8", "replace").replace("\n", " "))' "$2" ;;
+unforward|routes|forward)
+    exit 0 ;;
+leaderweight)
+    case "${2:-}" in ''|*[!0-9]*) echo "a number 0-255" >&2; exit 1 ;; esac
+    [ "$2" -le 255 ] || { echo "a number 0-255" >&2; exit 1; }
+    ot leaderweight "$2" | head -1 ;;
+joiner)
+    read -r eui pskd || exit 1
+    echo "$eui" | grep -Eq '^([0-9a-f]{16}|[*])$' || { echo "eui: 16 hex digits or *" >&2; exit 1; }
+    echo "$pskd" | grep -Eq '^[0-9A-HJ-NPR-Y]{6,32}$' || { echo "not a PSKd" >&2; exit 1; }
+    ot commissioner start >/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do ot commissioner state | grep -q '^active' && break; sleep 1; done
+    ot commissioner joiner add "$eui" "$pskd" 180 | grep -q '^Done' && echo "joiner added" ;;
+*)
+    echo "status | restart | leaderweight <n> | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
+esac
+EOF
+chmod 700 "$N/ctl.sh"
+chmod 644 "$N/otbr.service"
+cp "$N/otbr.service" "$UNITS/otbr.service"
+systemctl daemon-reload
+systemctl enable otbr.service
+systemctl restart otbr.service || fail "not running: systemctl status otbr; journalctl -u otbr"
+for _ in $(seq 1 30); do
+    get "http://127.0.0.1:$RESTPORT/node/state" 3 >/dev/null 2>&1 && { "$N/ctl.sh" status >/dev/null || true; echo "the border router is up on $BB (radio $RADIO, native): the house gives it the network"; exit 0; }
+    sleep 2
+done
+fail "it started but its REST does not answer on 127.0.0.1:$RESTPORT (the radio? journalctl -u otbr)"
+fi
+[ -n "$DATA" ] || DATA=$DIR/data
+IF=$BB
 if ! command -v docker >/dev/null 2>&1; then
     echo "installing docker (get.docker.com)"
     get https://get.docker.com > /tmp/get-docker.sh || fail "docker could not be downloaded"   # a file: a failed download never looks like success
@@ -26,6 +203,11 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 docker compose version >/dev/null 2>&1 || fail "docker compose is missing"
 [ -S /run/systemd/journal/dev-log ] || fail "no systemd journal socket (/run/systemd/journal/dev-log) here"
+# entry.sh copies the image's entrypoint: a changed one (another IMAGE) is read again before it runs
+out=$(docker run --rm --entrypoint sha256sum "$IMAGE" /app/etc/docker/test/docker_entrypoint.sh 2>&1) || true
+sha=$(printf '%s\n' "$out" | awk 'NR == 1 && $1 ~ /^[0-9a-f]{64}$/ {print $1}')
+[ -n "$sha" ] || fail "could not read the image (pull failed?): $(printf '%s' "$out" | tail -3)"
+[ "$sha" = "$IMAGE_ENTRY_SHA" ] || fail "the image entrypoint changed; re-check entry.sh (helper/roles/thread-install.sh)"
 # another OTBR on this computer holds the radio and the wpan0 interface: two would fight
 other=$(docker ps --format '{{.Names}} {{.Image}}' | awk -v me="$NAME" '$1 != me && $1 != me "-routes" && $2 ~ /otbr/ {print $1}' | head -1)
 [ -z "$other" ] || fail "another border router runs here (container $other): stop it first (README of plug-in thread: migration)"
@@ -33,7 +215,8 @@ other=$(docker ps --format '{{.Names}} {{.Image}}' | awk -v me="$NAME" '$1 != me
 for m in iptable_nat iptable_filter; do modprobe "$m" 2>/dev/null || echo "thread: could not load $m (NAT44 may not work)"; done
 printf 'iptable_nat\niptable_filter\n' > /etc/modules-load.d/yashome-thread.conf
 umask 077
-mkdir -p "$DIR/data"
+mkdir -p "$DIR" "$DATA"
+inbase "$(realpath "$DATA")" || fail "data dir: $DATA leads out of its base (a link?)"
 cd "$DIR"
 touch syslog
 echo "# yashome: no inputs, the router logs to the host journal (compose.yml)" > rsyslog.conf
@@ -58,23 +241,52 @@ services:
       - ./rsyslog.conf:/etc/rsyslog.conf:ro
       - /run/systemd/journal/dev-log:/run/systemd/journal/dev-log
       - ./syslog:/var/log/syslog
-      - ./data:/var/lib/thread
+      - $DATA:/var/lib/thread
       - ./routes.sh:/routes.sh:ro
+      - ./entry.sh:/entry.sh:ro
     environment:
-      DEBUG_LEVEL: "5"             # notice and worse: info/debug was ~2000 lines a minute in the host journal
+      DEBUG_LEVEL: "$DEBUG"
       FIREWALL: "0"
       HTTP_HOST: 127.0.0.1
       HTTP_PORT: "8089"
       REST_HOST: 127.0.0.1
-    # the routes guard (routes.sh loop) runs beside the router in the same container, then the image's own entrypoint
-    entrypoint: ["/bin/sh", "-c", "sh /routes.sh loop & exec /app/etc/docker/test/docker_entrypoint.sh \"\$\$@\"", "otbr"]
-    command:
-      - --radio-url
-      - spinel+hdlc+uart:///dev/serial/by-id/$RADIO?uart-baudrate=$BAUD
-      - --trel-url
-      - trel://$IF
-      - --backbone-interface
-      - $IF
+    # our entrypoint (entry.sh): the image's one drops every agent option but five
+    entrypoint: ["/bin/bash", "/entry.sh"]
+EOF
+cat > entry.sh <<EOF
+#!/bin/bash
+# The container's entrypoint (written by helper/roles/thread-install.sh): the image's docker_entrypoint.sh, its steps
+# in its order, with the agent's options from the house. "entry.sh opts" writes the two option files only (tests).
+# INSTALLED_*: what it was installed with (ctl.sh status tells them as installed_<key>=...).
+INSTALLED_BACKBONE=$BB
+INSTALLED_TREL=$TREL
+INSTALLED_DATA=$DATA
+INSTALLED_VENDOR=$VENDOR
+INSTALLED_MODEL=$MODEL
+INSTALLED_RESTPORT=$RESTPORT
+INSTALLED_DEBUG=$DEBUG
+INSTALLED_RADIO=$RADIO
+INSTALLED_BAUD=$BAUD
+ETC="\${OTBR_ETC:-/etc}"
+export LD_LIBRARY_PATH=/usr/local/lib:\$LD_LIBRARY_PATH      # original line 30
+opts() {
+    sed -i "s/\$INFRA_IF_NAME/$BB/" "\$ETC/sysctl.d/60-otbr-accept-ra.conf"      # original line 94
+    # original line 96, every option given; vendor and model only where the agent takes them: the image's agent has
+    # its own built in and refuses --vendor-name (ctl.sh status reads the ones it really has)
+    NAMES=
+    "\${OTBR_AGENT:-/usr/sbin/otbr-agent}" --help 2>&1 | grep -q -- --vendor-name && NAMES=" --vendor-name $VENDOR --model-name $MODEL"
+    echo "OTBR_AGENT_OPTS=\"-I wpan0 -B $BB -d$DEBUG --rest-listen-address 127.0.0.1 --rest-listen-port $RESTPORT --data-path /var/lib/thread\$NAMES spinel+hdlc+uart:///dev/serial/by-id/$RADIO?uart-baudrate=$BAUD trel://$TREL\"" > "\$ETC/default/otbr-agent"
+    echo "OTBR_WEB_OPTS=\"-I wpan0 -d$DEBUG -a 127.0.0.1 -p 8089\"" > "\$ETC/default/otbr-web"     # original line 97
+}
+if [ "\${1:-}" = opts ]; then opts; exit 0; fi
+shutdown() { echo "Shutting down"; /app/script/server shutdown; exit 0; }      # original lines 68-73
+trap shutdown TERM INT                                                         # original line 75
+sh /routes.sh loop &                  # the routes guard beside the router (routes.sh)
+opts
+/app/script/server                                                             # original line 99
+while [[ ! -f /var/log/syslog ]]; do sleep 1; done                             # original lines 101-103
+tail -f /var/log/syslog &                                                      # original lines 105-106
+wait \$!
 EOF
 printf '#!/bin/sh\nBB=%s\n' "$IF" > routes.sh
 cat >> routes.sh <<'EOF'
@@ -138,7 +350,7 @@ status)
     [ "$r" = true ] || exit 0
     # the agent may die while its container runs (its radio unplugged: "RCP device disconnected"): the house restarts at once
     echo "agent=$(docker exec yashome-otbr pgrep -x otbr-agent >/dev/null 2>&1 && echo up || echo down)"
-    rad=$(sed -n 's|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p' compose.yml | head -1)
+    rad=$(sed -n 's|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p' entry.sh | head -1)
     echo "radio=$( [ -n "$rad" ] && [ -e "/dev/serial/by-id/$rad" ] && echo yes || echo no)"
     echo "state=$(ot state | head -1)"
     echo "leaderweight=$(ot leaderweight | head -1)"
@@ -150,6 +362,10 @@ status)
     fi
     echo "txpower=$tx"
     echo "trel_peers=$(ot trel peers | grep -c '^| *[0-9]')"
+    # the settings it was installed with (entry.sh): the house's tunnel follows the REST port it really has
+    awk -F= '/^INSTALLED_[A-Z]+=/ && $1 !~ /^INSTALLED_(VENDOR|MODEL)$/ {k = tolower(substr($1, 11)); sub(/^[^=]*=/, ""); print "installed_" k "=" $0}' entry.sh
+    echo "installed_vendor=$(ot vendor name | head -1)"         # as the agent has them: the image's are built in
+    echo "installed_model=$(ot vendor model | head -1)"
     ot srp server host | awk '/^[^ ]/ {h = $1; sub(/[.].*/, "", h)} /deleted: true/ {h = ""}
         /addresses:/ && h != "" {gsub(/[][,]/, " "); for (i = 2; i <= NF; i++) print "srp=" h " " $i}' ;;
 restart)
@@ -189,12 +405,17 @@ joiner)
     echo "status | restart | leaderweight <n> | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
 esac
 EOF
-chmod 700 ctl.sh routes.sh
+chmod 700 ctl.sh routes.sh entry.sh
 chmod 755 "$DIR"                 # the probe (not root) sees compose.yml: the role is there; the network data stays root's
 chmod 644 compose.yml syslog rsyslog.conf
-docker compose up -d --remove-orphans || fail "not running: fix the cause above, then  docker compose up -d  in $DIR"
+# a running container keeps its old entrypoint and agent options: it is made anew unless what it reads (compose file,
+# entrypoint, routes guard, rsyslog.conf) is what it was last made from; kept only after that worked: a failed one is retried
+sum=$(cat compose.yml entry.sh routes.sh rsyslog.conf | sha256sum)
+if [ "$sum" = "$(cat made-from 2>/dev/null)" ]; then docker compose up -d --remove-orphans; else docker compose up -d --force-recreate --remove-orphans; fi ||
+    fail "not running: fix the cause above, then  docker compose up -d --force-recreate  in $DIR"
+printf '%s\n' "$sum" > made-from
 for _ in $(seq 1 30); do
-    get http://127.0.0.1:8081/node/state 3 >/dev/null 2>&1 && { ./ctl.sh status >/dev/null || true; echo "the border router is up on $IF (radio $RADIO): the house gives it the network"; exit 0; }
+    get "http://127.0.0.1:$RESTPORT/node/state" 3 >/dev/null 2>&1 && { ./ctl.sh status >/dev/null || true; echo "the border router is up on $IF (radio $RADIO): the house gives it the network"; exit 0; }
     sleep 2
 done
-fail "it started but its REST does not answer on 127.0.0.1:8081 (the radio? journalctl -t otbr-agent)"
+fail "it started but its REST does not answer on 127.0.0.1:$RESTPORT (the radio? journalctl -t otbr-agent)"

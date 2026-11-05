@@ -659,7 +659,7 @@ def test_a_role_runs_its_fixed_script_with_checked_arguments_in_the_background(f
     run = helper.get_hosts_runs(cfg, None)[1]["runs"]["192.0.2.33"]
     assert run["state"] == "done" and run["rc"] == 0 and run["log"]
     args = log.read_text()
-    assert "StrictHostKeyChecking=yes" in args and args.rstrip().endswith("timeout -k 10 1800 sudo -n sh -s") and "192.0.2.10:8765" not in args
+    assert "StrictHostKeyChecking=yes" in args and args.rstrip().endswith(helper.priv("sh -s", 1800)) and "192.0.2.10:8765" not in args
     sent = (tmp_path / "ssh.log.in").read_text()
     assert sent.startswith("set -- 'http://192.0.2.10:8765'\necho installing")     # in the script: not on a command line
 
@@ -823,3 +823,68 @@ def test_containers_says_which_one_has_no_network(monkeypatch, tmp_path):
     with pytest.raises(helper.HttpError):
         helper.get_containers(cfg, None)
     assert ("GET", "/v1/containers") in helper.ROUTES
+
+
+# ---- root needs no sudo (LibreELEC), a host without timeout(1) still runs the command ----
+def _priv_run(tmp_path, uid, with_timeout, line):
+    b = tmp_path / f"b{uid}{int(with_timeout)}"
+    b.mkdir()
+    stubs = {"id": f"echo {uid}", "sudo": 'echo "sudo $*" >> "$LOG"; shift; exec "$@"', "target": 'echo "target $*" >> "$LOG"'}
+    if with_timeout:
+        stubs["timeout"] = 'echo "timeout $*" >> "$LOG"; shift 3; exec "$@"'
+    for name, body in stubs.items():
+        (b / name).write_text("#!/bin/sh\n" + body + "\n")
+        (b / name).chmod(0o755)
+    log = b / "log"
+    r = subprocess.run(["/bin/sh", "-c", line], capture_output=True, text=True, env={"PATH": str(b), "LOG": str(log)}, timeout=20)
+    return r, log.read_text().splitlines() if log.exists() else []
+
+
+def test_priv_is_sudo_for_a_user_and_nothing_for_root_with_or_without_timeout(tmp_path):
+    line = helper.priv("target status", 30)
+    r, log = _priv_run(tmp_path, 1000, True, line)
+    assert r.returncode == 0 and log == ["timeout -k 10 30 sudo -n target status", "sudo -n target status", "target status"]
+    r, log = _priv_run(tmp_path, 0, True, line)
+    assert r.returncode == 0 and log == ["timeout -k 10 30 target status", "target status"]
+    r, log = _priv_run(tmp_path, 0, False, line)                    # busybox: no timeout(1), the helper's own timeout ends it
+    assert r.returncode == 0 and log == ["target status"]
+    r, log = _priv_run(tmp_path, 1000, False, line)
+    assert r.returncode == 0 and log == ["sudo -n target status", "target status"]
+
+
+def test_the_thread_ctl_line_finds_a_native_router_s_ctl(tmp_path):
+    for docker in (True, False):
+        d = tmp_path / ("d" if docker else "n")
+        (d / "opt").mkdir(parents=True)
+        (d / "storage").mkdir()
+        ctl = d / ("opt" if docker else "storage") / "ctl.sh"
+        ctl.write_text('#!/bin/sh\necho "ctl $0 $*" >> "$LOG"\n')
+        ctl.chmod(0o755)
+        line = (helper.THREAD_CTL + helper.priv('"$C" status', 30)).replace("/opt/yashome-thread/ctl.sh", str(d / "opt" / "ctl.sh"))
+        line = line.replace("/storage/otbr/ctl.sh", str(d / "storage" / "ctl.sh"))
+        r, log = _priv_run(d, 0, False, line)
+        assert r.returncode == 0 and log == [f"ctl {ctl} status"], log
+    assert helper.THREAD_SLACK > 0
+
+
+def test_the_probe_as_root_says_sudo_yes_and_sees_a_native_thread_router(tmp_path, monkeypatch):
+    b = tmp_path / "pb"
+    b.mkdir()
+    for name, body in {"id": "echo 0", "sudo": "exit 1", "hostname": "echo LibreELEC", "ip": "exit 0"}.items():
+        (b / name).write_text("#!/bin/sh\n" + body + "\n")
+        (b / name).chmod(0o755)
+    st = tmp_path / "storage" / "otbr"
+    (st / "bin").mkdir(parents=True)
+    (st / "ctl.sh").write_text("")
+    (st / "bin" / "otbr-agent").write_text("")
+    (st / "bin" / "otbr-agent").chmod(0o755)
+    text = open(helper.HOST_PROBE, encoding="utf-8").read().replace("/storage/otbr", str(st))
+    r = subprocess.run(["/bin/sh", "-s"], input=text, capture_output=True, text=True, env={"PATH": f"{b}:/usr/bin:/bin", "HOME": str(tmp_path)}, timeout=30)
+    lines = r.stdout.splitlines()
+    assert "sudo=yes" in lines and "role=thread" in lines and "thread_native=1" in lines, r.stdout + r.stderr
+    monkeypatch.setattr(helper, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, r.stdout, ""))
+    (tmp_path / "keys").mkdir()
+    (tmp_path / "keys" / "id").write_text("k")
+    monkeypatch.setattr(helper, "SSH_KEYS", str(tmp_path / "keys"))
+    out = helper.check_host(helper.Config({"YASHOME_DIR": str(tmp_path), "HELPER_KEY": KEY}), "192.0.2.207", "root")
+    assert out["ok"] and out["thread_native"] is True and "thread" in out["roles"]

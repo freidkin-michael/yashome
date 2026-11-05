@@ -78,6 +78,27 @@
     "TX power {0} dBm": "мощность {0} дБм",
     "the house does not reach its REST; its agent runs (the tunnel?)": "дом не достаёт до его REST; агент работает (туннель?)",
     "the house cannot reach its REST (the tunnel)": "дом не достаёт до его REST (туннель)",
-    "The Thread network: border routers, nodes, pairing": "Сеть Thread: пограничные маршрутизаторы, узлы, сопряжение"
+    "The Thread network: border routers, nodes, pairing": "Сеть Thread: пограничные маршрутизаторы, узлы, сопряжение",
+    "Settings of this border router": "Настройки этого пограничного маршрутизатора",
+    "LAN interface": "Интерфейс локальной сети",
+    "TREL interface": "Интерфейс TREL",
+    "Data folder": "Папка данных",
+    "Vendor name": "Имя производителя",
+    "Model name": "Имя модели",
+    "REST port": "Порт REST",
+    "Log level": "Уровень журнала",
+    "TX power, dBm": "Мощность передатчика, дБм",
+    "NAT64": "NAT64",
+    "Leader weight": "Вес лидера",
+    "the interface of the default route": "интерфейс маршрута по умолчанию",
+    "the LAN interface": "интерфейс локальной сети",
+    "the folder of the role": "папка роли",
+    "installed: {0}": "установлено: {0}",
+    "installed: not known yet": "установлено: пока неизвестно",
+    "applied at the next check": "применяется при следующей проверке",
+    "needs reinstall": "нужна переустановка",
+    "A new data folder: the border router starts empty and joins the house network again; nothing is moved.": "Новая папка данных: маршрутизатор начнёт с пустой и снова войдёт в сеть дома; ничего не переносится.",
+    "Reinstall": "Переустановить",
+    "Installing again: the border router restarts": "Устанавливается заново: маршрутизатор перезапустится"
   }
 }

@@ -40,7 +40,21 @@ RESTART_GAP_S = 180                # at most one restart of a router in this tim
 RESTART_SHOWN_S = 1800             # a restart stays on the health page this long
 PAIR_S = 180
 MAIN_WEIGHT, OTHER_WEIGHT = 255, 64
-DEFAULTS = {"main": "", "slots": {}, "network": {"name": "Yashome", "channel": 15}, "names": {}, "labels": {}, "told": {}}
+NATIVE_NO_NAT64 = "a native router is built without NAT64: the other border routers translate for the nodes"
+DEFAULTS = {"main": "", "slots": {}, "network": {"name": "Yashome", "channel": 15}, "names": {}, "labels": {}, "told": {},
+            "routers": {}}
+# One router's settings (Settings -> Thread): what its installer and ctl.sh are given; a missing one has its default.
+# backbone/trel/data_path "" = the interface of the default route / the backbone / the installer's own dir; leader_weight
+# None = by its role (MAIN_WEIGHT for the main router, OTHER_WEIGHT for the others).
+ROUTER_DEFAULTS = {"backbone": "", "trel": "", "data_path": "", "vendor": "OpenThread", "model": "BorderRouter",
+                   "rest_port": 8081, "debug": 5, "txpower": 20, "nat64": True, "leader_weight": None}
+IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
+# a data dir is bind-mounted into a privileged container and made by root: only below a base of our own, never
+# /opt/yashome-thread or /storage/otbr itself; /var/lib/yashome-thread[-<x>] (helper THREAD_DATA_BASES, thread-install.sh inbase)
+PATH_RE = re.compile(r"^(?=.{1,200}$)(?!.*(?:^|/)\.{1,2}(?:/|$))(?:/opt/yashome-thread/[A-Za-z0-9_.-]+|/var/lib/yashome-thread(?:-[A-Za-z0-9_.-]+)?|/storage/otbr/[A-Za-z0-9_.-]+)(?:/[A-Za-z0-9_.-]+)*/?$")
+WEB_PORT = 8089                    # the router's web page on its loopback: no REST port
+NAME_RE = re.compile(r"^[A-Za-z0-9._:+-]{1,24}$")      # vendor, model: OTBR kMaxVendorNameLength / kMaxProductNameLength = 24
+ROUTER_INTS = {"rest_port": (1024, 65535), "debug": (0, 7), "txpower": (-40, 30), "leader_weight": (0, 255)}
 DATASET = core.plugin_state("thread") / "dataset.hex"
 NODES_FILE = core.plugin_state("thread") / "nodes.json"     # the last node list: names and roles at once after a restart, stale
 PSKD_RE = re.compile(r"^[0-9A-HJ-NPR-Y]{6,32}$")      # Thread PSKd: upper case, no I O Q Z
@@ -79,8 +93,99 @@ def _load_cfg() -> None:
             c["labels"] = {str(k).lower(): str(v)[:40] for k, v in raw["labels"].items() if str(v).strip()}
         if isinstance(raw.get("told"), dict):
             c["told"] = {str(k): str(v) for k, v in list(raw["told"].items())[-64:]}
+        if isinstance(raw.get("routers"), dict):     # a bad value is dropped (its default), never kept
+            c["routers"] = {str(k): _router_cfg(v, strict=False) for k, v in raw["routers"].items() if isinstance(v, dict)}
     _cfg.clear()
     _cfg.update(c)
+
+
+def _router_field(k: str, v):
+    """The checked value of one router setting; ValueError when it is not valid."""
+    if k in ("backbone", "trel"):
+        if v == "" or (isinstance(v, str) and IFACE_RE.match(v)):
+            return v
+        raise ValueError(f"{k}: an interface name (A-Z a-z 0-9 _ . -, up to 15) or empty")
+    if k == "data_path":
+        if v == "" or (isinstance(v, str) and PATH_RE.match(v)):
+            return v
+        raise ValueError("data_path: a folder below /opt/yashome-thread/ or /storage/otbr/, or /var/lib/yashome-thread[-<x>]"
+                         " (A-Z a-z 0-9 _ . / -, no ..), or empty")
+    if k in ("vendor", "model"):
+        if isinstance(v, str) and NAME_RE.match(v):
+            return v
+        raise ValueError(f"{k}: 1-24 of A-Z a-z 0-9 . _ : + -")
+    if k == "nat64":
+        if isinstance(v, bool):
+            return v
+        raise ValueError("nat64: true or false")
+    if k in ROUTER_INTS:
+        lo, hi = ROUTER_INTS[k]
+        if k == "leader_weight" and v is None:
+            return None
+        if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi and not (k == "rest_port" and v == WEB_PORT):
+            return v
+        raise ValueError(f"{k}: {lo}-{hi}" + (" or none (by its role)" if k == "leader_weight" else "")
+                         + (f", not {WEB_PORT} (its web page)" if k == "rest_port" else ""))
+    raise ValueError(f"{k}: not a router setting")
+
+
+def _router_cfg(raw: dict, strict: bool = True) -> dict:
+    """The settings a router keeps (only those that differ from ROUTER_DEFAULTS); strict: a bad one is a ValueError."""
+    out = {}
+    for k, v in raw.items():
+        try:
+            v = _router_field(k, v)
+        except ValueError:
+            if strict:
+                raise
+            continue
+        if v != ROUTER_DEFAULTS[k]:
+            out[k] = v
+    return out
+
+
+def router_settings(cid: str, main: bool | None = None) -> dict:
+    """All settings of one router, its defaults filled in; leader_weight by its role when it has none of its own.
+    "installed": what its last ctl.sh status said it was installed with ({} until one did)."""
+    with _lock:
+        r = {**ROUTER_DEFAULTS, **(_cfg["routers"].get(cid) or {})}
+        if r["leader_weight"] is None:
+            is_main = main if main is not None else cid == _cfg["main"]
+            r["leader_weight"] = MAIN_WEIGHT if is_main else OTHER_WEIGHT
+        r["installed"] = dict((_routers.get(cid) or {}).get("installed") or {})
+        native = ((_routers.get(cid) or {}).get("status") or {}).get("native") == "1"
+    r["native"], r["fixed"] = native, {}
+    if native:                          # its build has no NAT64: the docker routers translate for the nodes
+        r["nat64"], r["fixed"]["nat64"] = False, NATIVE_NO_NAT64
+    return r
+
+
+def _installed(status: dict) -> dict:
+    """The installed_<key> lines of ctl.sh status as settings: {rest_port, data_path, vendor, model, debug, backbone, trel}
+    and the radio and baud it runs on (Reinstall gives them again)."""
+    names = {"restport": "rest_port", "data": "data_path", "vendor": "vendor", "model": "model", "debug": "debug",
+             "backbone": "backbone", "trel": "trel", "radio": "radio", "baud": "baud", "kernel": "kernel"}
+    out = {}
+    for k, name in names.items():
+        v = status.get(f"installed_{k}")
+        if v is not None:
+            out[name] = int(v) if name in ("rest_port", "debug", "baud") and str(v).isdigit() else v
+    return out
+
+
+def install_args(cid: str) -> dict:
+    """The arguments of thread-install.sh from this router's settings (computers adds radio and baud): all strings."""
+    r = router_settings(cid)
+    return {"backbone": r["backbone"], "trel": r["trel"], "data": r["data_path"], "vendor_name": r["vendor"], "model_name": r["model"],
+            "restport": str(r["rest_port"]), "debug": str(r["debug"])}
+
+
+def forget_router(cid: str) -> None:
+    """A computer taken off the list (computers: Remove): its router settings go too."""
+    with _lock:
+        gone = _cfg["routers"].pop(cid, None)
+    if gone is not None:
+        core.save_settings()
 
 
 _load_cfg()
@@ -193,8 +298,11 @@ def _sync_tunnels(routers: list) -> None:
     cur = core.helper("GET", "/v1/tunnels", None, 5).get("tunnels") or {}
     want = {f"thread{r['slot']}": r for r in routers}
     for role, r in want.items():
-        if (cur.get(role) or {}).get("host") != r["host"]:
-            core.helper("POST", "/v1/tunnels", {"role": role, "host": r["host"], "user": r["user"], "wsl": ""}, 15)
+        # the REST port it runs with (ctl.sh status): a changed setting counts only once the role is installed again
+        rport = router_settings(r["id"])["installed"].get("rest_port") or 8081
+        t = cur.get(role) or {}
+        if t.get("host") != r["host"] or (t.get("rport") or 8081) != rport:
+            core.helper("POST", "/v1/tunnels", {"role": role, "host": r["host"], "user": r["user"], "wsl": "", "rport": rport}, 15)
     for role in cur:
         if re.fullmatch(r"thread[0-9]+", role) and role not in want:
             core.helper("POST", "/v1/tunnels", {"role": role}, 15)
@@ -244,6 +352,7 @@ def _network(r: dict, st: dict) -> None:
 def _status(r: dict, st: dict, old: dict, now: float, force: bool) -> None:
     if not force and now - (old.get("status_ts") or 0) < STATUS_S:
         st["status"], st["status_ts"] = old.get("status") or {}, old.get("status_ts")
+        st["installed"] = old.get("installed") or {}
         return
     try:
         res = _ctl(r, "status")
@@ -251,14 +360,16 @@ def _status(r: dict, st: dict, old: dict, now: float, force: bool) -> None:
     except HTTPException as e:
         st["status"], st["error"] = {}, f"the computer: {e.detail}"
     st["status_ts"] = now
+    st["installed"] = _installed(st["status"]) or old.get("installed") or {}     # a failed status keeps the last one known
     if st["status"].get("routes_fixed") not in (None, "", "0"):
         core.log.warning(f"[thread] {r['name']}: {st['status']['routes_fixed']} RA route setting(s) on the LAN put right (a loop between the border routers)")
 
 
 def _leader_weight(r: dict, st: dict) -> None:
-    """The main router leads (255), the others do not compete (64); ot-ctl does not keep it over a restart: set at every check."""
+    """Its leader weight (its setting; by default the main router leads, 255, the others do not compete, 64); ot-ctl does
+    not keep it over a restart: set at every check."""
     s = st.get("status") or {}
-    want = MAIN_WEIGHT if r["main"] else OTHER_WEIGHT
+    want = router_settings(r["id"], r["main"])["leader_weight"]
     if s.get("state") in ("leader", "router", "child") and s.get("leaderweight") not in (None, "", str(want)):
         try:
             if _ctl(r, "leaderweight", weight=want).get("rc") == 0:
@@ -344,6 +455,10 @@ def tick() -> None:
     with _lock:
         _routers.clear()
         _routers.update(done)
+    try:                                   # a status that just told another installed REST port: its tunnel follows now
+        _sync_tunnels(routers)
+    except HTTPException as e:
+        core.log.warning(f"[thread] tunnels: {e.detail}")
     main = next((r for r in routers if r["main"]), None)
     if main and done[main["id"]]["rest"]:
         _read_nodes({**main, "node": done[main["id"]]["node"]}, now)
@@ -785,6 +900,7 @@ def _view() -> dict:
     for r in routers:
         for k in ("slot", "user"):
             r.pop(k, None)
+        r["settings"] = router_settings(r["id"], r["main"])     # wanted, with "installed" (Settings -> Thread -> Network)
     return {"network": {**network_info(), "want": dict(_cfg["network"])}, "routers": routers, "nodes": nodes, "nodes_ts": _nodes["ts"],
             "main": next((r["id"] for r in routers if r["main"]), None), "pair": _pair_view(), "marks": marks()}
 
@@ -805,6 +921,7 @@ class SettingsBody(core.Body):
     main: str | None = None
     name: str | None = None
     channel: int | None = None
+    routers: dict | None = None    # {computer id: {setting: value}}: those given change, null = back to its default
 
 
 @core.app.patch("/api/thread")
@@ -824,6 +941,25 @@ def api_settings(body: SettingsBody, request: Request):
             if not 11 <= body.channel <= 26:
                 raise HTTPException(400, "a channel 11-26")
             _cfg["network"]["channel"] = body.channel
+        if body.routers is not None:
+            known = {c["id"] for c in (_computers().with_role(ROLE) if _computers() else [])} | set(_cfg["routers"])
+            new = {}
+            for cid, ch in body.routers.items():
+                if cid not in known or not isinstance(ch, dict):
+                    raise HTTPException(400, f"{cid}: not a computer with a Thread border router")
+                cur = dict(_cfg["routers"].get(cid) or {})
+                for k, v in ch.items():
+                    if k not in ROUTER_DEFAULTS:
+                        raise HTTPException(400, f"{k}: not a router setting")
+                    if v is None and k != "leader_weight":
+                        cur.pop(k, None)
+                        continue
+                    try:
+                        cur[k] = _router_field(k, v)
+                    except ValueError as e:
+                        raise HTTPException(400, f"{cid}: {e}") from None
+                new[cid] = _router_cfg(cur)
+            _cfg["routers"].update(new)
     core.save_settings()
     threading.Thread(target=tick, daemon=True).start()
     return _view()
@@ -918,6 +1054,10 @@ def _health() -> list:
                                         (r["name"],), link="computers"))
         elif r.get("why"):
             rows.append(core.health_row(rid, "warn", title, r["why"], "", (r["name"],), link="thread"))
+        elif s.get("native") == "1" and s.get("kernel") and (r.get("installed") or {}).get("kernel") not in (None, s["kernel"]):
+            rows.append(core.health_row(rid, "warn", title, "its system was updated (kernel {1}, installed on {2})",
+                                        "Check it still routes; install the role again if not", (r["name"], s["kernel"], r["installed"]["kernel"]),
+                                        link="computers"))
         elif many and s.get("trel_peers") == "0":
             rows.append(core.health_row(rid, "warn", title, "no other border router seen over the LAN (TREL)",
                                         "Both on the same LAN, UDP and mDNS let through the firewall", (r["name"],), link="thread"))

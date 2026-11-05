@@ -16,13 +16,24 @@ house's own computer is a computer like any other: the role goes there over ssh 
 - docker when missing; refused while another OTBR container runs there (it would fight for the radio and `wpan0`);
 - the kernel modules `iptable_nat` and `iptable_filter` loaded and kept in `/etc/modules-load.d/yashome-thread.conf`
   (the OTBR's NAT44 uses iptables-legacy);
+- its arguments: the radio and baud (the computer's card) and the router's settings (below); each is checked again here
+  (the same rules as the plug-in's and the helper's), so no value can break the files it is written into; it refuses to
+  run when the pinned image's `docker_entrypoint.sh` is not the one it was written for (its sha256 is in the script:
+  "the image entrypoint changed; re-check entry.sh"), and when it cannot read it at all ("could not read the image (pull
+  failed?)" with docker's own error);
 - `/opt/yashome-thread/compose.yml`: `openthread/otbr` pinned by digest, container `yashome-otbr`, host network,
-  privileged, `tmpfs: /run` (a restart hangs on a stale pid without it), `/dev:/dev`, `./data:/var/lib/thread`,
-  `FIREWALL=0` (its ip6tables-legacy firewall fails on nftables hosts), REST and web page on `127.0.0.1` (8081, 8089),
-  `--radio-url spinel+hdlc+uart:///dev/serial/by-id/<radio>?uart-baudrate=<baud>` (no `uart-flow-control`: the
-  parameter turns flow control on), `--trel-url trel://<if> --backbone-interface <if>` on the interface of the default route
-  (without `--trel-url` TREL does nothing); a second service `routes` (container `yashome-otbr-routes`, same image)
-  runs `routes.sh loop`;
+  privileged, `tmpfs: /run` (a restart hangs on a stale pid without it), `/dev:/dev`, `<data dir>:/var/lib/thread`,
+  `FIREWALL=0` (its ip6tables-legacy firewall fails on nftables hosts), `DEBUG_LEVEL` = the log level, and
+  `entry.sh` as the entrypoint;
+- `/opt/yashome-thread/entry.sh`: the image's `docker_entrypoint.sh` step by step (each line names the one it copies),
+  except that it gives the agent every option itself: the image's own entrypoint keeps only five and drops the rest.
+  `OTBR_AGENT_OPTS` = `-I wpan0 -B <backbone> -d<log level> --rest-listen-address 127.0.0.1 --rest-listen-port <port>
+  --data-path /var/lib/thread [--vendor-name <vendor> --model-name <model>]
+  spinel+hdlc+uart:///dev/serial/by-id/<radio>?uart-baudrate=<baud> trel://<trel>`; vendor and model only when the
+  agent's `--help` (`OTBR_AGENT`, default `/usr/sbin/otbr-agent`) lists `--vendor-name`: the image's agent has its own built in (OpenThread, BorderRouter) and refuses
+  the option (no `uart-flow-control`: the parameter
+  turns flow control on; without the TREL URL TREL does nothing); the web page on `127.0.0.1:8089`; it also starts
+  `routes.sh loop` beside the router. `entry.sh opts` writes only the two option files (`OTBR_ETC`: another /etc, for the tests);
 - `/opt/yashome-thread/routes.sh`: each border router announces the shared Thread prefixes on the LAN in its RAs; the
   other one takes that route (the kernel, as the OTBR sets `accept_ra_rt_info_max_plen=64` at every start; NetworkManager
   always, metric 105, again within seconds when deleted) over its own `wpan0` route (256), and the two routers loop the
@@ -30,13 +41,72 @@ house's own computer is a computer like any other: the role goes there over ssh 
   has an RA route on the backbone to `wpan0` at metric 10 (the pin goes with `wpan0`). Every 10 s, and in `ctl.sh status`;
   it prints and logs only what it changed (`ROUTES_CONF`: another sysctl folder than `/proc/sys/net/ipv6/conf`, for the tests);
 - `/opt/yashome-thread/ctl.sh` (root only): `status` (routes fixed, running, state, leader weight, TREL peers, the SRP
-  hosts this router serves: `srp=<host> <address>`), `restart`, `leaderweight <n>`, `joiner` (`<eui64|*> <PSKd>` on its
+  hosts this router serves: `srp=<host> <address>`, the settings it was installed with: `installed_<key>=`), `restart`, `leaderweight <n>`, `joiner` (`<eui64|*> <PSKd>` on its
   stdin). The helper runs it (`POST /v1/hosts/thread`) and nothing else there.
 
-`helper/roles/thread-remove.sh` takes the container, the folder and the module list away.
+`helper/roles/thread-remove.sh` takes the container, the folder and the module list away (a data folder of its own,
+`data_path`, stays).
+
+### A native border router (no docker: LibreELEC)
+
+Where the probe sees the pinned native build (`/storage/otbr/bin/otbr-agent`, `thread_native=1`), the role install runs
+the native branch of `thread-install.sh` (argument `native=1`): no docker, no firewall of its own, no NAT64 (the build has
+none; the docker routers translate for the nodes). It checks the sha256 of `/storage/otbr/bin/otbr-agent` and `ot-ctl`
+against the pinned build (`AGENT_SHA`, `OTCTL_SHA`; another one is refused: "binaries missing/changed") and writes, from
+the same checked settings (its data dir below `/storage/otbr/`, default `/storage/otbr/data`):
+- `/storage/otbr/otbr.service`, copied to `/storage/.config/system.d/` and enabled: `ExecStartPre` sets `accept_ra=2` on
+  the backbone, then `all/forwarding=1`; `ExecStart` gives every agent option explicitly (`-I wpan0 -B -d --data-path
+  --rest-listen-address 127.0.0.1 --rest-listen-port --vendor-name --model-name`, the radio, `trel://`); `Restart=always`
+- `/storage/otbr/installed.env`: the settings it was installed with, its radio and baud, and the kernel (`uname -r`)
+- `/storage/otbr/ctl.sh` (root): the same commands and status keys as the docker one, plus `native=1` and `kernel=`;
+  `running` is `systemctl is-active otbr`, `agent` `pidof otbr-agent`, `restart` `systemctl restart otbr`, `unforward`
+  does nothing. Its `ot-ctl` calls end after 10 s (`OT_LIMIT`; there is no `timeout(1)`: a poll every 0.1 s, no sleeper left behind).
+The build: `otbr-agent` + `ot-ctl` of the same ot-br-posix commit as the docker image, cross-built for aarch64 without
+D-Bus, web, NAT64 or a compiled-in path; it is copied to `/storage/otbr/bin` by hand before the first install.
 
 **The REST has no auth: it never leaves the router's loopback.** The house reaches router N through the helper's ssh tunnel
-`thread<N>` (`helper:8180+N` -> that computer's `127.0.0.1:8081`, slots 1-8, kept in the settings).
+`thread<N>` (`helper:8180+N` -> that computer's `127.0.0.1:<its installed REST port>`, slots 1-8, kept in the settings).
+
+## Each router's settings
+
+`routers` in the settings section, by computer id; a setting not given has its default (the defaults are not stored):
+
+| setting | default | what |
+|---|---|---|
+| `backbone` | `""` | the LAN interface (`""`: the one of the default route when it is installed) |
+| `trel` | `""` | the TREL interface (`""`: the backbone) |
+| `data_path` | `""` | the router's settings folder on that computer (`""`: `/opt/yashome-thread/data`): below `/opt/yashome-thread/` or `/storage/otbr/` (never those two themselves), or `/var/lib/yashome-thread[-<x>]`, no `..`; the installer refuses one whose real path (a link) leads out. A new one starts empty and rejoins from the dataset |
+| `vendor`, `model` | `OpenThread`, `BorderRouter` | 1-24 of `A-Z a-z 0-9 . _ : + -` (OTBR's longest is 24) |
+| `rest_port` | 8081 | its REST port on its loopback, 1024-65535, not 8089 (its web page) |
+| `debug` | 5 | the agent's log level 0-7 (5: notice and worse) |
+| `txpower` | 20 | dBm (radios at their most) |
+| `nat64` | true | NAT64 on that router (a native router: false and fixed, `router_settings(id)["fixed"]` says why) |
+| `leader_weight` | none | 0-255; none: 255 for the main router, 64 for the others |
+
+The first seven go to `thread-install.sh` (`install_args`), so a change takes effect when the role is installed again:
+when the files its container reads (`compose.yml`, `entry.sh`, `routes.sh`, `rsyslog.conf`) are not the ones it was last
+made from (their sum in `made-from`, written after a good `up`, so a failed one is tried again; no such file: not known),
+the install makes the container anew (`--force-recreate`; a running one keeps its old agent options), else it stays as it runs.
+`entry.sh` keeps what it was installed with (`INSTALLED_*`, also its radio and baud), `ctl.sh status` tells it
+(`installed_<key>=`; vendor and model as the agent has them, `ot-ctl vendor name` / `vendor model`), and the plug-in keeps it per router (`router_settings(id)["installed"]`, in `GET /api/thread` as each
+router's `settings`); the helper's tunnel goes to the installed REST port (8081 until a
+status told one), never to a wanted one not installed yet. "installed" is kept in memory only: after a restart of the
+house the first tunnel sync uses 8081 until the router's first status, so a router on another port is not reached for one check.
+`leader_weight` is applied at run time (below). `txpower` and `nat64` are kept but not applied yet: `ctl.sh status` sets
+20 dBm and NAT64 is the image's (on). A bad stored value is dropped (its default); `PATCH
+/api/thread` with `routers` refuses one (400), and null sets a setting back to its default. A computer taken off the list
+(computers: Remove) takes its router settings with it.
+
+Settings -> Devices -> Thread -> Network: each border router's card has a pen that opens its settings, every one of the
+ten with what it was installed with ("installed: ...", "installed: not known yet" before its first status) or, for
+`txpower`, `nat64` and `leader_weight`, "applied at the next check". A wanted value of the first seven that is not the
+installed one is marked "needs reinstall" (an empty one is the installer's default: never marked), and Reinstall is
+highlighted; a changed data folder warns that the router starts empty and joins the network again (nothing is moved).
+Save sends the changed ones (`PATCH /api/thread {routers: {<id>: {...}}}`; an emptied number is null, its default); a
+refusal shows its reason under that field. Reinstall first saves the edits on the screen the same way (a refused one
+stops it: nothing is installed), then runs the computers role install (`POST
+/api/computers/<id>/roles/thread {action: install, radio, baud}`) on the radio and baud it runs on (not known yet: without
+them, and the computers plug-in picks the radio as on its card).
 
 ## The network is the house's
 
@@ -47,14 +117,15 @@ house's own computer is a computer like any other: the role goes there over ssh 
   and channel of the settings, default `Yashome`, 15; the rest random) and the house keeps it.
 - Every other router with no dataset gets the house's (`PUT /node/dataset/active`, then `enable`). A router on another
   network (another extended PAN id or key) is a red health row and is never overwritten: remove the role and install it again.
-- **Leader weight**: the main router 255, the others 64, checked every 5 minutes and at once when the router's state
+- **Leader weight**: the router's `leader_weight`; by default the main router 255, the others 64, checked every 5 minutes and at once when the router's state
   (REST) is not the one `ctl.sh status` saw last (`ot-ctl` does not keep it over a restart).
   This replaces a cron script on the router's host.
 
 ## Health (Settings -> Overview)
 
 One row per router: its REST answers, its radio (RCP) answers (`/node/coprocessor/version`), it is in the house's network,
-and with more than one router it sees another over the LAN (TREL peers > 0). One row "Thread leader": the main router leads.
+and with more than one router it sees another over the LAN (TREL peers > 0); a native router whose kernel is not the one
+it was installed on (its system updated) is a warning to check it. One row "Thread leader": the main router leads.
 A router whose agent does not answer while its container runs, whose radio is gone, or that left the network, is restarted
 (`docker compose restart` through ctl.sh) after 3 checks in a row (a check a minute), at most once in 10 minutes; the restart
 and its cause stay on its row for 30 minutes.
@@ -96,13 +167,13 @@ use their own code): its PSKd from the label and its EUI-64 when known. With an 
 node shows in the device collection. A PSKd is not kept, logged or answered; it reaches ctl.sh on its stdin. Matter devices
 join the network this way but get no card (no Matter controller yet).
 
-Routes (house token): `GET|PATCH /api/thread` (`main`, `name`, `channel`), `GET /api/thread/marks`, `POST /api/thread/node`
+Routes (house token): `GET|PATCH /api/thread` (`main`, `name`, `channel`, `routers`), `GET /api/thread/marks`, `POST /api/thread/node`
 (`node`, `device`), `POST|GET /api/thread/pair`.
 
 | file | what |
 |---|---|
-| `__init__.py` | the routers' checks, the dataset, leader weight, restarts, nodes, pairing, health rows, routes, `role_active` |
-| `ui.js`, `i18n.json` | Settings -> Devices -> Thread (Network, Nodes, Pairing), Add -> Thread, the map mark |
+| `__init__.py` | the routers' checks and settings (`install_args`), the dataset, leader weight, restarts, nodes, pairing, health rows, routes, `role_active` |
+| `ui.js`, `i18n.json` | Settings -> Devices -> Thread (Network with each router's settings, Nodes, Pairing), Add -> Thread, the map mark |
 | `requires` | `computers` |
 | `setup/settings.example.json` | the settings section `thread` |
 | `../../../helper/roles/thread-install.sh`, `thread-remove.sh` | the role on a computer |

@@ -11,7 +11,7 @@ things and nothing else.
 | `helper.py` | a small HTTP API (port 8796, on the `helper` network it shares only with the backend), every call with `HELPER_KEY` |
 | `host_probe.sh` | what `/v1/hosts/check` runs on a computer (`sh -s`): fixed |
 | `Dockerfile` | python alpine (pinned by digest) + docker CLI, compose, git, make, ssh, openssl; a passwd entry for `PUID` |
-| `roles/` | the scripts a role install or removal runs on a computer (`sudo -n sh -s`) |
+| `roles/` | the scripts a role install or removal runs on a computer (`sudo -n sh -s`; `sh -s` when it logs in as root) |
 | `../tools/helper-job.sh` | a job: `apply` (make update), `update` (backup, `git merge --ff-only` of upstream, make update), `rollback` (back to the commit before the last update), `restore` (a backup), `restart` (every container of the stack recreated) |
 
 ## The API (the backend calls it at `/api/helper/*`, with the house token only)
@@ -25,14 +25,15 @@ things and nothing else.
 - `POST /v1/jobs {"kind": "apply"|"update"|"rollback"|"restore"|"restart", "file": "<backups/ archive, restore only>"}`, `GET /v1/jobs/current` - one job at a time
 - `POST /v1/hosts/check {"hosts": [{"host", "user", "wsl"?}]}` - the house's computers (plug-in computers): logs in to each with
   the deploy key (`~/.config/yashome/ssh/id`, `YASHOME_SSH_DIR`) and runs the fixed `host_probe.sh` (host name, OS, MAC, the screens' EDID,
-  whether `sudo -n true` passes); `wsl` is `<distribution>/<user>` for a Windows computer whose WSL runs the
+  whether `sudo -n true` passes, or it is root; `thread_native` where the native Thread build is); `wsl` is `<distribution>/<user>` for a Windows computer whose WSL runs the
   commands; nothing of the request reaches the remote shell, a host is an address or a name, never an
   option. Host keys: `.helper/hosts_known_hosts`, kept the first time, refused when they change
 - `POST /v1/hosts/scan {"net", "user"}` - a private IPv4 net of at most a /22: every address with port 22 open, checked as above
 - `POST /v1/hosts/forget {"host"}` - its kept host key goes (after a reinstall)
 - `POST /v1/hosts/run {"host", "user", "wsl"?, "role", "action", "args"}`, `GET /v1/hosts/runs` - a role installed on or removed
   from a computer, in the background (one run per computer, its log kept): the script of `ROLE_SCRIPTS` from this
-  checkout goes to `sudo -n sh -s -- <args>` there; each argument has its own pattern, a host whose key is not known yet
+  checkout goes to `sudo -n sh -s -- <args>` there (as root: `sh -s`; under `timeout(1)` where the host has one, else the
+  helper's own timer ends it); each argument has its own pattern, a host whose key is not known yet
   (never checked) is refused, and so is a changed key (`StrictHostKeyChecking=yes`). Roles: build, apk, tts, llm,
   yashgen, player, touchmouse, thread, matter (scripts in `helper/roles/` and the build plug-in; thread takes a name of
   `/dev/serial/by-id`, never a path, and a baud rate of a fixed list). After every run the hello
@@ -42,12 +43,15 @@ things and nothing else.
   `python3 /opt/yashome-player/ctl.py` there; its answer `{ok, state | error}` comes back. One ssh connection per computer
   (`-M -N -f`, ControlPersist 5 min, on /dev/null) carries the commands; not in a WSL
 - `POST /v1/hosts/thread {"host", "user", "cmd", ...}` - a Thread border router (plug-in thread): only the fixed
-  `sudo -n /opt/yashome-thread/ctl.sh` there with `status`, `restart`, `leaderweight` (`weight` 0-255) or `joiner`
+  `/opt/yashome-thread/ctl.sh`, else the native `/storage/otbr/ctl.sh`, there (through `sudo -n`, not as root; under
+  `timeout(1)` where there is one, the helper's own timeout 15 s longer) with `status`, `restart`, `leaderweight` (`weight` 0-255) or `joiner`
   (`pskd`, `eui` 16 hex or `*`: on its stdin, never on a command line) or `pair` (`addr` an IPv6 address, `form` the pair
-  fields: urlencoded on its stdin); `{rc, out}` with the status keys only (`pair_status`, `pair_reply` {ok, node, hash, error})
-- `POST /v1/tunnels {"role", "host", "user", "wsl"?}`, `GET /v1/tunnels` - the server of a role on a computer, brought here
+  fields: urlencoded on its stdin); `{rc, out}` with the status keys only (`pair_status`, `pair_reply` {ok, node, hash, error};
+  `installed_<key>`: the settings the router was installed with, each checked as its install argument; a native router
+  adds `native` and `kernel`)
+- `POST /v1/tunnels {"role", "host", "user", "wsl"?, "rport"?}`, `GET /v1/tunnels` - the server of a role on a computer, brought here
   by ssh: `-L 0.0.0.0:<port>:127.0.0.1:<port>` (build 8795, tts 8092, matter 5580 (the Matter controller's WebSocket); `thread1`..`thread8`: 8181-8188 -> that border
-  router's REST, 8081) with the house's key and the kept host keys, so that
+  router's REST, 8081, or `rport` (1024-65535 but 8089, those roles only: the REST port the router runs with)) with the house's key and the kept host keys, so that
   server listens on its own loopback and needs no key; the dashboard's backend reaches it as `helper:<port>` on the compose
   network (the helper publishes no port). One computer per role; no host: the tunnel goes. Kept in `.helper/tunnels.json`
   and taken up again at start; an ended ssh is started again after 10 s (state up / down, its last error)

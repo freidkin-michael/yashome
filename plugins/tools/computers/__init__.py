@@ -339,6 +339,7 @@ def _check(ids: list) -> None:
             st.update({"ts": now, "screens": r.get("screens") if r.get("ssh") else old.get("screens"),
                        "roles": r.get("roles") if r.get("ssh") else old.get("roles"), "llm": r.get("llm") if r.get("ssh") else old.get("llm"),
                        "serials": r.get("serials") if r.get("ssh") else old.get("serials"),
+                       "thread_native": r.get("thread_native") if r.get("ssh") else old.get("thread_native"),
                        "seen": now if r.get("ssh") else old.get("seen")})
             _status[cid] = st
             if r.get("ssh"):
@@ -426,7 +427,7 @@ def api_role(cid: str, role: str, body: RoleBody, request: Request):
                 raise HTTPException(409, f"one per house: it is on {other['name']} already; remove it there first")
         args = {}
         if body.action == "install":
-            args = _thread_args(st, body) if role == "thread" else {} if role in ONE else {"house": _house_url()}
+            args = _thread_args(cid, st, body) if role == "thread" else {} if role in ONE else {"house": _house_url()}
         res = core.helper("POST", "/v1/hosts/run", {"host": c["host"], "user": c.get("user") or USER, "role": role, "action": body.action,
                                                       "args": args}, 15)
         _runs[c["host"]] = res.get("run") or {}
@@ -506,8 +507,9 @@ def api_role(cid: str, role: str, body: RoleBody, request: Request):
     return _view()
 
 
-def _thread_args(st: dict, body: RoleBody) -> dict:
-    """The radio of a Thread border router: one the probe found there (the only likely one when none is given)."""
+def _thread_args(cid: str, st: dict, body: RoleBody) -> dict:
+    """The radio of a Thread border router (one the probe found there: the only likely one when none is given) and the
+    router's settings of plug-in thread (backbone, TREL, data dir, vendor, model, REST port, log level)."""
     found = radios(st.get("serials"))
     pick = next((r for r in found if r["name"] == body.radio), None) if body.radio else None
     if not body.radio:
@@ -517,7 +519,11 @@ def _thread_args(st: dict, body: RoleBody) -> dict:
         raise HTTPException(409, "pick the radio: a serial device of that computer" if found else "no serial device on that computer: plug the radio in, then Check again")
     if body.baud and body.baud not in BAUDS:
         raise HTTPException(400, "baud: 115200, 460800 or 1000000")
-    return {"radio": pick["name"], "baud": str(body.baud or pick["baud"])}
+    thread = _mod("thread")
+    if thread is None:
+        raise HTTPException(409, "the plug-in thread is off: it keeps the router's settings")
+    # a native router (the probe saw the pinned build in /storage/otbr/bin): its systemd unit, no docker
+    return {"radio": pick["name"], "baud": str(body.baud or pick["baud"]), **thread.install_args(cid), "native": "1" if st.get("thread_native") else ""}
 
 
 @core.app.post("/api/computers")
@@ -543,7 +549,8 @@ def api_add(body: AddBody, request: Request):
             c["tv"], c["input"] = g["tv"], g.get("input")
         _computers[cid] = c
         _status[cid] = {"ok": True, "ssh": True, "sudo": True, "error": None, "ts": time.time(), "seen": time.time(),
-                        "screens": r.get("screens"), "roles": r.get("roles"), "llm": r.get("llm"), "serials": r.get("serials")}
+                        "screens": r.get("screens"), "roles": r.get("roles"), "llm": r.get("llm"), "serials": r.get("serials"),
+                        "thread_native": r.get("thread_native")}
         _found[:] = [f for f in _found if f.get("hostname") != r.get("hostname")]
         _save()
     core.log.info(f"[computers] {c['name']} ({host}) added")
@@ -593,6 +600,9 @@ def api_remove(cid: str, request: Request):
         core.helper("POST", "/v1/hosts/forget", {"host": c["host"]})
     except HTTPException:
         pass
+    thread = _mod("thread")
+    if thread is not None:             # its Thread router's settings (plug-in thread) go with it
+        thread.forget_router(cid)
     core.log.info(f"[computers] {c['name']} ({c['host']}) removed")
     return _view()
 
@@ -651,7 +661,8 @@ async def api_scan(request: Request):
                     c["host"] = r["host"]
                 if r["host"] == c["host"]:
                     _status[cid] = {**{k: r.get(k) for k in ("ok", "ssh", "sudo", "error")}, "ts": now, "seen": now,
-                                    "screens": r.get("screens"), "roles": r.get("roles"), "llm": r.get("llm"), "serials": r.get("serials")}
+                                    "screens": r.get("screens"), "roles": r.get("roles"), "llm": r.get("llm"), "serials": r.get("serials"),
+                                    "thread_native": r.get("thread_native")}
                 continue
             if r["host"] in hosts or (r.get("hostname") and r["hostname"] in seen):
                 continue

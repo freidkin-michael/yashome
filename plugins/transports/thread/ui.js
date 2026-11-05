@@ -16,11 +16,86 @@
                   s.leaderweight ? i18n('leader weight {0}', s.leaderweight) : '',
                   s.txpower ? i18n('TX power {0} dBm', s.txpower) : '',          // what the radio was told; an nRF52840 RCP sends at its own top, +8
                   r.restarted ? i18n('restarted by the house at {0}', new Date(r.restarted * 1000).toTimeString().slice(0, 5)) : ''].filter(Boolean);
-    return `<div style="${CARD}"><div><span style="color:${bad ? 'var(--bad)' : 'var(--ok)'}">\u25cf</span> <b>${esc(r.name)}</b>${r.main ? ` <span class="bindcaption">(${esc(i18n('main'))})</span>` : ''}</div>
-      ${bad ? `<div class="bindcaption" style="color:var(--bad)">${esc(bad)}</div>` : ''}<div class="bindcaption">${esc(bits.join(' \u00b7 '))}</div></div>`;
+    const tune = r.settings ? Home.btnEdit(i18n('Settings of this border router'), {'data-rset': r.id}) : '';
+    return `<div style="${CARD}"><div><span style="color:${bad ? 'var(--bad)' : 'var(--ok)'}">\u25cf</span> <b>${esc(r.name)}</b>${r.main ? ` <span class="bindcaption">(${esc(i18n('main'))})</span>` : ''} ${tune}</div>
+      ${bad ? `<div class="bindcaption" style="color:var(--bad)">${esc(bad)}</div>` : ''}<div class="bindcaption">${esc(bits.join(' \u00b7 '))}</div>
+      <div data-rbox="${esc(r.id)}" hidden></div></div>`;
+  };
+
+  // One border router's settings (plug-in setting routers.<id>): what its installer got ("installed", from ctl.sh status)
+  // beside what is wanted. The first seven need the role installed again (Reinstall: the same radio and baud); the
+  // last three the house applies itself.
+  const FIELDS = [['backbone', 'LAN interface', 'text'], ['trel', 'TREL interface', 'text'], ['data_path', 'Data folder', 'text'],
+    ['vendor', 'Vendor name', 'text'], ['model', 'Model name', 'text'], ['rest_port', 'REST port', 'number'], ['debug', 'Log level', 'level'],
+    ['txpower', 'TX power, dBm', 'number'], ['nat64', 'NAT64', 'check'], ['leader_weight', 'Leader weight', 'number']];
+  const REINSTALL = ['backbone', 'trel', 'data_path', 'vendor', 'model', 'rest_port', 'debug'];
+  const DEFAULT_EMPTY = {backbone: 'the interface of the default route', trel: 'the LAN interface', data_path: 'the folder of the role'};
+  const fieldVal = (el, kind) => kind === 'check' ? el.checked : kind === 'number' || kind === 'level'
+    ? (el.value.trim() === '' ? null : Number(el.value)) : el.value.trim();
+  const routerForm = (box, r, redraw) => {
+    const w = r.settings, inst = w.installed || {};
+    const shown = (k, v) => v === null || v === undefined || v === '' ? '' : String(v);
+    const input = ([k, , kind]) => kind === 'check' ? `<input type="checkbox" data-f="${k}"${w[k] ? ' checked' : ''}>`
+      : kind === 'level' ? `<select data-f="${k}">${[0, 1, 2, 3, 4, 5, 6, 7].map(n => `<option${n === w[k] ? ' selected' : ''}>${n}</option>`).join('')}</select>`
+      : `<input data-f="${k}" type="${kind}" value="${esc(shown(k, w[k]))}" style="width:180px"${
+          DEFAULT_EMPTY[k] ? ` placeholder="${esc(i18n(DEFAULT_EMPTY[k]))}"` : ''}>`;
+    const row = f => {
+      const [k, label] = f, re = REINSTALL.includes(k), has = Object.prototype.hasOwnProperty.call(inst, k);
+      const note = re ? (has ? i18n('installed: {0}', shown(k, inst[k]) || '-') : i18n('installed: not known yet')) : i18n('applied at the next check');
+      return `<div class="row" style="flex-wrap:wrap;gap:8px" data-row="${k}"><span class="rlabel">${esc(i18n(label))}<br><span class="bindcaption">${esc(note)}</span>
+        <span class="bindcaption" data-need="${k}" style="color:var(--accent)" hidden>${Home.icon('warn', 12)} ${esc(i18n('needs reinstall'))}</span></span>
+        <span class="rval">${input(f)}<div class="bindcaption" data-err="${k}" style="color:var(--bad)"></div>${k === 'data_path'
+          ? `<div class="bindcaption" data-dwarn hidden>${esc(i18n('A new data folder: the border router starts empty and joins the house network again; nothing is moved.'))}</div>` : ''}</span></div>`;
+    };
+    box.innerHTML = FIELDS.map(row).join('') + `<div class="row" style="gap:8px">
+      <button class="dlg-btn primary" data-rsave>${esc(i18n('Save'))}</button><button class="dlg-btn" data-rinst>${esc(i18n('Reinstall'))}</button></div>`;
+    const el = k => box.querySelector(`[data-f="${k}"]`);
+    // a reinstall field whose wanted value is not the installed one ("" = the installer's default: never marked)
+    const mark = () => {
+      let any = false;
+      for(const k of REINSTALL){
+        const v = fieldVal(el(k), FIELDS.find(f => f[0] === k)[2]);
+        const need = Object.prototype.hasOwnProperty.call(inst, k) && v !== '' && v !== null && String(v) !== String(inst[k]);
+        box.querySelector(`[data-need="${k}"]`).hidden = !need;
+        any = any || need;
+      }
+      box.querySelector('[data-dwarn]').hidden = el('data_path').value.trim() === (w.data_path || '');
+      box.querySelector('[data-rinst]').classList.toggle('primary', any);
+    };
+    box.querySelectorAll('[data-f]').forEach(e => { e.oninput = mark; e.onchange = mark; });
+    mark();
+    // the changed settings saved; false: refused (its reason under its field) or not sent
+    const save = async () => {
+      const ch = {};
+      for(const [k, , kind] of FIELDS){
+        const v = fieldVal(el(k), kind);
+        if(String(v ?? '') !== String(w[k] ?? '')) ch[k] = v;       // an emptied number: null, back to its default
+      }
+      box.querySelectorAll('[data-err]').forEach(e => { e.textContent = ''; });
+      if(!Object.keys(ch).length) return true;
+      try { await send('PATCH', '/api/thread', {routers: {[r.id]: ch}}); return true; }
+      catch(e){                          // "<id>: <setting>: why": the why goes under that field
+        const m = /^[^:]+: ([a-z_]+): (.+)$/.exec(e.detail || '');
+        const at = m && box.querySelector(`[data-err="${m[1]}"]`);
+        if(at) at.textContent = i18n(m[2]); else Home.toast(e.message || String(e));
+        return false;
+      }
+    };
+    box.querySelector('[data-rsave]').onclick = async () => { if(await save()){ Home.toast(i18n('Saved')); redraw(); } };
+    // Reinstall installs what is saved: the edits on the screen are saved first, a refused one stops it
+    box.querySelector('[data-rinst]').onclick = async () => {
+      if(!await save()) return;
+      const body = {action: 'install'};
+      if(inst.radio) body.radio = inst.radio;
+      if(inst.baud) body.baud = inst.baud;
+      try { await send('POST', `/api/computers/${encodeURIComponent(r.id)}/roles/thread`, body); Home.toast(i18n('Installing again: the border router restarts')); }
+      catch(e){ Home.toast(e.message || String(e)); }
+      redraw();
+    };
   };
 
   const network = box => {
+    const open = new Set();              // the routers whose settings are open
     const draw = async () => {
       if(!box.isConnected) return;
       let v;
@@ -36,6 +111,13 @@
             esc(i18n('it leads the network and lets new devices in'))}</span></span><span class="rval">${v.routers.length ? `<select data-main>${v.routers.map(r =>
               `<option value="${esc(r.id)}"${r.main ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>` : ''}</span></div>
         ${v.routers.map(r => routerLine(r, v)).join('') || `<div class="bindcaption">${esc(i18n('No border router yet: install the role Thread border router on a computer with a Thread radio (Computers and servers).'))}</div>`}`;
+      box.querySelectorAll('[data-rset]').forEach(b => b.onclick = () => {
+        const rb = box.querySelector(`[data-rbox="${b.dataset.rset}"]`), r = v.routers.find(x => x.id === b.dataset.rset);
+        if(rb.hidden && r){ rb.hidden = false; routerForm(rb, r, draw); open.add(r.id); } else { rb.hidden = true; open.delete(b.dataset.rset); }
+      });
+      const was = [...open];                 // a redraw keeps them open (the click adds each back)
+      open.clear();
+      was.forEach(id => { const b = box.querySelector(`[data-rset="${id}"]`); if(b) b.click(); });
       const m = box.querySelector('[data-main]');
       if(m) m.onchange = async () => { try { await send('PATCH', '/api/thread', {main: m.value}); } catch(e){ Home.toast(e.message || String(e)); } draw(); };
       const sv = box.querySelector('[data-save]');

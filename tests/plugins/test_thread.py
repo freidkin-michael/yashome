@@ -535,12 +535,14 @@ def test_a_router_status_from_before_it_got_the_network_is_read_again(net):
     assert len([c for c in net.calls if c[0] == "/v1/hosts/thread" and c[1]["cmd"] == "status"]) == n        # same state: cached
 
 # ---- the role's install script, rendered with stub commands ----
+ENTRY_SHA = "40329c4ae07428ed20b1a70c9758868120104c8d9d27989379f8a6cfc72cf033"     # the pinned image's docker_entrypoint.sh
 STUBS = {"ip": "echo 'default via 192.0.2.1 dev eno1 proto static'",
-         "docker": 'case "$1" in ps) [ -n "${FAKE_OTHER:-}" ] && echo "$FAKE_OTHER openthread/otbr@sha256:00";; compose) echo "compose $*" >> "$LOG";; esac; exit 0',
+         "docker": ('case "$1" in ps) [ -n "${FAKE_OTHER:-}" ] && echo "$FAKE_OTHER openthread/otbr@sha256:00";; compose) echo "compose $*" >> "$LOG"; [ "$2" != up ] || [ -z "${FAKE_UP_FAIL:-}" ] || exit 1;;'
+                    ' run) echo "${FAKE_SHA:-' + ENTRY_SHA + '}  /app/etc/docker/test/docker_entrypoint.sh";; esac; exit 0'),
          "modprobe": 'echo "modprobe $*" >> "$LOG"', "curl": "exit 0", "sleep": "exit 0"}
 
 
-def _render(tmp_path, radio="usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011-if00-port0", baud="460800", **env):
+def _render(tmp_path, radio="usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011-if00-port0", baud="460800", more=(), edit=None, **env):
     bin_ = tmp_path / "bin"
     bin_.mkdir(exist_ok=True)
     for name, body in STUBS.items():
@@ -553,8 +555,11 @@ def _render(tmp_path, radio="usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011
     text = text.replace("/opt/yashome-thread", str(tmp_path / "opt")).replace("/etc/modules-load.d", str(tmp_path))
     text = text.replace('"/dev/serial/by-id/$RADIO" ]', f'"{byid}/$RADIO" ]')
     text = text.replace("[ -S /run/systemd/journal/dev-log ]", "true")
+    if edit:
+        assert edit in text
+        text = text.replace(edit, edit + " again")
     script = tmp_path / "install.sh"
-    script.write_text(f"set -- '{radio}' '{baud}'\n" + text)
+    script.write_text("set -- " + " ".join(f"'{a}'" for a in (radio, baud, *more)) + "\n" + text)
     r = subprocess.run(["sh", str(script)], capture_output=True, text=True,
                        env={"PATH": f"{bin_}:/usr/bin:/bin", "LOG": str(tmp_path / "log"), **env})
     return r
@@ -575,9 +580,11 @@ def test_the_role_writes_the_pinned_otbr_on_the_chosen_radio_with_trel_on_the_la
     assert re.fullmatch(r"openthread/otbr@sha256:[0-9a-f]{64}", c["image"])
     assert (c["network_mode"], c["privileged"], c["tmpfs"], c["restart"]) == ("host", True, ["/run"], "unless-stopped")
     assert c["environment"] == {"DEBUG_LEVEL": "5", "FIREWALL": "0", "HTTP_HOST": "127.0.0.1", "HTTP_PORT": "8089", "REST_HOST": "127.0.0.1"}
-    assert c["command"] == ["--radio-url", "spinel+hdlc+uart:///dev/serial/by-id/usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011-if00-port0?uart-baudrate=460800",
-                            "--trel-url", "trel://eno1", "--backbone-interface", "eno1"]
-    assert "flow-control" not in json.dumps(c) and "./data:/var/lib/thread" in c["volumes"]
+    assert c["entrypoint"] == ["/bin/bash", "/entry.sh"] and "command" not in c          # the image's entrypoint drops options
+    entry = (tmp_path / "opt" / "entry.sh").read_text()
+    assert "spinel+hdlc+uart:///dev/serial/by-id/usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011-if00-port0?uart-baudrate=460800 trel://eno1" in entry
+    assert "flow-control" not in json.dumps(c) + entry and f"{tmp_path / 'opt' / 'data'}:/var/lib/thread" in c["volumes"]
+    assert "./entry.sh:/entry.sh:ro" in c["volumes"]
     assert c["volumes"][:4] == ["/dev:/dev", "./rsyslog.conf:/etc/rsyslog.conf:ro",
                                 "/run/systemd/journal/dev-log:/run/systemd/journal/dev-log", "./syslog:/var/log/syslog"]
     assert "imuxsock" not in (tmp_path / "opt" / "rsyslog.conf").read_text()           # the host keeps its /dev/log
@@ -631,7 +638,7 @@ def test_routes_pins_the_own_thread_prefixes_over_the_other_router_ra_route(tmp_
     services = yaml.safe_load((tmp_path / "opt" / "compose.yml").read_text())["services"]
     svc = services["otbr"]                                   # one container: the guard runs beside the router
     assert list(services) == ["otbr"] and "./routes.sh:/routes.sh:ro" in svc["volumes"]
-    assert svc["entrypoint"] == ["/bin/sh", "-c", 'sh /routes.sh loop & exec /app/etc/docker/test/docker_entrypoint.sh "$$@"', "otbr"]
+    assert svc["entrypoint"] == ["/bin/bash", "/entry.sh"] and "sh /routes.sh loop &" in (tmp_path / "opt" / "entry.sh").read_text()
     b = tmp_path / "rbin"
     b.mkdir()
     (b / "ip").write_text(FAKE_IP)
@@ -674,6 +681,7 @@ def test_ctl_status_lists_the_srp_hosts_of_the_router(tmp_path):
     b.mkdir()
     (tmp_path / "srp").write_text(SRP_HOSTS)
     (b / "docker").write_text('#!/bin/sh\ncase "$*" in\ninspect*) echo true ;;\n*"srp server host") cat "$SRP" ;;\n*"trel peers") echo "| 0 | x |" ;;\n*txpower) echo "20 dBm" ;;\n'
+                              '*"vendor name") printf "OpenThread\\r\\nDone\\r\\n" ;;\n*"vendor model") printf "BorderRouter\\r\\nDone\\r\\n" ;;\n'
                               '*) printf "router\\r\\nDone\\r\\n" ;;\nesac\n')
     (b / "docker").chmod(0o755)
     (b / "ip").write_text("#!/bin/sh\nexit 0\n")
@@ -682,6 +690,10 @@ def test_ctl_status_lists_the_srp_hosts_of_the_router(tmp_path):
                        env={"PATH": f"{b}:/usr/bin:/bin", "SRP": str(tmp_path / "srp")})
     assert r.returncode == 0 and r.stdout.splitlines() == [
         "routes_fixed=0", "running=true", "agent=up", "radio=no", "state=router", "leaderweight=router", "txpower=20", "trel_peers=1",
+        "installed_backbone=eno1", "installed_trel=eno1", f"installed_data={tmp_path / 'opt' / 'data'}",
+        "installed_restport=8081", "installed_debug=5",
+        "installed_radio=usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011-if00-port0", "installed_baud=460800",
+        "installed_vendor=OpenThread", "installed_model=BorderRouter",
         "srp=thread-node-b fd00:db8:1:1::4", "srp=thread-node-a fd00:db8:1:1::3", "srp=thread-node-a fd00:db8:1:1::33"]
 
 
@@ -764,12 +776,25 @@ def _helper():
 
 def test_the_helper_takes_only_a_by_id_name_and_a_known_baud():
     h = _helper()
-    assert h.ROLE_SCRIPTS[("thread", "install")] == ("helper/roles/thread-install.sh", ("radio", "baud"))
+    assert h.ROLE_SCRIPTS[("thread", "install")] == ("helper/roles/thread-install.sh", ("radio", "baud", "backbone", "trel", "data", "vendor_name",
+                                                                                         "model_name", "restport", "debug", "native"))
     ok = h.ROLE_ARG_RE["radio"]
     assert ok.match("usb-Nordic_Semiconductor_ASA_Yashome_Thread_RCP_0011-if00")
     for bad in ("../ttyUSB0", "/dev/ttyUSB0", "a b", "x;y", "-x", ".hidden"):
         assert not ok.match(bad), bad
     assert h.ROLE_ARG_RE["baud"].match("460800") and not h.ROLE_ARG_RE["baud"].match("9600")
+    good = {"backbone": ["", "ethusb0", "enp2s0", "br-lan.10"], "trel": ["", "eth0"], "data": ["", "/opt/yashome-thread/data", "/storage/otbr/data", "/var/lib/yashome-thread", "/var/lib/yashome-thread-2/x"],
+            "vendor_name": ["OpenThread", "x" * 24], "model_name": ["BorderRouter", "a.b_c:d+e-f"], "restport": ["1024", "8081", "65535"], "debug": ["0", "5", "7"], "native": ["", "1"]}
+    bad = {"backbone": ["a b", "x;y", "x" * 16, "$(id)"], "trel": ["e'th"], "data": ["rel", "/", "/etc", "/dev", "/var/lib", "/var/lib/", "/opt/yashome-thread", "/opt/yashome-thread/",
+                                                        "/opt/yashome-thread/../x", "/opt/yashome-thread/.", "/storage/a/../../etc", "/var/lib/a b", "/var/lib/x;y",
+                                                        "/var/lib/docker", "/var/lib/dpkg", "/var/lib/systemd", "/storage/.kodi", "/storage/.config",
+                                                        "/storage/otbr", "/storage/otbr/", "/var/lib/yashome-threadx", "/storage/otbr/a/../../x"],
+           "vendor_name": ["", "a b", "x" * 25, "a'b", 'a"b', "a$b", "a`b", "a\\b"], "model_name": ["", " x"], "restport": ["80", "1023", "65536", "8081x", "8089"],
+           "debug": ["8", "", "-1"], "native": ["0", "yes", "11"]}
+    for k, vs in good.items():
+        assert all(h.ROLE_ARG_RE[k].match(v) for v in vs), k
+    for k, vs in bad.items():
+        assert not any(h.ROLE_ARG_RE[k].match(v) for v in vs), k
 
 
 def test_the_helper_runs_only_the_fixed_ctl_commands(monkeypatch, tmp_path):
@@ -785,18 +810,18 @@ def test_the_helper_runs_only_the_fixed_ctl_commands(monkeypatch, tmp_path):
     st, out = h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "status"})
     assert out == {"rc": 0, "out": {"routes_fixed": "0", "running": "true", "agent": "up", "radio": "yes", "state": "leader", "leaderweight": "255", "txpower": "20", "trel_peers": "1",
                                     "srp": ["thread-node-a fd00:db8:1:1::3", "thread-node-b fd00:db8:1:1::4"]}}
-    assert seen[-1][0][-1] == "sudo -n /opt/yashome-thread/ctl.sh status"
+    assert seen[-1][0][-1] == h.THREAD_CTL + h.priv('"$C" status', 30)
     h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "leaderweight", "weight": 255})
-    assert seen[-1][0][-1] == "sudo -n /opt/yashome-thread/ctl.sh leaderweight 255"
+    assert seen[-1][0][-1] == h.THREAD_CTL + h.priv('"$C" leaderweight 255', 30)
     h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "joiner", "pskd": "PSKD0AAA11", "eui": "*"})
-    assert seen[-1][0][-1] == "sudo -n /opt/yashome-thread/ctl.sh joiner" and seen[-1][1] == "* PSKD0AAA11\n"   # never on a command line
+    assert seen[-1][0][-1] == h.THREAD_CTL + h.priv('"$C" joiner', 40) and seen[-1][1] == "* PSKD0AAA11\n"   # never on a command line
     monkeypatch.setattr(h, "run", lambda cmd, cfg, timeout=10, input=None: seen.append((cmd, input)) or
                         subprocess.CompletedProcess(cmd, 0, 'pair_status=200\npair_reply={"ok":true,"node":"node-a-0a0b0c","hash":"0123456789ab","x":{"y":1}}\n', ""))
     form = {"house_id": "yashome", "mqtt_host": "192.0.2.10", "mqtt_port": "1883", "mqtt_user": "dev-node-a", "mqtt_password": "pw not real",
             "ota_password": "ota not real"}
     st, out = h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "pair", "addr": "fd00:db8:1:1::3", "form": form})
     assert out["out"] == {"pair_status": 200, "pair_reply": {"ok": True, "node": "node-a-0a0b0c", "hash": "0123456789ab"}}   # plain fields only
-    assert seen[-1][0][-1] == "sudo -n /opt/yashome-thread/ctl.sh pair fd00:db8:1:1::3" and "pw+not+real" in seen[-1][1]    # the form on stdin
+    assert seen[-1][0][-1] == h.THREAD_CTL + h.priv('"$C" pair fd00:db8:1:1::3', 45) and "pw+not+real" in seen[-1][1]    # the form on stdin
     for bad in ({"cmd": "pair", "addr": "fd00::1;id", "form": form}, {"cmd": "pair", "addr": "fd00::1", "form": {**form, "ssid": "x"}},
                 {"cmd": "pair", "addr": "fd00::1", "form": {**form, "mqtt_port": 1883}}, {"cmd": "pair", "addr": "fd00::1", "form": "a=b"}):
         with pytest.raises(h.HttpError):
@@ -846,9 +871,14 @@ def test_the_computer_card_installs_the_role_on_a_radio_the_probe_found(monkeypa
     r = c.post("/api/computers/bedroom/roles/thread", headers=HOUSE, json={"action": "install"})
     assert r.status_code == 409                                               # two likely radios: the owner picks one
     r = c.post("/api/computers/bedroom/roles/thread", headers=HOUSE, json={"action": "install", "radio": serials[2]})
-    assert r.status_code == 200 and sent[-1][1]["args"] == {"radio": serials[2], "baud": "1000000"}
+    defaults = {"backbone": "", "trel": "", "data": "", "vendor_name": "OpenThread", "model_name": "BorderRouter", "restport": "8081", "debug": "5",
+                "native": ""}
+    assert r.status_code == 200 and sent[-1][1]["args"] == {"radio": serials[2], "baud": "1000000", **defaults}
     c.post("/api/computers/bedroom/roles/thread", headers=HOUSE, json={"action": "install", "radio": serials[1], "baud": 115200})
-    assert sent[-1][1]["args"] == {"radio": serials[1], "baud": "115200"}
+    assert sent[-1][1]["args"] == {"radio": serials[1], "baud": "115200", **defaults}
+    monkeypatch.setitem(me._cfg["routers"], "bedroom", {"backbone": "enp2s0", "vendor": "Yashome", "rest_port": 8082})
+    c.post("/api/computers/bedroom/roles/thread", headers=HOUSE, json={"action": "install", "radio": serials[2]})
+    assert sent[-1][1]["args"] == {"radio": serials[2], "baud": "1000000", **defaults, "backbone": "enp2s0", "vendor_name": "Yashome", "restport": "8082"}
     assert c.post("/api/computers/bedroom/roles/thread", headers=HOUSE, json={"action": "install", "radio": "../x"}).status_code == 409
     assert c.post("/api/computers/bedroom/roles/thread", headers=HOUSE, json={"action": "install", "radio": serials[1], "baud": 9600}).status_code == 400
 
@@ -911,3 +941,426 @@ def test_after_a_restart_the_kept_node_list_names_the_routers_at_once_as_stale(m
     assert [r["id"] for r in me._map_things()] == ["thread:aaaabbbbccccdddd"] and me._map_things()[0]["online"] is True
     assert "stale" not in me._view()["nodes"][0] and me._kept_nodes()[0]["ext"] == "aaaabbbbccccdddd"
 
+
+
+# ---- each router's settings: what its installer is given, nothing left to the image ----
+DELL_RADIO = "usb-Nordic_Semiconductor_ASA_Yashome_Thread_RCP_B96B1655B5A14C86-if00"
+N150_RADIO = "usb-Nordic_Semiconductor_ASA_Yashome_Thread_RCP_DF8D4DA734744E81-if00"
+
+
+def _agent_opts(tmp_path, radio, more, names=True):
+    """entry.sh of a rendered install, run as "entry.sh opts" on a fake /etc: the two option files it writes.
+    names: the fake agent's --help lists --vendor-name (a build without the names built in) or not (the image's)."""
+    r = _render(tmp_path, radio=radio, baud="1000000", more=more)
+    assert r.returncode == 0, r.stderr
+    etc = tmp_path / "etc"
+    (etc / "sysctl.d").mkdir(parents=True)
+    (etc / "default").mkdir()
+    (etc / "sysctl.d" / "60-otbr-accept-ra.conf").write_text("net/ipv6/conf/eth0/accept_ra = 2\n")
+    agent = tmp_path / "otbr-agent"
+    agent.write_text("#!/bin/sh\necho 'Usage: otbr-agent [-I interfaceName]'\n" + ("echo '     --vendor-name          Vendor Name.'\n" if names else "") + "exit 1\n")
+    agent.chmod(0o755)
+    run = subprocess.run(["bash", str(tmp_path / "opt" / "entry.sh"), "opts"], capture_output=True, text=True,
+                         env={"PATH": "/usr/bin:/bin", "OTBR_ETC": str(etc), "INFRA_IF_NAME": "eth0", "OTBR_AGENT": str(agent)})
+    assert run.returncode == 0, run.stderr
+    return ((etc / "default" / "otbr-agent").read_text(), (etc / "default" / "otbr-web").read_text(),
+            (etc / "sysctl.d" / "60-otbr-accept-ra.conf").read_text())
+
+
+def test_entry_writes_the_dell_and_the_n150_agent_options_in_full(tmp_path):
+    dell = tmp_path / "dell"
+    dell.mkdir()
+    agent, web, sysctl = _agent_opts(dell, DELL_RADIO, ("ethusb0", "", "", "OpenThread", "BorderRouter", "8081", "5"))
+    assert agent == ('OTBR_AGENT_OPTS="-I wpan0 -B ethusb0 -d5 --rest-listen-address 127.0.0.1 --rest-listen-port 8081 --data-path /var/lib/thread'
+                     ' --vendor-name OpenThread --model-name BorderRouter spinel+hdlc+uart:///dev/serial/by-id/' + DELL_RADIO +
+                     '?uart-baudrate=1000000 trel://ethusb0"\n')
+    assert web == 'OTBR_WEB_OPTS="-I wpan0 -d5 -a 127.0.0.1 -p 8089"\n' and sysctl == "net/ipv6/conf/ethusb0/accept_ra = 2\n"
+    n150 = tmp_path / "n150"
+    n150.mkdir()
+    data = str(n150 / "opt" / "thread-2")                          # its own data dir below the base (the test's /opt/yashome-thread)
+    agent, _, sysctl = _agent_opts(n150, N150_RADIO, ("enp2s0", "", data, "Yashome", "Bedroom-BR", "8082", "4"))
+    assert agent == ('OTBR_AGENT_OPTS="-I wpan0 -B enp2s0 -d4 --rest-listen-address 127.0.0.1 --rest-listen-port 8082 --data-path /var/lib/thread'
+                     ' --vendor-name Yashome --model-name Bedroom-BR spinel+hdlc+uart:///dev/serial/by-id/' + N150_RADIO +
+                     '?uart-baudrate=1000000 trel://enp2s0"\n')
+    assert sysctl == "net/ipv6/conf/enp2s0/accept_ra = 2\n"
+    c = yaml.safe_load((n150 / "opt" / "compose.yml").read_text())["services"]["otbr"]
+    assert f"{data}:/var/lib/thread" in c["volumes"] and c["environment"]["DEBUG_LEVEL"] == "4" and os.path.isdir(data)
+
+
+def test_entry_keeps_every_step_of_the_image_entrypoint(tmp_path):
+    assert _render(tmp_path).returncode == 0
+    entry = (tmp_path / "opt" / "entry.sh").read_text()
+    for step in ("export LD_LIBRARY_PATH=/usr/local/lib:$LD_LIBRARY_PATH", "trap shutdown TERM INT", "/app/script/server shutdown",
+                 "sh /routes.sh loop &", "/app/script/server  ", "while [[ ! -f /var/log/syslog ]]", "tail -f /var/log/syslog &", "wait $!"):
+        assert step in entry, step
+    assert subprocess.run(["bash", "-n", str(tmp_path / "opt" / "entry.sh")]).returncode == 0
+
+
+def test_the_role_refuses_a_bad_setting_and_a_changed_image_entrypoint(tmp_path):
+    cases = [(("e th0",), "backbone: not an interface name"), (("", "x;y"), "TREL: not an interface name"),
+             (("", "", "/"), "data dir: a folder below"), (("", "", "/etc"), "data dir: a folder below"),
+             (("", "", "/opt/yashome-thread/../x"), "data dir: a folder below"), (("", "", "/var/lib/docker"), "data dir: a folder below"),
+             (("", "", "/storage/.kodi"), "data dir: a folder below"), (("", "", "/storage/otbr"), "data dir: a folder below"),
+             (("", "", "", "a b"), "vendor: 1-24"),
+             (("", "", "", "x" * 25), "vendor: 1-24"), (("", "", "", "OpenThread", "a$b"), "model: 1-24"),
+             (("", "", "", "OpenThread", "BorderRouter", "80"), "REST port: 1024-65535"),
+             (("", "", "", "OpenThread", "BorderRouter", "8089"), "not 8089 (its web page)"),
+             (("", "", "", "OpenThread", "BorderRouter", "8081", "9"), "log level: 0-7")]
+    for i, (more, why) in enumerate(cases):
+        d = tmp_path / str(i)
+        d.mkdir()
+        r = _render(d, more=more)
+        assert r.returncode != 0 and why in r.stderr, (more, r.stderr)
+        assert not (d / "opt" / "compose.yml").exists()
+    d = tmp_path / "sha"
+    d.mkdir()
+    r = _render(d, FAKE_SHA="0" * 64)
+    assert r.returncode != 0 and "the image entrypoint changed; re-check entry.sh" in r.stderr
+    d = tmp_path / "pull"
+    d.mkdir()
+    r = _render(d, FAKE_SHA="Error response from daemon: pull access denied")       # no network: no sha at all
+    assert r.returncode != 0 and "could not read the image (pull failed?)" in r.stderr and "pull access denied" in r.stderr
+    assert "entrypoint changed" not in r.stderr
+
+
+def test_the_role_refuses_a_data_dir_whose_link_leads_out_of_its_base(tmp_path):
+    (tmp_path / "opt").mkdir()
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "opt" / "esc").symlink_to(tmp_path / "outside")
+    for data in (tmp_path / "opt" / "esc", tmp_path / "opt" / "esc" / "x"):
+        r = _render(tmp_path, more=("", "", str(data)))
+        assert r.returncode != 0 and "data dir: a folder below" in r.stderr, r.stderr
+    assert list((tmp_path / "outside").iterdir()) == [] and not (tmp_path / "opt" / "compose.yml").exists()
+
+
+def _settings(monkeypatch, raw):
+    monkeypatch.setattr(core, "cfg_section", lambda name, default=None: raw if name == "thread" else default)
+    keep = json.loads(json.dumps(me._cfg))
+    me._load_cfg()
+    got = json.loads(json.dumps(me._cfg))
+    me._cfg.clear()
+    me._cfg.update(keep)
+    return got
+
+
+def test_router_settings_are_checked_and_a_bad_one_falls_back_to_its_default(monkeypatch):
+    got = _settings(monkeypatch, {"routers": {"dell": {"backbone": "ethusb0", "vendor": "a b", "rest_port": 80, "debug": 5, "nat64": "yes",
+                                                       "data_path": "/a/../b", "leader_weight": 200, "txpower": 8, "x": 1},
+                                              "n150": "not a dict"}})
+    assert got["routers"] == {"dell": {"backbone": "ethusb0", "leader_weight": 200, "txpower": 8}}    # defaults are not stored
+
+
+def test_install_args_and_leader_weight_by_role(net):
+    net.patch("/api/thread", headers=HOUSE, json={"main": "dell"})
+    assert me.install_args("dell") == {"backbone": "", "trel": "", "data": "", "vendor_name": "OpenThread", "model_name": "BorderRouter",
+                                       "restport": "8081", "debug": "5"}
+    assert me.router_settings("dell")["leader_weight"] == 255 and me.router_settings("bedroom")["leader_weight"] == 64
+    r = net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {"leader_weight": 10, "data_path": "/var/lib/yashome-thread-2", "debug": 4}}})
+    assert r.status_code == 200 and me.router_settings("bedroom")["leader_weight"] == 10
+    me.tick()
+    assert [b["weight"] for p, b in net.calls if p == "/v1/hosts/thread" and b["cmd"] == "leaderweight" and b["host"] == "192.0.2.33"][-1] == 10
+    assert me.install_args("bedroom")["data"] == "/var/lib/yashome-thread-2" and me.install_args("bedroom")["debug"] == "4"
+    net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {"leader_weight": None, "data_path": None}}})
+    assert me.router_settings("bedroom")["leader_weight"] == 64 and me._cfg["routers"]["bedroom"] == {"debug": 4}
+    for bad in ({"bedroom": {"vendor": "a;b"}}, {"bedroom": {"rest_port": 22}}, {"bedroom": {"nope": 1}}, {"nobody": {"debug": 3}},
+                {"bedroom": {"backbone": "x" * 16}}, {"bedroom": {"data_path": "rel"}}, {"bedroom": {"data_path": "/"}},
+                {"bedroom": {"data_path": "/etc"}}, {"bedroom": {"data_path": "/opt/yashome-thread/../x"}},
+                {"bedroom": {"data_path": "/opt/yashome-thread"}}, {"bedroom": {"rest_port": 8089}},
+                *({"bedroom": {"data_path": p}} for p in ("/var/lib/docker", "/var/lib/dpkg", "/storage/.kodi", "/storage/.config", "/storage/otbr"))):
+        assert net.patch("/api/thread", headers=HOUSE, json={"routers": bad}).status_code == 400, bad
+    assert net.patch("/api/thread", json={"routers": {"bedroom": {"debug": 3}}}).status_code in (401, 403)
+
+
+def test_the_tunnel_follows_the_installed_rest_port_not_the_wanted_one(net):
+    net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {"rest_port": 8082}}})
+    me.tick()
+    posts = lambda: {b["role"]: b.get("rport") for p, b in net.calls if p == "/v1/tunnels" and b}
+    assert posts() == {"thread1": 8081, "thread2": 8081}                  # wanted 8082, not installed yet: the old port
+    assert me.router_settings("bedroom")["rest_port"] == 8082 and me.router_settings("bedroom")["installed"] == {}
+    net.status["192.0.2.33"].update(installed_restport="8082", installed_backbone="enp2s0", installed_data="/opt/yashome-thread/data")
+    me._routers["bedroom"]["status_ts"] = 0                                 # the next check asks its status again
+    me.tick()
+    assert posts() == {"thread1": 8081, "thread2": 8082}                  # its status told the new port: the tunnel follows
+    assert me.router_settings("bedroom")["installed"] == {"rest_port": 8082, "backbone": "enp2s0", "data_path": "/opt/yashome-thread/data"}
+    net.status["192.0.2.33"].update(installed_radio="usb-Nordic_RCP_0011-if00", installed_baud="1000000")
+    me._routers["bedroom"]["status_ts"] = 0
+    me.tick()
+    bed = next(r for r in net.get("/api/thread", headers=HOUSE).json()["routers"] if r["id"] == "bedroom")
+    assert bed["settings"]["rest_port"] == 8082 and bed["settings"]["leader_weight"] == 64
+    assert bed["settings"]["installed"]["radio"] == "usb-Nordic_RCP_0011-if00" and bed["settings"]["installed"]["baud"] == 1000000
+
+
+def test_a_computer_taken_off_the_list_takes_its_router_settings(monkeypatch, tmp_path):
+    pcs = sys.modules["yashome_plugins.computers"]
+    monkeypatch.setattr(core, "_helper", lambda method, path, body=None, timeout=15: {})
+    monkeypatch.setattr(core, "save_settings", lambda: None)
+    monkeypatch.setattr(pcs, "DATA", tmp_path / "computers.json")
+    monkeypatch.setattr(pcs, "_computers", {"bedroom": {"name": "Bedroom", "host": "192.0.2.33", "user": "tester"},
+                                            "dell": {"name": "Dell", "host": "192.0.2.10", "user": "tester"}})
+    monkeypatch.setattr(me, "_cfg", {**json.loads(json.dumps(me.DEFAULTS)), "routers": {"bedroom": {"debug": 4}, "dell": {"debug": 3}}})
+    assert TestClient(core.app).delete("/api/computers/bedroom", headers=HOUSE).status_code == 200
+    assert me._cfg["routers"] == {"dell": {"debug": 3}}
+
+
+def test_the_helper_passes_the_installed_settings_of_a_status_checked(monkeypatch, tmp_path):
+    import types
+    h = _helper()
+    cfg = types.SimpleNamespace(dir=str(tmp_path), house=None, ssh_dir=None, git_ssh="")
+    (tmp_path / ".helper").mkdir()
+    (tmp_path / ".helper" / "hosts_known_hosts").write_text("")
+    text = ("running=true\ninstalled_restport=8082\ninstalled_data=/opt/yashome-thread/data\ninstalled_vendor=OpenThread\n"
+            "installed_radio=usb-Nordic_RCP_0011-if00\ninstalled_baud=1000000\ninstalled_radio=../x\ninstalled_baud=9600\n"
+            "installed_backbone=ethusb0\ninstalled_restport_x=1\ninstalled_data=/etc\ninstalled_vendor=a b\ninstalled_debug=9\n")
+    monkeypatch.setattr(h, "run", lambda cmd, cfg, timeout=10, input=None: subprocess.CompletedProcess(cmd, 0, text, ""))
+    _, out = h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "status"})
+    assert out["out"] == {"running": "true", "installed_restport": "8082", "installed_data": "/opt/yashome-thread/data",
+                          "installed_vendor": "OpenThread", "installed_backbone": "ethusb0", "installed_radio": "usb-Nordic_RCP_0011-if00",
+                          "installed_baud": "1000000"}
+
+
+def test_the_status_tells_the_settings_its_entry_carries(tmp_path):
+    assert _render(tmp_path, more=("eno1", "", "", "Yashome", "BR-1", "8082", "4")).returncode == 0
+    ctl = (tmp_path / "opt" / "ctl.sh").read_text()
+    awk = ctl[ctl.index("awk -F= '/^INSTALLED_"):].splitlines()[0]
+    r = subprocess.run(["sh", "-c", awk.replace("entry.sh", str(tmp_path / "opt" / "entry.sh"))], capture_output=True, text=True)
+    assert r.stdout.splitlines() == ["installed_backbone=eno1", "installed_trel=eno1", f"installed_data={tmp_path / 'opt' / 'data'}",
+                                     "installed_restport=8082", "installed_debug=4",
+                                     "installed_radio=usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011-if00-port0", "installed_baud=460800"]
+
+
+def test_the_helper_tunnel_takes_a_far_port_only_for_a_thread_router(tmp_path):
+    h = _helper()
+    assert h.rport_arg("thread3", 8082) == 8082 and h.rport_arg("thread3", None) is None
+    for role, v in (("build", 8082), ("thread1", 80), ("thread1", 70000), ("thread1", "8082"), ("thread1", True), ("thread1", 8089)):
+        with pytest.raises(h.HttpError):
+            h.rport_arg(role, v)
+    cmd = h._tunnel_cmd(type("C", (), {"dir": str(tmp_path)})(), {"host": "192.0.2.10", "user": "tester"}, 8181, 8082)
+    assert "0.0.0.0:8181:127.0.0.1:8082" in cmd
+
+
+# ---- a native router (no docker: LibreELEC), rendered with stub commands ----
+NATIVE_STUBS = {"ip": "echo 'default via 192.0.2.1 dev eth0'", "systemctl": 'echo "systemctl $*" >> "$LOG"', "uname": "echo 7.3.0-rc5",
+                "curl": "exit 0", "sleep": "exit 0"}
+NATIVE_RADIO = "usb-Nordic_Semiconductor_ASA_Yashome_Thread_RCP_FB02C372B7277259-if00"
+
+
+def _render_native(tmp_path, data="", agent=b"agent", restport="8081"):
+    """thread-install.sh with native=1 in a fake /storage: the pinned shas are those of the fake binaries."""
+    import hashlib
+    bin_ = tmp_path / "bin"
+    bin_.mkdir(parents=True, exist_ok=True)
+    for name, body in NATIVE_STUBS.items():
+        (bin_ / name).write_text("#!/bin/sh\n" + body + "\n")
+        (bin_ / name).chmod(0o755)
+    st = tmp_path / "storage"
+    (st / "otbr" / "bin").mkdir(parents=True, exist_ok=True)
+    (st / "otbr" / "bin" / "otbr-agent").write_bytes(agent)
+    (st / "otbr" / "bin" / "ot-ctl").write_bytes(b"ot-ctl")
+    byid = tmp_path / "by-id"
+    byid.mkdir(exist_ok=True)
+    (byid / NATIVE_RADIO).touch()
+    text = (REPO / "helper" / "roles" / "thread-install.sh").read_text()
+    sha = lambda b: hashlib.sha256(b).hexdigest()
+    text = re.sub(r"AGENT_SHA=[0-9a-f]{64}", "AGENT_SHA=" + sha(b"agent"), text)
+    text = re.sub(r"OTCTL_SHA=[0-9a-f]{64}", "OTCTL_SHA=" + sha(b"ot-ctl"), text)
+    text = text.replace("/storage", str(st)).replace('"/dev/serial/by-id/$RADIO" ]', f'"{byid}/$RADIO" ]')
+    script = tmp_path / "install.sh"
+    args = (NATIVE_RADIO, "1000000", "", "", data, "OpenThread", "BorderRouter", restport, "5", "1")
+    script.write_text("set -- " + " ".join(f"'{a}'" for a in args) + "\n" + text)
+    return subprocess.run(["sh", str(script)], capture_output=True, text=True,
+                          env={"PATH": f"{bin_}:/usr/bin:/bin", "LOG": str(tmp_path / "log")})
+
+
+def test_a_native_router_gets_its_systemd_unit_with_every_flag_and_no_docker(tmp_path):
+    r = _render_native(tmp_path)
+    assert r.returncode == 0, r.stderr
+    n = tmp_path / "storage" / "otbr"
+    unit = (n / "otbr.service").read_text()
+    assert ("ExecStartPre=/bin/sh -c 'echo 2 > /proc/sys/net/ipv6/conf/eth0/accept_ra && echo 1 > /proc/sys/net/ipv6/conf/all/forwarding'"
+            in unit.splitlines())
+    assert (f"ExecStart={n}/bin/otbr-agent -I wpan0 -B eth0 -d 5 --data-path {n}/data --rest-listen-address 127.0.0.1 --rest-listen-port 8081"
+            f" --vendor-name OpenThread --model-name BorderRouter spinel+hdlc+uart:///dev/serial/by-id/{NATIVE_RADIO}?uart-baudrate=1000000"
+            " trel://eth0") in unit.splitlines()
+    assert "ExecStartPost" not in unit and "Restart=always" in unit and "WantedBy=multi-user.target" in unit
+    assert (tmp_path / "storage" / ".config" / "system.d" / "otbr.service").read_text() == unit
+    assert (n / "installed.env").read_text().splitlines() == [
+        "INSTALLED_BACKBONE=eth0", "INSTALLED_TREL=eth0", f"INSTALLED_DATA={n}/data", "INSTALLED_VENDOR=OpenThread",
+        "INSTALLED_MODEL=BorderRouter", "INSTALLED_RESTPORT=8081", "INSTALLED_DEBUG=5", "INSTALLED_KERNEL=7.3.0-rc5", f"INSTALLED_RADIO={NATIVE_RADIO}",
+        "INSTALLED_BAUD=1000000"]
+    assert (tmp_path / "log").read_text().splitlines() == ["systemctl daemon-reload", "systemctl enable otbr.service", "systemctl restart otbr.service",
+                                                         "systemctl is-active otbr"]
+    assert os.access(n / "ctl.sh", os.X_OK) and subprocess.run(["sh", "-n", str(n / "ctl.sh")]).returncode == 0
+    assert not (tmp_path / "opt").exists() and "docker" not in r.stdout + r.stderr
+
+
+def test_a_native_router_refuses_changed_binaries_and_data_outside_its_base(tmp_path):
+    r = _render_native(tmp_path / "a", agent=b"another build")
+    assert r.returncode != 0 and "binaries missing/changed" in r.stderr and not (tmp_path / "a" / "storage" / "otbr" / "otbr.service").exists()
+    (tmp_path / "b").mkdir()
+    r = _render_native(tmp_path / "b", data="/opt/yashome-thread/data")
+    assert r.returncode != 0 and "a native router keeps it below" in r.stderr
+
+
+SRP_ONE = "thread-node-a.default.service.arpa.\n    deleted: false\n    addresses: [fd00:db8:1:1::3]\nDone\n"
+
+
+def _native_ctl(tmp_path, ot_body):
+    assert _render_native(tmp_path).returncode == 0
+    b = tmp_path / "cbin"
+    b.mkdir()
+    for name, body in {"systemctl": "echo active", "pidof": "exit 0", "uname": "echo 7.3.0-rc5", "logger": "exit 0"}.items():
+        (b / name).write_text("#!/bin/sh\n" + body + "\n")
+        (b / name).chmod(0o755)
+    otctl = tmp_path / "storage" / "otbr" / "bin" / "ot-ctl"
+    otctl.write_text("#!/bin/sh\n" + ot_body + "\n")
+    otctl.chmod(0o755)
+    return tmp_path / "storage" / "otbr" / "ctl.sh", {"PATH": f"{b}:/usr/bin:/bin", "SRP": str(tmp_path / "srp")}
+
+
+def test_the_native_ctl_answers_status_like_the_docker_one(tmp_path):
+    (tmp_path / "srp").write_text(SRP_ONE)
+    ctl, env = _native_ctl(tmp_path, 'case "$*" in\n"srp server host") cat "$SRP" ;;\n"trel peers") echo "| 0 | x |" ;;\n'
+                                     'txpower) echo "20 dBm" ;;\nleaderweight) printf "64\\r\\nDone\\r\\n" ;;\n'
+                                     '"vendor name") printf "OpenThread\\r\\nDone\\r\\n" ;;\n"vendor model") printf "BorderRouter\\r\\nDone\\r\\n" ;;\n'
+                                     '*) printf "router\\r\\nDone\\r\\n" ;;\nesac')
+    r = subprocess.run(["sh", str(ctl), "status"], capture_output=True, text=True, env=env, timeout=30)
+    n = tmp_path / "storage" / "otbr"
+    assert r.returncode == 0 and r.stdout.splitlines() == [
+        "routes_fixed=0", "native=1", "running=true", "agent=up", "radio=no", "state=router", "leaderweight=64", "txpower=20", "trel_peers=1",
+        "kernel=7.3.0-rc5", "installed_backbone=eth0", "installed_trel=eth0", f"installed_data={n}/data",
+        "installed_restport=8081", "installed_debug=5", "installed_kernel=7.3.0-rc5",
+        f"installed_radio={NATIVE_RADIO}", "installed_baud=1000000", "installed_vendor=OpenThread", "installed_model=BorderRouter",
+        "srp=thread-node-a fd00:db8:1:1::3"]
+    assert subprocess.run(["sh", str(ctl), "unforward"], env=env).returncode == 0
+
+
+def test_the_native_ctl_watchdog_ends_a_hung_ot_ctl_and_leaves_no_sleeper(tmp_path):
+    import time
+    ctl, env = _native_ctl(tmp_path, 'case "$*" in\nstate) exec sleep 31.7 ;;\n*) printf "x\\r\\nDone\\r\\n" ;;\nesac')
+    t0 = time.monotonic()
+    r = subprocess.run(["sh", str(ctl), "status"], capture_output=True, text=True, env={**env, "OT_LIMIT": "1"}, timeout=60)
+    assert r.returncode == 0 and "state=" in r.stdout.splitlines() and time.monotonic() - t0 < 20
+    time.sleep(0.3)
+    left = subprocess.run(["pgrep", "-f", "sleep 31.7"], capture_output=True, text=True).stdout.split()
+    assert left == [], left                                           # the hung ot-ctl is gone
+    left = subprocess.run(["pgrep", "-f", "sleep 0.1"], capture_output=True, text=True).stdout.split()
+    assert left == [], left                                           # and no poll sleeper outlives the status
+
+
+def test_a_native_router_s_nat64_is_off_and_fixed_and_a_new_kernel_is_a_note(net):
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    net.otbrs[2].dataset, net.otbrs[2].state = NET_A, "router"
+    me.tick()
+    with me._lock:
+        for r in me._routers.values():
+            r["status"] = {**(r.get("status") or {}), "native": "1", "kernel": "7.4.0"}
+            r["installed"] = {**(r.get("installed") or {}), "kernel": "7.3.0-rc5"}
+        cid = next(iter(me._routers))
+    s = me.router_settings(cid)
+    assert s["native"] is True and s["nat64"] is False and s["fixed"] == {"nat64": me.NATIVE_NO_NAT64}
+    rows = [x for x in me._health() if x["id"].startswith("thread:") and x["id"] != "thread:leader"]
+    assert any("its system was updated" in json.dumps(x) for x in rows), rows
+
+
+def test_a_native_reinstall_keeps_its_radio_and_baud_among_several_serials(monkeypatch, tmp_path):
+    import types
+    ctl, env = _native_ctl(tmp_path, 'printf "router\\r\\nDone\\r\\n"')
+    st = subprocess.run(["sh", str(ctl), "status"], capture_output=True, text=True, env=env, timeout=30).stdout
+    h = _helper()
+    cfg = types.SimpleNamespace(dir=str(tmp_path), house=None, ssh_dir=None, git_ssh="")
+    (tmp_path / ".helper").mkdir()
+    (tmp_path / ".helper" / "hosts_known_hosts").write_text("")
+    monkeypatch.setattr(h, "run", lambda cmd, cfg, timeout=10, input=None: subprocess.CompletedProcess(cmd, 0, st, ""))
+    out = h.post_hosts_thread(cfg, {"host": "192.0.2.207", "user": "root", "cmd": "status"})[1]["out"]
+    inst = me._installed(out)
+    assert (inst["radio"], inst["baud"], out["native"]) == (NATIVE_RADIO, 1000000, "1")
+    pcs = sys.modules["yashome_plugins.computers"]
+    sent = []
+    serials = ["usb-1a86_USB2.0-Ser_-if00-port0", "usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge-if00-port0", NATIVE_RADIO]
+
+    def helper(method, path, body=None, timeout=15):
+        sent.append((path, body))
+        return {"run": {"state": "running"}} if path == "/v1/hosts/run" else {"runs": {}} if path == "/v1/hosts/runs" else {}
+    monkeypatch.setattr(core, "_helper", helper)
+    monkeypatch.setattr(pcs, "DATA", tmp_path / "computers.json")
+    monkeypatch.setattr(pcs, "_computers", {"mbox": {"name": "MBOX", "host": "192.0.2.207", "user": "root"}})
+    monkeypatch.setattr(pcs, "_status", {"mbox": {"ok": True, "roles": ["thread"], "serials": serials, "thread_native": True}})
+    c = TestClient(core.app)
+    assert c.post("/api/computers/mbox/roles/thread", headers=HOUSE, json={"action": "install"}).status_code == 409   # two radios
+    r = c.post("/api/computers/mbox/roles/thread", headers=HOUSE, json={"action": "install", "radio": inst["radio"], "baud": inst["baud"]})
+    a = sent[-1][1]["args"]
+    assert r.status_code == 200 and (a["radio"], a["baud"], a["native"]) == (NATIVE_RADIO, "1000000", "1")
+
+
+def test_entry_gives_vendor_and_model_only_to_an_agent_that_takes_them(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    more = ("ethusb0", "", "", "OpenThread", "BorderRouter", "8081", "5")
+    head = 'OTBR_AGENT_OPTS="-I wpan0 -B ethusb0 -d5 --rest-listen-address 127.0.0.1 --rest-listen-port 8081 --data-path /var/lib/thread'
+    tail = " spinel+hdlc+uart:///dev/serial/by-id/" + DELL_RADIO + '?uart-baudrate=1000000 trel://ethusb0"\n'
+    assert _agent_opts(tmp_path / "a", DELL_RADIO, more, names=True)[0] == head + " --vendor-name OpenThread --model-name BorderRouter" + tail
+    assert _agent_opts(tmp_path / "b", DELL_RADIO, more, names=False)[0] == head + tail          # the image's agent: built in
+
+
+def _options(line):
+    return [w for w in line.split() if w.startswith("-")]
+
+
+def test_every_option_entry_sh_passes_is_one_the_pinned_image_s_agent_lists(tmp_path):
+    if not shutil.which("docker"):
+        pytest.skip("no docker here")
+    text = (REPO / "helper" / "roles" / "thread-install.sh").read_text()
+    image = re.search(r'^IMAGE="([^"]+)"', text, re.M).group(1)
+    if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode != 0:
+        pytest.skip("the pinned image is not here")
+    r = subprocess.run(["docker", "run", "--rm", "--entrypoint", "/usr/sbin/otbr-agent", image, "--help"], capture_output=True, text=True, timeout=120)
+    help_ = r.stdout + r.stderr
+    agent = tmp_path / "help"
+    agent.mkdir()
+    opts = _agent_opts(agent, DELL_RADIO, ("ethusb0", "", "", "OpenThread", "BorderRouter", "8081", "5"), names="--vendor-name" in help_)[0]
+    for o in _options(opts.split('"')[1]):
+        assert re.search(r"(^|[ ,])" + re.escape(o.rstrip("0123456789") if o.startswith("-d") else o) + r"\b", help_, re.M), o
+    assert ("--vendor-name" in opts) == ("--vendor-name" in help_)
+
+
+def test_every_option_of_the_native_unit_is_one_the_native_build_lists(tmp_path):
+    """The help text of the pinned native build, captured on the box (tests/plugins/data/otbr-agent-help-native.txt)."""
+    assert _render_native(tmp_path).returncode == 0
+    help_ = (REPO / "tests" / "plugins" / "data" / "otbr-agent-help-native.txt").read_text()
+    unit = (tmp_path / "storage" / "otbr" / "otbr.service").read_text()
+    start = next(x for x in unit.splitlines() if x.startswith("ExecStart="))
+    for o in _options(start):
+        assert re.search(r"(^|[ ,])" + re.escape(o) + r"\b", help_, re.M), o
+
+
+def test_a_reinstall_recreates_the_container_only_when_what_it_reads_changed(tmp_path):
+    """A running container keeps its old entry.sh and agent options: a reinstall that changed one is --force-recreate."""
+    ups = lambda: [x for x in (tmp_path / "log").read_text().splitlines() if x.startswith("compose compose up")]
+    assert _render(tmp_path).returncode == 0                         # the first install: every file is new
+    assert ups() == ["compose compose up -d --force-recreate --remove-orphans"]
+    assert _render(tmp_path).returncode == 0                         # the same settings again: the container stays
+    assert ups()[-1] == "compose compose up -d --remove-orphans"
+    assert _render(tmp_path, more=("", "", "", "OpenThread", "BorderRouter", "8082")).returncode == 0     # its REST port
+    assert ups()[-1] == "compose compose up -d --force-recreate --remove-orphans" and len(ups()) == 3
+
+
+def test_a_recreate_that_failed_is_tried_again_by_the_next_install(tmp_path):
+    """The files are rewritten before the up: the next install finds nothing new in them, yet the container is still the old one."""
+    ups = lambda: [x for x in (tmp_path / "log").read_text().splitlines() if x.startswith("compose compose up")]
+    port = ("", "", "", "OpenThread", "BorderRouter", "8082")
+    assert _render(tmp_path).returncode == 0
+    r = _render(tmp_path, more=port, FAKE_UP_FAIL="1")
+    assert r.returncode != 0 and "not running" in r.stderr and ups()[-1] == "compose compose up -d --force-recreate --remove-orphans"
+    assert _render(tmp_path, more=port).returncode == 0
+    assert ups()[-1] == "compose compose up -d --force-recreate --remove-orphans" and len(ups()) == 3
+    assert _render(tmp_path, more=port).returncode == 0              # that one worked: the container stays now
+    assert ups()[-1] == "compose compose up -d --remove-orphans"
+
+
+@pytest.mark.parametrize("edit, made_anew", [("# Thread border router of the house (plug-in thread, role", True),
+                                             ("# The container's entrypoint", True), ("# routes.sh [loop]", True),
+                                             ("# yashome: no inputs", True), ("# ctl.sh status | restart | leaderweight <0-255> | joiner | pair <IPv6>: what", False)])
+def test_each_file_the_container_reads_makes_it_anew_and_ctl_sh_on_the_host_does_not(tmp_path, edit, made_anew):
+    assert _render(tmp_path).returncode == 0
+    assert _render(tmp_path, edit=edit).returncode == 0
+    assert (tmp_path / "log").read_text().splitlines()[-1] == f"compose compose up -d {'--force-recreate ' if made_anew else ''}--remove-orphans"

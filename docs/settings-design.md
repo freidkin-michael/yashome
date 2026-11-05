@@ -26,6 +26,8 @@ its `PLUGIN` dict: `menu_title`, `menu_expl`, `menu_group`, `menu_order`, `icon`
   - All devices (core) - every device: kind, how it is connected, room, whether it answers; "Add device".
     Tab Forgotten: gone devices whose name, room, favourite or place is still stored, each with "Forget".
   - Zigbee - the gateway (connection, adapter, network key), its devices, pairing.
+  - Thread - tab Network: the network, the main border router, each border router with its settings (the pen: wanted
+    and installed, Save, Reinstall). Tab Nodes: the nodes. Tab Pairing: let a device in.
   - IR - blasters, remotes, learning, IR appliances.
   - TVs - every TV: address, pairing, inputs, apps; the players.
   - Panels - wall panels: layouts and the builder, binding, firmware.
