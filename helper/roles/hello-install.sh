@@ -2,11 +2,19 @@
 # What the helper runs on a computer (sudo sh -s < this) after any server was installed or removed there: the house's
 # hello responder. One broadcast of the house ("? yashome 1", UDP 7708) is answered by every computer with the servers
 # installed on it (the same checks as helper/host_probe.sh), so one request tells the house about all of them.
-# Private addresses only; no secret in the answer. Re-running it updates the responder.
+# Private addresses only; no secret in the answer. Re-running it updates the responder. A read-only / with a writable
+# /storage (LibreELEC): the responder in /storage/yashome-hello, its unit in /storage/.config/system.d.
 set -eu
 command -v python3 >/dev/null 2>&1 || { echo "hello: python3 is missing" >&2; exit 1; }
-mkdir -p /usr/local/lib/yashome
-cat > /usr/local/lib/yashome/yashome-hello.py <<'PY'
+LIB=/usr/local/lib/yashome
+UNITS=/etc/systemd/system
+if ! mkdir -p "$LIB" 2>/dev/null; then
+    if ! [ -d /storage ] || ! [ -w /storage ]; then echo "hello: cannot write $LIB (a read-only system, no /storage)" >&2; exit 1; fi
+    LIB=/storage/yashome-hello
+    UNITS=/storage/.config/system.d
+    mkdir -p "$LIB" "$UNITS"
+fi
+cat > "$LIB/yashome-hello.py" <<'PY'
 #!/usr/bin/env python3
 """The house's hello responder: "? yashome 1" (UDP 7708, a broadcast of the house) -> a JSON answer to the asker:
 {"yashome": 1, "name": <host name>, "servers": [...], "ports": {"touchmouse": 7709}}. Private askers only."""
@@ -35,6 +43,8 @@ def servers():
         out.append("player")
     if os.path.isfile("/usr/local/lib/yashome/touchmouse-rx.py"):
         out.append("touchmouse")
+    if os.path.isfile("/storage/otbr/ctl.sh"):           # a native Thread router (LibreELEC), as helper/host_probe.sh
+        out.append("thread")
     if shutil.which("ollama"):
         out.append("llm")
     return sorted(set(out))
@@ -62,15 +72,15 @@ def main():
 if __name__ == "__main__":
     main()
 PY
-chmod 755 /usr/local/lib/yashome/yashome-hello.py
-cat > /etc/systemd/system/yashome-hello.service <<'UNIT'
+chmod 755 "$LIB/yashome-hello.py"
+cat > "$UNITS/yashome-hello.service" <<UNIT
 [Unit]
 Description=The house's hello responder (UDP 7708: which servers of the house run here)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/bin/python3 -I /usr/local/lib/yashome/yashome-hello.py
+ExecStart=/usr/bin/python3 -I $LIB/yashome-hello.py
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes

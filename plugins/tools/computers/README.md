@@ -18,7 +18,9 @@ an input renamed on the TV ("PC") is picked by hand.
 
 Every computer that got a server from its card also gets the hello responder (`helper/roles/hello-install.sh`, run by
 the helper after each install or remove; not in WSL: its NAT hides it): the system unit `yashome-hello`, UDP 7708,
-private askers only. This plug-in's discovery module `discover.py` (run by the core's `discover` container, host network) broadcasts `? yashome 1`
+private askers only. Where the system is read-only and `/storage` is writable (LibreELEC) the responder is
+`/storage/yashome-hello/yashome-hello.py` and its unit is in `/storage/.config/system.d`; a native Thread router there
+(`/storage/otbr/ctl.sh`) answers as `thread`. This plug-in's discovery module `discover.py` (run by the core's `discover` container, host network) broadcasts `? yashome 1`
 there every 30 s; each computer answers `{"yashome": 1, "name", "servers": [...], "ports": {"touchmouse": 7709}}`,
 and who answered is `plugin-state/computers/discovered.json` (`discovered()`, dropped 5 min after the last answer).
 The plug-ins of those servers take it from there: touchmouse lists every receiver found so, without a hand entry.

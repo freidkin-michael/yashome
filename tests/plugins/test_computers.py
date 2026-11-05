@@ -1,6 +1,7 @@
 """computers: a computer of the house is one the helper's check passes (key login, sudo); the list, the TV its screen is,
 a search that offers the others and moves a listed one to its new address. The helper is a fake here."""
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -492,6 +493,64 @@ def test_the_hello_responder_answers_the_broadcast_with_its_servers(tmp_path, mo
         s.settimeout(0.3)
         with pytest.raises(socket.timeout):
             s.recv(2048)
+
+
+def _hello_install(tmp_path, usr_writable: bool, storage=True):
+    """hello-install.sh on a fake root: /usr/local, /etc/systemd/system and /storage under tmp_path; systemctl, ufw (never
+    the host's firewall) and python3 (not in /usr/bin of every image) are stubs."""
+    import subprocess
+    root = tmp_path / "root"
+    (root / "usr").mkdir(parents=True)
+    (root / "etc" / "systemd" / "system").mkdir(parents=True)
+    if storage:
+        (root / "storage" / ".config").mkdir(parents=True)
+    if not usr_writable:
+        (root / "usr").chmod(0o555)                      # LibreELEC: / is a read-only squashfs
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    for name, body in (("systemctl", 'echo "systemctl $*" >> "$LOG"'), ("ufw", "exit 1"), ("python3", "exit 0")):
+        (bin_ / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bin_ / name).chmod(0o755)
+    text = (Path(__file__).resolve().parents[2] / "helper/roles/hello-install.sh").read_text()
+    for path in ("/usr/local/lib/yashome", "/etc/systemd/system", "/storage"):
+        text = text.replace(path, str(root) + path)
+    r = subprocess.run(["sh", "-c", text], capture_output=True, text=True,
+                       env={"PATH": f"{bin_}:/usr/bin:/bin", "LOG": str(tmp_path / "log")})
+    (root / "usr").chmod(0o755)
+    return r, root, (tmp_path / "log").read_text() if (tmp_path / "log").exists() else ""
+
+
+def test_the_hello_responder_goes_to_usr_local_and_etc_where_the_system_is_writable(tmp_path):
+    r, root, log = _hello_install(tmp_path, usr_writable=True)
+    assert r.returncode == 0, r.stderr
+    py = root / "usr/local/lib/yashome/yashome-hello.py"
+    unit = (root / "etc/systemd/system/yashome-hello.service").read_text()
+    assert py.is_file() and f"ExecStart=/usr/bin/python3 -I {py}" in unit and "ProtectSystem=strict" in unit
+    assert not (root / "storage" / "yashome-hello").exists() and not (root / "storage/.config/system.d").exists()
+    assert log.splitlines() == ["systemctl daemon-reload", "systemctl enable yashome-hello", "systemctl restart yashome-hello"]
+
+
+NOT_AS_ROOT = pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root writes below a mode 555 folder: no read-only to test")
+
+
+@NOT_AS_ROOT
+def test_the_hello_responder_goes_to_storage_on_a_read_only_system(tmp_path):
+    """LibreELEC: / read-only, /storage writable: the responder in /storage/yashome-hello, its unit in .config/system.d."""
+    r, root, log = _hello_install(tmp_path, usr_writable=False)
+    assert r.returncode == 0, r.stderr
+    py = root / "storage/yashome-hello/yashome-hello.py"
+    unit = (root / "storage/.config/system.d/yashome-hello.service").read_text()
+    assert py.is_file() and f"ExecStart=/usr/bin/python3 -I {py}" in unit and "WantedBy=multi-user.target" in unit
+    assert not (root / "usr" / "local").exists() and not (root / "etc/systemd/system/yashome-hello.service").exists()
+    assert log.splitlines() == ["systemctl daemon-reload", "systemctl enable yashome-hello", "systemctl restart yashome-hello"]
+    assert 'os.path.isfile("' + str(root) + '/storage/otbr/ctl.sh")' in py.read_text()      # it names a native Thread router
+
+
+@NOT_AS_ROOT
+def test_the_hello_install_says_so_on_a_read_only_system_without_storage(tmp_path):
+    r, root, log = _hello_install(tmp_path, usr_writable=False, storage=False)
+    assert r.returncode == 1 and "a read-only system, no /storage" in r.stderr.replace(str(root), "")
+    assert log == "" and not (root / "storage").exists()
 
 
 def _llm_health(monkeypatch, tmp_path):
