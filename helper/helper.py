@@ -63,7 +63,7 @@ ROLE_SCRIPTS = {("build", "install"): (_BUILD_INSTALL, ("house",)),
                 ("touchmouse", "install"): ("helper/roles/touchmouse-install.sh", ("house",)),
                 ("touchmouse", "remove"): ("helper/roles/touchmouse-remove.sh", ()),
                 ("thread", "install"): ("helper/roles/thread-install.sh", ("radio", "baud", "backbone", "trel", "data", "vendor_name",
-                                                                           "model_name", "restport", "debug", "native")),
+                                                                           "model_name", "restport", "debug", "native", "txpower")),
                 ("thread", "remove"): ("helper/roles/thread-remove.sh", ()),
                 ("matter", "install"): ("helper/roles/matter-install.sh", ()),
                 ("matter", "remove"): ("helper/roles/matter-remove.sh", ())}
@@ -84,6 +84,8 @@ ROLE_ARG_RE = {"house": re.compile(r"^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?$")
                "restport": re.compile(r"^(?!8089$)(102[4-9]|10[3-9][0-9]|1[1-9][0-9]{2}|[2-9][0-9]{3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"),
                "debug": re.compile(r"^[0-7]$"),
                "native": re.compile(r"^1?$"),                                 # 1: a native router (no docker), /storage/otbr
+               "txpower": re.compile(r"^(-?[0-9]|-?[12][0-9]|-3[0-9]|-40|30)?$"),   # dBm, -40 to 30; "" = none in the radio URL
+               "names": re.compile(r"^(image|own)$"),                         # vendor and model: built into the agent, or given to it (status only)
                "kernel": re.compile(r"^[A-Za-z0-9._+-]{1,64}$")}              # uname -r of a native router (status only)
 ROLE_ARG_FIXED = {("apk", "install"): {"apk": "apk"}, ("apk", "remove"): {"apk": "noapk"}}   # not the caller's to choose
 HELLO_SCRIPT = "helper/roles/hello-install.sh"   # after every role run: the hello responder (UDP 7708)
@@ -927,20 +929,21 @@ def post_hosts_player(cfg, body):
 # the docker router's ctl.sh, else a native one's (thread-install.sh writes either)
 THREAD_CTL = 'C=/opt/yashome-thread/ctl.sh; [ -e "$C" ] || C=/storage/otbr/ctl.sh; '
 THREAD_SLACK = 15                   # the helper's own timeout beyond the remote one (a host with no timeout(1))
-THREAD_TIMEOUT = {"status": 30, "restart": 150, "leaderweight": 30, "joiner": 40, "pair": 45}
+THREAD_TIMEOUT = {"status": 30, "restart": 150, "leaderweight": 30, "txpower": 30, "nat64": 30, "joiner": 40, "pair": 45}
 PAIR_FIELDS = ("house_id", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_password", "ota_password")   # docs/pairing.md, Thread
-THREAD_KEYS = ("running", "agent", "radio", "state", "leaderweight", "txpower", "trel_peers", "routes_fixed", "native")
+THREAD_KEYS = ("running", "agent", "radio", "state", "leaderweight", "txpower", "nat64", "trel_peers", "routes_fixed", "native")
 # installed_<key>: the settings the router was installed with (its entry.sh), each checked as the install argument it was
 THREAD_INSTALLED = {"installed_backbone": "backbone", "installed_trel": "trel", "installed_data": "data",
                     "installed_vendor": "vendor_name", "installed_model": "model_name", "installed_restport": "restport",
                     "installed_debug": "debug", "installed_radio": "radio", "installed_baud": "baud",
-                    "installed_kernel": "kernel", "kernel": "kernel"}
+                    "installed_kernel": "kernel", "kernel": "kernel", "installed_names": "names"}
 THREAD_SRP_RE = re.compile(r"^[A-Za-z0-9-]{1,63} [0-9a-f:]{2,39}$")      # srp=<host name> <IPv6 address>, a list
 PSKD_RE = re.compile(r"^[0-9A-HJ-NPR-Y]{6,32}$")
 
 
 def post_hosts_thread(cfg, body):
-    """{host, user, cmd: status | restart | leaderweight (weight 0-255) | joiner (pskd, eui: 16 hex or *) | pair (addr, form)}:
+    """{host, user, cmd: status | restart | leaderweight (weight 0-255) | txpower (dbm -40 to 30) | nat64 (on: true or false)
+    | joiner (pskd, eui: 16 hex or *) | pair (addr, form)}:
     ctl.sh there; {rc, out: {key: value, srp: [...], pair_status, pair_reply}}. The PSKd and the pair form go on its
     stdin, never on a command line."""
     host, user = host_arg(body.get("host")), user_arg(body.get("user"))
@@ -953,6 +956,16 @@ def post_hosts_thread(cfg, body):
         if isinstance(w, bool) or not isinstance(w, int) or not 0 <= w <= 255:
             raise HttpError(400, "weight: 0-255")
         args += f" {w}"
+    elif cmd == "txpower":
+        d = body.get("dbm")
+        if isinstance(d, bool) or not isinstance(d, int) or not -40 <= d <= 30:
+            raise HttpError(400, "dbm: -40 to 30")
+        args += f" {d}"
+    elif cmd == "nat64":
+        on = body.get("on")
+        if not isinstance(on, bool):
+            raise HttpError(400, "on: true or false")
+        args += " on" if on else " off"
     elif cmd == "joiner":
         pskd, eui = str(body.get("pskd") or ""), str(body.get("eui") or "")
         if not PSKD_RE.match(pskd) or not re.match(r"^([0-9a-f]{16}|\*)$", eui):

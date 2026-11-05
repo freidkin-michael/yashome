@@ -11,7 +11,7 @@
 
   const routerLine = (r, v) => {
     const s = r.status || {}, n = r.node || {};
-    const bad = r.note ? i18n(r.note) : !r.rest ? i18n('its border router does not answer') : !r.rcp ? i18n('no radio (RCP)') : r.net === 'other' ? i18n('on another Thread network') : r.why ? i18n(r.why) : '';
+    const bad = r.note ? i18n(r.note) : r.radio_gone ? i18n('no radio (RCP)') : !r.rest ? i18n('its border router does not answer') : !r.rcp ? i18n('no radio (RCP)') : r.net === 'other' ? i18n('on another Thread network') : r.why ? i18n(r.why) : '';
     const bits = [n.state ? i18n(ROLE[n.state] || n.state) : '', s.trel_peers !== undefined && v.routers.length > 1 ? i18n('TREL peers: {0}', s.trel_peers) : '',
                   s.leaderweight ? i18n('leader weight {0}', s.leaderweight) : '',
                   s.txpower ? i18n('TX power {0} dBm', s.txpower) : '',          // what the radio was told; an nRF52840 RCP sends at its own top, +8
@@ -24,7 +24,7 @@
 
   // One border router's settings (plug-in setting routers.<id>): what its installer got ("installed", from ctl.sh status)
   // beside what is wanted. The first seven need the role installed again (Reinstall: the same radio and baud); the
-  // last three the house applies itself.
+  // last three the house applies itself. A setting the router cannot change (settings.fixed: {key: why}) shows why, read-only.
   const FIELDS = [['backbone', 'LAN interface', 'text'], ['trel', 'TREL interface', 'text'], ['data_path', 'Data folder', 'text'],
     ['vendor', 'Vendor name', 'text'], ['model', 'Model name', 'text'], ['rest_port', 'REST port', 'number'], ['debug', 'Log level', 'level'],
     ['txpower', 'TX power, dBm', 'number'], ['nat64', 'NAT64', 'check'], ['leader_weight', 'Leader weight', 'number']];
@@ -33,15 +33,16 @@
   const fieldVal = (el, kind) => kind === 'check' ? el.checked : kind === 'number' || kind === 'level'
     ? (el.value.trim() === '' ? null : Number(el.value)) : el.value.trim();
   const routerForm = (box, r, redraw) => {
-    const w = r.settings, inst = w.installed || {};
+    const w = r.settings, inst = w.installed || {}, fixed = w.fixed || {};
     const shown = (k, v) => v === null || v === undefined || v === '' ? '' : String(v);
-    const input = ([k, , kind]) => kind === 'check' ? `<input type="checkbox" data-f="${k}"${w[k] ? ' checked' : ''}>`
-      : kind === 'level' ? `<select data-f="${k}">${[0, 1, 2, 3, 4, 5, 6, 7].map(n => `<option${n === w[k] ? ' selected' : ''}>${n}</option>`).join('')}</select>`
-      : `<input data-f="${k}" type="${kind}" value="${esc(shown(k, w[k]))}" style="width:180px"${
+    const off = k => fixed[k] ? ' disabled' : '';
+    const input = ([k, , kind]) => kind === 'check' ? `<input type="checkbox" data-f="${k}"${w[k] ? ' checked' : ''}${off(k)}>`
+      : kind === 'level' ? `<select data-f="${k}"${off(k)}>${[0, 1, 2, 3, 4, 5, 6, 7].map(n => `<option${n === w[k] ? ' selected' : ''}>${n}</option>`).join('')}</select>`
+      : `<input data-f="${k}" type="${kind}" value="${esc(shown(k, w[k]))}" style="width:180px"${off(k)}${
           DEFAULT_EMPTY[k] ? ` placeholder="${esc(i18n(DEFAULT_EMPTY[k]))}"` : ''}>`;
     const row = f => {
       const [k, label] = f, re = REINSTALL.includes(k), has = Object.prototype.hasOwnProperty.call(inst, k);
-      const note = re ? (has ? i18n('installed: {0}', shown(k, inst[k]) || '-') : i18n('installed: not known yet')) : i18n('applied at the next check');
+      const note = fixed[k] ? i18n(fixed[k]) : re ? (has ? i18n('installed: {0}', shown(k, inst[k]) || '-') : i18n('installed: not known yet')) : i18n('applied at the next check');
       return `<div class="row" style="flex-wrap:wrap;gap:8px" data-row="${k}"><span class="rlabel">${esc(i18n(label))}<br><span class="bindcaption">${esc(note)}</span>
         <span class="bindcaption" data-need="${k}" style="color:var(--accent)" hidden>${Home.icon('warn', 12)} ${esc(i18n('needs reinstall'))}</span></span>
         <span class="rval">${input(f)}<div class="bindcaption" data-err="${k}" style="color:var(--bad)"></div>${k === 'data_path'
@@ -55,7 +56,7 @@
       let any = false;
       for(const k of REINSTALL){
         const v = fieldVal(el(k), FIELDS.find(f => f[0] === k)[2]);
-        const need = Object.prototype.hasOwnProperty.call(inst, k) && v !== '' && v !== null && String(v) !== String(inst[k]);
+        const need = !fixed[k] && Object.prototype.hasOwnProperty.call(inst, k) && v !== '' && v !== null && String(v) !== String(inst[k]);
         box.querySelector(`[data-need="${k}"]`).hidden = !need;
         any = any || need;
       }

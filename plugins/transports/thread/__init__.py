@@ -1,8 +1,10 @@
 """thread: the house's Thread network over its border routers: computers with the role "Thread border router" (plug-in
 computers, helper/roles/thread-install.sh). Each router's REST (its 127.0.0.1:8081, no auth) is reached through the helper's
-ssh tunnel thread<slot> (helper:8180+slot); its fixed ctl.sh through the helper (status, restart, leader weight, joiner).
+ssh tunnel thread<slot> (helper:8180+slot); its fixed ctl.sh through the helper (status, restart, leader weight, TX power,
+NAT64, joiner).
 The house keeps the dataset (plugin-state/thread/dataset.hex, 0600, never logged or answered) and gives it to every router;
-the main router leads (weight 255) and commissions; stuck routers are restarted; nodes come from the main router's REST.
+the main router leads (weight 255) and commissions; stuck routers are restarted (not while their radio is gone); nodes come
+from the main router's REST.
 README.md has the whole design."""
 import datetime
 import ipaddress
@@ -30,7 +32,7 @@ REST_HOST = "helper"               # the helper's tunnels: helper:<SLOT_PORT + s
 SLOT_PORT = 8180
 SLOTS = 8
 CHECK_S = 60                       # every router's REST read this often
-STATUS_S = 300                     # ctl.sh status (leader weight, TREL peers) this often; at once when the REST fails
+STATUS_S = 300                     # ctl.sh status (leader weight, TREL peers) this often; at once when the REST or the radio fails
 NODES_S = 300                      # the node list asked anew this often
 STUCK_CHECKS = 2                   # checks in a row a router is stuck before it is restarted
 TUNNEL_CAP_S = 600                 # REST silent while ssh says the agent runs: the tunnel, no restart - until this long (a hung agent)
@@ -41,6 +43,8 @@ RESTART_SHOWN_S = 1800             # a restart stays on the health page this lon
 PAIR_S = 180
 MAIN_WEIGHT, OTHER_WEIGHT = 255, 64
 NATIVE_NO_NAT64 = "a native router is built without NAT64: the other border routers translate for the nodes"
+IMAGE_NAMES = "fixed by the image: its agent has these names built in"
+NO_RADIO = "no radio (RCP)"
 DEFAULTS = {"main": "", "slots": {}, "network": {"name": "Yashome", "channel": 15}, "names": {}, "labels": {}, "told": {},
             "routers": {}}
 # One router's settings (Settings -> Thread): what its installer and ctl.sh are given; a missing one has its default.
@@ -157,14 +161,17 @@ def router_settings(cid: str, main: bool | None = None) -> dict:
     r["native"], r["fixed"] = native, {}
     if native:                          # its build has no NAT64: the docker routers translate for the nodes
         r["nat64"], r["fixed"]["nat64"] = False, NATIVE_NO_NAT64
+    if r["installed"].get("names") == "image":      # a wanted name could never be installed: "wanted" is what it has
+        for k in ("vendor", "model"):
+            r[k], r["fixed"][k] = r["installed"].get(k, r[k]), IMAGE_NAMES
     return r
 
 
 def _installed(status: dict) -> dict:
-    """The installed_<key> lines of ctl.sh status as settings: {rest_port, data_path, vendor, model, debug, backbone, trel}
-    and the radio and baud it runs on (Reinstall gives them again)."""
+    """The installed_<key> lines of ctl.sh status as settings: {rest_port, data_path, vendor, model, debug, backbone, trel},
+    the radio and baud it runs on (Reinstall gives them again) and whose its names are (names: "image" or "own")."""
     names = {"restport": "rest_port", "data": "data_path", "vendor": "vendor", "model": "model", "debug": "debug",
-             "backbone": "backbone", "trel": "trel", "radio": "radio", "baud": "baud", "kernel": "kernel"}
+             "backbone": "backbone", "trel": "trel", "radio": "radio", "baud": "baud", "kernel": "kernel", "names": "names"}
     out = {}
     for k, name in names.items():
         v = status.get(f"installed_{k}")
@@ -177,7 +184,7 @@ def install_args(cid: str) -> dict:
     """The arguments of thread-install.sh from this router's settings (computers adds radio and baud): all strings."""
     r = router_settings(cid)
     return {"backbone": r["backbone"], "trel": r["trel"], "data": r["data_path"], "vendor_name": r["vendor"], "model_name": r["model"],
-            "restport": str(r["rest_port"]), "debug": str(r["debug"])}
+            "restport": str(r["rest_port"]), "debug": str(r["debug"]), "txpower": str(r["txpower"])}
 
 
 def forget_router(cid: str) -> None:
@@ -379,14 +386,44 @@ def _leader_weight(r: dict, st: dict) -> None:
             st["error"] = f"leader weight: {e.detail}"
 
 
+def _run_settings(r: dict, st: dict, old: dict) -> None:
+    """Its TX power and NAT64 (its settings) through ctl.sh; ot-ctl keeps neither over a restart: a status that tells
+    another value is put right. A radio that caps lower answers its own number: asked once, again when the status changes;
+    a call that failed or told no value says nothing about the radio: it is asked again at the next check."""
+    s = st.get("status") or {}
+    w = router_settings(r["id"], r["main"])
+    st["asked"] = asked = dict(old.get("asked") or {})
+    nat64 = w["nat64"] and s.get("native") != "1"       # its first status: router_settings does not know it is native yet
+    for key, want, arg in (("txpower", str(w["txpower"]), {"dbm": w["txpower"]}), ("nat64", "on" if nat64 else "off", {"on": nat64})):
+        have = s.get(key)
+        if have in (None, "") or have == want:
+            asked.pop(key, None)
+            continue
+        if asked.get(key) == [want, have]:
+            continue
+        asked.pop(key, None)
+        try:
+            res = _ctl(r, key, **arg)
+        except HTTPException as e:
+            st["error"] = f"{key}: {e.detail}"
+            continue
+        got = (res.get("out") or {}).get(key)
+        if res.get("rc") != 0 or not got:
+            st["error"] = f"{key}: it did not work"
+            continue
+        asked[key], s[key] = [want, got], got
+        if got != have:
+            core.log.info(f"[thread] {r['name']}: {key} {have} -> {got}")
+
+
 def _stuck(st: dict) -> str:
-    """Why this router needs a restart ('' = it does not): its agent does not answer while its container runs, no radio,
-    or out of the network while it has the house's dataset."""
+    """Why this router needs a restart ('' = it does not): its agent does not answer while its container runs, its radio
+    is there but silent, or out of the network while it has the house's dataset."""
     s = st.get("status") or {}
     if not st["rest"]:
         return "its border router does not answer" if s.get("running") in ("true", "false") else ""
     if not st["rcp"]:
-        return "no radio (RCP)"
+        return NO_RADIO
     if st.get("net") == "house" and (st.get("node") or {}).get("state") in ("disabled", "detached"):
         return "not in the network"
     return ""
@@ -402,21 +439,25 @@ def _check_router(r: dict, now: float) -> dict:
     st["node"] = {k: node.get(k) for k in ("state", "extAddress", "extPanId", "networkName", "rloc16", "leaderData")} if st["rest"] else {}
     code, ver = _rest(r["slot"], "GET", "/node/coprocessor/version") if st["rest"] else (0, "")
     st["rcp"] = code == 200 and ver.strip().strip('"').strip() != ""
-    # status is read every STATUS_S, at once when the REST fails, when it answers again (a started OTBR: status sets its
-    # radio to full power now, not in 5 min) or when its state is not the one status saw (still "disabled" from before)
+    # status is read every STATUS_S, at once when the REST or the radio fails, right after its radio was gone, when the
+    # REST answers again (a started OTBR: its settings are put right now, not in 5 min) or when its state is not the one
+    # status saw (still "disabled" from before)
     seen, back = (old.get("status") or {}).get("state"), st["rest"] and old.get("rest") is False
-    _status(r, st, old, now, force=not st["rest"] or back or bool(st["node"].get("state")) and seen != st["node"].get("state"))
+    _status(r, st, old, now, force=not st["rcp"] or old.get("radio_gone") or back or bool(st["node"].get("state")) and seen != st["node"].get("state"))
     if st["rest"] and st["rcp"]:
         try:
             _network(r, st)
         except OSError as e:
             st["error"] = f"the dataset file: {e.strerror}"
     _leader_weight(r, st)
+    _run_settings(r, st, old)
     s = st.get("status") or {}
+    # its radio is not on the computer (ctl.sh) and nothing answers for it: a restart cannot bring it back, the house waits
+    st["radio_gone"] = s.get("radio") == "no" and not st["rcp"]
     st["rest_down"] = None if st["rest"] else (old.get("rest_down") or now)
     # the REST does not answer but ctl.sh over ssh says the agent runs: the helper's tunnel (it comes back after a helper or
     # home restart), not the router - no restart for TUNNEL_CAP_S; longer than that the agent hangs: restart at once
-    tunnel = not st["rest"] and s.get("running") == "true" and s.get("agent") == "up"
+    tunnel = not st["rest"] and s.get("running") == "true" and s.get("agent") == "up" and not st["radio_gone"]
     st["outage_restarts"] = 0 if st["rest"] else (old.get("outage_restarts") or 0)   # one REST outage: at most one restart
     if tunnel and now - st["rest_down"] < TUNNEL_CAP_S:
         st["note"] = TUNNEL
@@ -424,11 +465,12 @@ def _check_router(r: dict, now: float) -> dict:
         st["note"] = TUNNEL_BAD                                      # silent again after that restart, the agent up: the tunnel
     else:
         st["note"] = None
-    why = "" if st["note"] else _stuck(st)
-    st["bad"] = (old.get("bad") or 0) + 1 if why else 0
+    why = NO_RADIO if st["radio_gone"] else "" if st["note"] else _stuck(st)
+    st["bad"] = (old.get("bad") or 0) + 1 if why and not st["radio_gone"] else 0
     st["why"] = why
-    need = 1 if (s.get("agent") == "down" and s.get("radio") == "yes") or tunnel else STUCK_CHECKS      # agent dead with its radio, or hung past the cap
-    if why and st["bad"] >= need and now - (old.get("restarted") or 0) > RESTART_GAP_S:
+    # agent dead with its radio, hung past the cap, or its radio just back and the router not well: at once
+    need = 1 if (s.get("agent") == "down" and s.get("radio") == "yes") or tunnel or old.get("radio_gone") else STUCK_CHECKS
+    if why and not st["radio_gone"] and st["bad"] >= need and now - (old.get("restarted") or 0) > RESTART_GAP_S:
         try:
             res = _ctl(r, "restart", timeout=150)
             if res.get("rc") == 0:
@@ -1043,11 +1085,14 @@ def _health() -> list:
         s = r.get("status") or {}
         if r.get("note"):
             rows.append(core.health_row(rid, "bad" if r["note"] == TUNNEL_BAD else "warn", title, r["note"], "", (r["name"],), link="thread"))
+        elif r.get("radio_gone"):
+            rows.append(core.health_row(rid, "bad", title, NO_RADIO, "Is the radio plugged in? When it is back the house restarts the border router",
+                                        (r["name"],), link="computers"))
         elif not r["rest"]:
             rows.append(core.health_row(rid, "bad", title, "its border router does not answer", "The house restarts it; still so: is the computer on?",
                                         (r["name"],), link="computers", cmd="sudo journalctl -t otbr-agent -n 50"))
         elif not r["rcp"]:
-            rows.append(core.health_row(rid, "bad", title, "no radio (RCP)", "Is the radio plugged in? The house restarts the border router",
+            rows.append(core.health_row(rid, "bad", title, NO_RADIO, "Is the radio plugged in? The house restarts the border router",
                                         (r["name"],), link="computers"))
         elif r.get("net") == "other":
             rows.append(core.health_row(rid, "bad", title, "on another Thread network", "Remove the role from the computer and install it again",

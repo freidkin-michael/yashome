@@ -149,7 +149,7 @@ def net(monkeypatch, tmp_path):
     otbrs = {1: Otbr(EXT_DELL), 2: Otbr(EXT_BED)}
     status = {"192.0.2.10": {"running": "true", "state": "leader", "leaderweight": "255", "trel_peers": "1"},
               "192.0.2.33": {"running": "true", "state": "router", "leaderweight": "64", "trel_peers": "1"}}
-    calls = []
+    calls, caps = [], {}             # caps: {host: the TX power its radio stops at}
 
     def helper(method, path, body=None, timeout=15):
         calls.append((path, body))
@@ -160,6 +160,12 @@ def net(monkeypatch, tmp_path):
                 return {"rc": 0, "out": dict(status[body["host"]])}
             if body["cmd"] == "leaderweight":
                 status[body["host"]]["leaderweight"] = str(body["weight"])
+            if body["cmd"] == "txpower":
+                status[body["host"]]["txpower"] = str(min(body["dbm"], caps.get(body["host"], 30)))
+                return {"rc": 0, "out": {"txpower": status[body["host"]]["txpower"]}}
+            if body["cmd"] == "nat64":
+                status[body["host"]]["nat64"] = "on" if body["on"] else "off"
+                return {"rc": 0, "out": {"nat64": status[body["host"]]["nat64"]}}
             return {"rc": 0, "out": {}}
         return {}
     pcs = sys.modules["yashome_plugins.computers"]
@@ -175,7 +181,7 @@ def net(monkeypatch, tmp_path):
     c = TestClient(core.app)
     c.auto_pair = me._auto_pair
     monkeypatch.setattr(me, "_auto_pair", lambda started: None)     # no pair requests of its own in the tests
-    c.otbrs, c.status, c.calls = otbrs, status, calls
+    c.otbrs, c.status, c.calls, c.caps = otbrs, status, calls, caps
     yield c
     for o in otbrs.values():
         o.srv.shutdown()
@@ -256,8 +262,8 @@ def test_a_stuck_router_is_restarted_once_and_the_restart_is_reported(net):
 
 
 def test_a_router_that_answers_again_is_asked_its_status_at_once(net):
-    """An OTBR that came back (restarted, its radio replugged): ctl.sh status runs in that same check - it sets the radio
-    to full power - instead of up to STATUS_S later."""
+    """An OTBR that came back (restarted, its radio replugged): ctl.sh status runs in that same check - what it tells
+    puts the router's settings right - instead of up to STATUS_S later."""
     net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
     net.otbrs[2].dataset, net.otbrs[2].state = NET_A, "router"
     me.tick()
@@ -274,7 +280,7 @@ def test_a_router_that_answers_again_is_asked_its_status_at_once(net):
 
 def test_a_router_whose_agent_died_with_its_radio_back_is_restarted_at_the_first_check(net):
     """otbr-agent exits when its radio is replugged ("RCP device disconnected") and the container keeps running: with the
-    radio there again the house restarts it at once, not after STUCK_CHECKS minutes; a dead agent with no radio waits."""
+    radio there again the house restarts it at once, not after STUCK_CHECKS minutes; a dead agent with no radio is left alone."""
     net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
     net.otbrs[2].dataset, net.otbrs[2].state = NET_A, "router"
     me.tick()
@@ -282,7 +288,7 @@ def test_a_router_whose_agent_died_with_its_radio_back_is_restarted_at_the_first
     net.otbrs[2].up = False
     net.status["192.0.2.33"].update(agent="down", radio="no")
     me.tick()
-    assert restarts() == []                                        # no radio: the normal wait (STUCK_CHECKS)
+    assert restarts() == []                                        # no radio: no restart
     net.otbrs[2].up = True
     net.status["192.0.2.33"].update(agent="up", radio="yes")
     me.tick()                                                      # well again: the count starts over
@@ -322,6 +328,221 @@ def test_a_router_unreached_while_its_agent_runs_is_the_tunnel_and_is_restarted_
     clock[0] += me.CHECK_S
     me.tick()
     assert me._routers["bedroom"]["outage_restarts"] == 0
+
+
+def _restarts(net):
+    return [b["host"] for p, b in net.calls if p == "/v1/hosts/thread" and b["cmd"] == "restart"]
+
+
+def _asked(net, cmd, host="192.0.2.33"):
+    return [b for p, b in net.calls if p == "/v1/hosts/thread" and b["cmd"] == cmd and b["host"] == host]
+
+
+def _two_up(net):
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    net.otbrs[2].dataset, net.otbrs[2].state = NET_A, "router"
+    me.tick()
+
+
+@pytest.mark.parametrize("agent, running", [("down", "true"), (None, "false")])     # its agent dead; a native unit that keeps failing
+def test_a_router_whose_radio_is_gone_is_not_restarted_and_says_so(net, agent, running):
+    _two_up(net)
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(running=running, radio="no")
+    net.status["192.0.2.33"].pop("agent", None)
+    if agent:
+        net.status["192.0.2.33"]["agent"] = agent
+    n = len(_asked(net, "status"))
+    for _ in range(me.STUCK_CHECKS + 3):
+        me.tick()
+    assert _restarts(net) == [] and len(_asked(net, "status")) == n + me.STUCK_CHECKS + 3       # read at every check
+    row = next(r for r in me._health() if r["id"] == "thread:bedroom")
+    assert (row["state"], row["detail"]) == ("bad", "no radio (RCP)") and "When it is back" in row["fix"]
+    assert me._routers["bedroom"]["why"] == "no radio (RCP)" and me._routers["bedroom"]["bad"] == 0
+
+
+def test_a_radio_gone_while_the_rest_answers_is_seen_at_the_next_check_and_stops_the_restarts(net):
+    """The agent lives on, only the RCP is silent: the cached status said radio=yes, so the house must ask again."""
+    _two_up(net)
+    net.status["192.0.2.33"].update(agent="up", radio="no")
+    net.otbrs[2].rcp = False
+    for _ in range(me.STUCK_CHECKS + 2):
+        me.tick()
+    assert _restarts(net) == [] and me._routers["bedroom"]["radio_gone"] is True
+
+
+def test_a_radio_gone_is_no_tunnel_past_the_cap(net, monkeypatch):
+    _two_up(net)
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(agent="up", radio="no")
+    me.tick()
+    assert me._routers["bedroom"]["note"] is None                # not "the tunnel?": the row says the radio is gone
+    monkeypatch.setattr(me, "TUNNEL_CAP_S", 0)
+    for _ in range(3):
+        me.tick()
+    assert _restarts(net) == [] and me._routers["bedroom"]["note"] is None
+
+
+@pytest.mark.parametrize("rest, status", [(False, {"agent": "down"}), (False, {"running": "false"}), (True, {"agent": "up"})])
+def test_a_radio_that_came_back_gets_its_router_restarted_at_that_check(net, rest, status):
+    """Y22: the agent exited with its radio (a dead agent, a stopped router) or sits there with a silent RCP."""
+    _two_up(net)
+    net.otbrs[2].up, net.otbrs[2].rcp = rest, False
+    net.status["192.0.2.33"].update(agent="down", radio="no")
+    me.tick()
+    me.tick()
+    assert _restarts(net) == []
+    net.status["192.0.2.33"].update(radio="yes", **status)
+    me.tick()
+    assert _restarts(net) == ["192.0.2.33"]
+    assert me._routers["bedroom"]["radio_gone"] is False and me._routers["bedroom"]["restart_why"]
+
+
+def test_a_radio_that_came_back_to_a_well_router_needs_no_restart(net):
+    _two_up(net)
+    net.otbrs[2].rcp = False
+    net.status["192.0.2.33"].update(agent="up", radio="no")
+    me.tick()
+    n = len(_asked(net, "status"))
+    net.otbrs[2].rcp = True                     # the RCP answers again
+    net.status["192.0.2.33"]["radio"] = "yes"
+    me.tick()
+    assert len(_asked(net, "status")) == n + 1                       # the stale radio=no is not kept for 5 minutes
+    me.tick()
+    assert _restarts(net) == [] and me._routers["bedroom"]["why"] == ""
+    assert next(r for r in me._health() if r["id"] == "thread:bedroom")["state"] == "ok"
+
+
+def test_a_radio_there_but_silent_is_still_restarted(net):
+    _two_up(net)
+    net.status["192.0.2.33"].update(agent="up", radio="yes")
+    net.otbrs[2].rcp = False
+    for _ in range(me.STUCK_CHECKS):
+        me.tick()
+    assert _restarts(net) == ["192.0.2.33"]
+
+
+def test_radio_no_with_an_rcp_that_answers_is_not_gone(net):
+    """Only the RCP's silence with it: a file check alone never stops a restart the router needs."""
+    _two_up(net)
+    net.status["192.0.2.33"].update(radio="no", agent="up")
+    net.otbrs[2].state = "detached"
+    for _ in range(me.STUCK_CHECKS + 1):
+        me.tick()
+    assert _restarts(net) == ["192.0.2.33"]
+
+
+def test_tx_power_and_nat64_follow_the_settings_and_a_restart(net):
+    net.status["192.0.2.33"].update(txpower="20", nat64="on")
+    _two_up(net)
+    assert _asked(net, "txpower") == [] and _asked(net, "nat64") == []       # as wanted: nothing is sent
+    net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {"txpower": 8, "nat64": False}}})
+    me.tick()
+    assert [b["dbm"] for b in _asked(net, "txpower")] == [8] and [b["on"] for b in _asked(net, "nat64")] == [False]
+    assert me._routers["bedroom"]["status"]["txpower"] == "8" and me._routers["bedroom"]["status"]["nat64"] == "off"
+    me.tick()
+    assert len(_asked(net, "txpower")) == 1 and len(_asked(net, "nat64")) == 1
+    net.otbrs[2].up = False                                                  # restarted: the radio and NAT64 start over
+    me.tick()
+    net.status["192.0.2.33"].update(txpower="0", nat64="on")
+    net.otbrs[2].up = True
+    me.tick()
+    assert [b["dbm"] for b in _asked(net, "txpower")] == [8, 8] and [b["on"] for b in _asked(net, "nat64")] == [False, False]
+    net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {"nat64": True}}})
+    me.tick()
+    assert _asked(net, "nat64")[-1]["on"] is True
+
+
+def test_a_radio_that_caps_lower_is_asked_once_until_its_status_changes(net):
+    net.status["192.0.2.33"]["txpower"] = "5"
+    net.caps["192.0.2.33"] = 19
+    _two_up(net)
+    assert [b["dbm"] for b in _asked(net, "txpower")] == [20] and me._routers["bedroom"]["status"]["txpower"] == "19"
+    for _ in range(3):
+        with me._lock:
+            me._routers["bedroom"]["status_ts"] = 0          # a new status each time
+        me.tick()
+    assert len(_asked(net, "txpower")) == 1
+    net.status["192.0.2.33"]["txpower"] = "0"                # its radio started over
+    with me._lock:
+        me._routers["bedroom"]["status_ts"] = 0
+    me.tick()
+    assert len(_asked(net, "txpower")) == 2
+
+
+@pytest.mark.parametrize("key, have", [("txpower", "5"), ("nat64", "off")])
+@pytest.mark.parametrize("answer", [{"rc": 1, "out": {}}, {"rc": 0, "out": {"txpower": "", "nat64": ""}}, {"rc": 1, "out": {"txpower": "20", "nat64": "on"}}])
+def test_a_call_that_failed_or_told_nothing_is_no_cap_and_is_asked_again(net, monkeypatch, key, have, answer):
+    """An ot-ctl timeout or an agent still starting must not look like a radio that caps lower."""
+    net.status["192.0.2.33"][key] = have
+    real, down = core._helper, [True]
+
+    def helper(method, path, body=None, timeout=15):
+        if path == "/v1/hosts/thread" and body["cmd"] == key and down[0]:
+            net.calls.append((path, body))
+            return answer
+        return real(method, path, body, timeout)
+    monkeypatch.setattr(core, "_helper", helper)
+    _two_up(net)
+    r = me._routers["bedroom"]
+    assert r["asked"] == {} and r["error"] == f"{key}: it did not work" and r["status"][key] == have
+    me.tick()
+    assert len(_asked(net, key)) == 2                                # the next check, not the next change of its status
+    down[0] = False
+    me.tick()
+    r = me._routers["bedroom"]
+    assert len(_asked(net, key)) == 3 and r["status"][key] != have and r["error"] is None
+    me.tick()
+    assert len(_asked(net, key)) == 3
+
+
+def test_a_status_that_does_not_tell_them_sends_nothing(net):
+    """An older ctl.sh (no nat64 line), an agent that gave no answer, a native router (its nat64 is off, as fixed)."""
+    net.status["192.0.2.10"].update(txpower="", nat64="")
+    net.status["192.0.2.33"].update(txpower="20", nat64="off", native="1")
+    _two_up(net)
+    me.tick()
+    assert [b for p, b in net.calls if p == "/v1/hosts/thread" and b["cmd"] in ("txpower", "nat64")] == []
+
+
+def test_a_refused_setting_is_an_error_of_that_router_and_the_check_goes_on(net, monkeypatch):
+    net.status["192.0.2.33"]["txpower"] = "5"
+    real = core._helper
+
+    def helper(method, path, body=None, timeout=15):
+        if path == "/v1/hosts/thread" and body["cmd"] == "txpower":
+            raise core.HTTPException(400, "cmd: not known")
+        return real(method, path, body, timeout)
+    monkeypatch.setattr(core, "_helper", helper)
+    _two_up(net)
+    assert me._routers["bedroom"]["error"] == "txpower: cmd: not known"
+
+
+def test_names_built_into_the_image_are_fixed_and_never_need_a_reinstall(net):
+    net.status["192.0.2.33"].update(installed_names="image", installed_vendor="OpenThread", installed_model="BorderRouter")
+    net.status["192.0.2.10"].update(installed_names="own", installed_vendor="Yashome", installed_model="BR-1")
+    net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {"vendor": "Mine"}, "dell": {"vendor": "Mine"}}})
+    _two_up(net)
+    s = me.router_settings("bedroom")
+    assert (s["vendor"], s["model"]) == ("OpenThread", "BorderRouter") and s["fixed"] == {"vendor": me.IMAGE_NAMES, "model": me.IMAGE_NAMES}
+    assert me.install_args("bedroom")["vendor_name"] == "OpenThread"
+    assert me._cfg["routers"]["bedroom"] == {"vendor": "Mine"}                  # the owner's value stays stored
+    d = me.router_settings("dell")
+    assert d["vendor"] == "Mine" and d["fixed"] == {}                           # an agent that takes them: a reinstall will
+    got = next(r for r in net.get("/api/thread", headers=HOUSE).json()["routers"] if r["id"] == "bedroom")
+    assert got["settings"]["fixed"]["model"] == me.IMAGE_NAMES
+    net.status["192.0.2.33"] = {}                                               # a failed status: the last one known stays
+    with me._lock:
+        me._routers["bedroom"]["status_ts"] = 0
+    me.tick()
+    assert me.router_settings("bedroom")["fixed"] == {"vendor": me.IMAGE_NAMES, "model": me.IMAGE_NAMES}
+
+
+def test_names_are_not_fixed_before_a_status_told_whose_they_are(net):
+    net.status["192.0.2.33"].update(installed_vendor="OpenThread", installed_model="BorderRouter")
+    net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {"vendor": "Mine"}}})
+    _two_up(net)
+    assert me.router_settings("bedroom")["vendor"] == "Mine" and me.router_settings("bedroom")["fixed"] == {}
 
 
 def test_health_rows_trel_and_the_leader(net):
@@ -680,8 +901,8 @@ def test_ctl_status_lists_the_srp_hosts_of_the_router(tmp_path):
     b = tmp_path / "cbin"
     b.mkdir()
     (tmp_path / "srp").write_text(SRP_HOSTS)
-    (b / "docker").write_text('#!/bin/sh\ncase "$*" in\ninspect*) echo true ;;\n*"srp server host") cat "$SRP" ;;\n*"trel peers") echo "| 0 | x |" ;;\n*txpower) echo "20 dBm" ;;\n'
-                              '*"vendor name") printf "OpenThread\\r\\nDone\\r\\n" ;;\n*"vendor model") printf "BorderRouter\\r\\nDone\\r\\n" ;;\n'
+    (b / "docker").write_text('#!/bin/sh\ncase "$*" in\ninspect*) echo true ;;\n*"srp server host") cat "$SRP" ;;\n*"trel peers") echo "| 0 | x |" ;;\n*txpower) echo "20 dBm" ;;\n*"nat64 state") printf "PrefixManager: Active\\r\\nTranslator: Active\\r\\nDone\\r\\n" ;;\n'
+                              '*"cat /etc/default/otbr-agent") echo "OTBR_AGENT_OPTS=\\"-I wpan0\\"" ;;\n*"vendor name") printf "OpenThread\\r\\nDone\\r\\n" ;;\n*"vendor model") printf "BorderRouter\\r\\nDone\\r\\n" ;;\n'
                               '*) printf "router\\r\\nDone\\r\\n" ;;\nesac\n')
     (b / "docker").chmod(0o755)
     (b / "ip").write_text("#!/bin/sh\nexit 0\n")
@@ -689,11 +910,11 @@ def test_ctl_status_lists_the_srp_hosts_of_the_router(tmp_path):
     r = subprocess.run(["sh", str(tmp_path / "opt" / "ctl.sh"), "status"], capture_output=True, text=True,
                        env={"PATH": f"{b}:/usr/bin:/bin", "SRP": str(tmp_path / "srp")})
     assert r.returncode == 0 and r.stdout.splitlines() == [
-        "routes_fixed=0", "running=true", "agent=up", "radio=no", "state=router", "leaderweight=router", "txpower=20", "trel_peers=1",
+        "routes_fixed=0", "running=true", "radio=no", "agent=up", "state=router", "leaderweight=router", "txpower=20", "nat64=on", "trel_peers=1",
         "installed_backbone=eno1", "installed_trel=eno1", f"installed_data={tmp_path / 'opt' / 'data'}",
         "installed_restport=8081", "installed_debug=5",
         "installed_radio=usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011-if00-port0", "installed_baud=460800",
-        "installed_vendor=OpenThread", "installed_model=BorderRouter",
+        "installed_vendor=OpenThread", "installed_model=BorderRouter", "installed_names=image",
         "srp=thread-node-b fd00:db8:1:1::4", "srp=thread-node-a fd00:db8:1:1::3", "srp=thread-node-a fd00:db8:1:1::33"]
 
 
@@ -720,7 +941,7 @@ def test_ctl_status_lets_the_nodes_mqtt_through_docker_forward_drop_once(tmp_pat
         f.chmod(0o755)
     env = {"PATH": f"{b}:/usr/bin:/bin", "IPT": str(tmp_path / "ipt")}
     r = subprocess.run(["sh", str(tmp_path / "opt" / "ctl.sh"), "status"], capture_output=True, text=True, env=env)
-    assert r.returncode == 0 and r.stdout.splitlines() == ["routes_fixed=0", "running=false"]
+    assert r.returncode == 0 and r.stdout.splitlines() == ["routes_fixed=0", "running=false", "radio=no"]
     added = [x for x in (tmp_path / "ipt").read_text().splitlines() if x.startswith("-I")]
     assert added == ["-I DOCKER-USER -i wpan0 -o eno1 -d 192.0.2.0/24 -p tcp --dport 1883 -j ACCEPT",
                      "-I DOCKER-USER -i eno1 -o wpan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"]
@@ -777,7 +998,7 @@ def _helper():
 def test_the_helper_takes_only_a_by_id_name_and_a_known_baud():
     h = _helper()
     assert h.ROLE_SCRIPTS[("thread", "install")] == ("helper/roles/thread-install.sh", ("radio", "baud", "backbone", "trel", "data", "vendor_name",
-                                                                                         "model_name", "restport", "debug", "native"))
+                                                                                         "model_name", "restport", "debug", "native", "txpower"))
     ok = h.ROLE_ARG_RE["radio"]
     assert ok.match("usb-Nordic_Semiconductor_ASA_Yashome_Thread_RCP_0011-if00")
     for bad in ("../ttyUSB0", "/dev/ttyUSB0", "a b", "x;y", "-x", ".hidden"):
@@ -872,7 +1093,7 @@ def test_the_computer_card_installs_the_role_on_a_radio_the_probe_found(monkeypa
     assert r.status_code == 409                                               # two likely radios: the owner picks one
     r = c.post("/api/computers/bedroom/roles/thread", headers=HOUSE, json={"action": "install", "radio": serials[2]})
     defaults = {"backbone": "", "trel": "", "data": "", "vendor_name": "OpenThread", "model_name": "BorderRouter", "restport": "8081", "debug": "5",
-                "native": ""}
+                "txpower": "20", "native": ""}
     assert r.status_code == 200 and sent[-1][1]["args"] == {"radio": serials[2], "baud": "1000000", **defaults}
     c.post("/api/computers/bedroom/roles/thread", headers=HOUSE, json={"action": "install", "radio": serials[1], "baud": 115200})
     assert sent[-1][1]["args"] == {"radio": serials[1], "baud": "115200", **defaults}
@@ -1053,7 +1274,7 @@ def test_router_settings_are_checked_and_a_bad_one_falls_back_to_its_default(mon
 def test_install_args_and_leader_weight_by_role(net):
     net.patch("/api/thread", headers=HOUSE, json={"main": "dell"})
     assert me.install_args("dell") == {"backbone": "", "trel": "", "data": "", "vendor_name": "OpenThread", "model_name": "BorderRouter",
-                                       "restport": "8081", "debug": "5"}
+                                       "restport": "8081", "debug": "5", "txpower": "20"}
     assert me.router_settings("dell")["leader_weight"] == 255 and me.router_settings("bedroom")["leader_weight"] == 64
     r = net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {"leader_weight": 10, "data_path": "/var/lib/yashome-thread-2", "debug": 4}}})
     assert r.status_code == 200 and me.router_settings("bedroom")["leader_weight"] == 10
@@ -1144,7 +1365,7 @@ NATIVE_STUBS = {"ip": "echo 'default via 192.0.2.1 dev eth0'", "systemctl": 'ech
 NATIVE_RADIO = "usb-Nordic_Semiconductor_ASA_Yashome_Thread_RCP_FB02C372B7277259-if00"
 
 
-def _render_native(tmp_path, data="", agent=b"agent", restport="8081"):
+def _render_native(tmp_path, data="", agent=b"agent", restport="8081", txpower=""):
     """thread-install.sh with native=1 in a fake /storage: the pinned shas are those of the fake binaries."""
     import hashlib
     bin_ = tmp_path / "bin"
@@ -1165,7 +1386,7 @@ def _render_native(tmp_path, data="", agent=b"agent", restport="8081"):
     text = re.sub(r"OTCTL_SHA=[0-9a-f]{64}", "OTCTL_SHA=" + sha(b"ot-ctl"), text)
     text = text.replace("/storage", str(st)).replace('"/dev/serial/by-id/$RADIO" ]', f'"{byid}/$RADIO" ]')
     script = tmp_path / "install.sh"
-    args = (NATIVE_RADIO, "1000000", "", "", data, "OpenThread", "BorderRouter", restport, "5", "1")
+    args = (NATIVE_RADIO, "1000000", "", "", data, "OpenThread", "BorderRouter", restport, "5", "1", txpower)
     script.write_text("set -- " + " ".join(f"'{a}'" for a in args) + "\n" + text)
     return subprocess.run(["sh", str(script)], capture_output=True, text=True,
                           env={"PATH": f"{bin_}:/usr/bin:/bin", "LOG": str(tmp_path / "log")})
@@ -1226,11 +1447,11 @@ def test_the_native_ctl_answers_status_like_the_docker_one(tmp_path):
     r = subprocess.run(["sh", str(ctl), "status"], capture_output=True, text=True, env=env, timeout=30)
     n = tmp_path / "storage" / "otbr"
     assert r.returncode == 0 and r.stdout.splitlines() == [
-        "routes_fixed=0", "native=1", "running=true", "agent=up", "radio=no", "state=router", "leaderweight=64", "txpower=20", "trel_peers=1",
+        "routes_fixed=0", "native=1", "running=true", "radio=no", "agent=up", "state=router", "leaderweight=64", "txpower=20", "nat64=off", "trel_peers=1",
         "kernel=7.3.0-rc5", "installed_backbone=eth0", "installed_trel=eth0", f"installed_data={n}/data",
         "installed_restport=8081", "installed_debug=5", "installed_kernel=7.3.0-rc5",
         f"installed_radio={NATIVE_RADIO}", "installed_baud=1000000", "installed_vendor=OpenThread", "installed_model=BorderRouter",
-        "srp=thread-node-a fd00:db8:1:1::3"]
+        "installed_names=own", "srp=thread-node-a fd00:db8:1:1::3"]
     assert subprocess.run(["sh", str(ctl), "unforward"], env=env).returncode == 0
 
 
@@ -1302,6 +1523,190 @@ def test_entry_gives_vendor_and_model_only_to_an_agent_that_takes_them(tmp_path)
     assert _agent_opts(tmp_path / "b", DELL_RADIO, more, names=False)[0] == head + tail          # the image's agent: built in
 
 
+def _tx_opts(tmp_path, tx):
+    return _agent_opts(tmp_path, DELL_RADIO, ("ethusb0", "", "", "OpenThread", "BorderRouter", "8081", "5", "", tx), names=False)[0]
+
+
+@pytest.mark.parametrize("tx", ["20", "0", "-5"])
+def test_the_radio_url_starts_the_radio_at_its_tx_power(tmp_path, tx):
+    assert f"?uart-baudrate=1000000&tx-power={tx} trel://ethusb0\"\n" in _tx_opts(tmp_path, tx)
+    assert subprocess.run(["sed", "-n", r"s|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p", str(tmp_path / "opt" / "entry.sh")],
+                          capture_output=True, text=True).stdout.splitlines()[0] == DELL_RADIO      # ctl.sh's radio= still finds it
+
+
+def test_a_radio_url_without_a_tx_power_is_as_before(tmp_path):
+    opts = _tx_opts(tmp_path, "")
+    assert "?uart-baudrate=1000000 trel://ethusb0" in opts and "tx-power" not in opts
+
+
+@pytest.mark.parametrize("tx", ["31", "-41", "100", "2;id", "x", "-"])
+def test_the_role_refuses_a_bad_tx_power(tmp_path, tx):
+    r = _render(tmp_path, more=("", "", "", "OpenThread", "BorderRouter", "8081", "5", "", tx))
+    assert r.returncode != 0 and "TX power" in r.stderr
+
+
+def test_the_native_unit_starts_the_radio_at_its_tx_power(tmp_path):
+    assert _render_native(tmp_path, txpower="20").returncode == 0
+    start = next(x for x in (tmp_path / "storage" / "otbr" / "otbr.service").read_text().splitlines() if x.startswith("ExecStart="))
+    assert f"{NATIVE_RADIO}?uart-baudrate=1000000&tx-power=20 trel://eth0" in start
+
+
+def test_both_agent_builds_list_tx_power_in_the_radio_url():
+    assert "tx-power[=dbm]" in (REPO / "tests" / "plugins" / "data" / "otbr-agent-help-native.txt").read_text()
+    text = (REPO / "helper" / "roles" / "thread-install.sh").read_text()
+    image = re.search(r'^IMAGE="([^"]+)"', text, re.M).group(1)
+    if not shutil.which("docker") or subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode != 0:
+        pytest.skip("the pinned image is not here")
+    r = subprocess.run(["docker", "run", "--rm", "--entrypoint", "/usr/sbin/otbr-agent", image, "--help"], capture_output=True, text=True, timeout=120)
+    assert "tx-power[=dbm]" in r.stdout + r.stderr
+
+
+def test_the_helper_takes_a_tx_power_install_argument_within_its_range():
+    h = _helper()
+    for good in ("", "0", "8", "20", "30", "-1", "-9", "-10", "-39", "-40"):
+        assert h.ROLE_ARG_RE["txpower"].match(good), good
+    for bad in ("31", "99", "-41", "-50", "100", "2;id", "+5", "- 5", "20\n "):
+        assert not h.ROLE_ARG_RE["txpower"].match(bad), bad
+
+
+def test_the_helper_runs_txpower_and_nat64_checked_and_passes_their_answers(monkeypatch, tmp_path):
+    import types
+    h = _helper()
+    cfg = types.SimpleNamespace(dir=str(tmp_path), house=None, ssh_dir=None, git_ssh="")
+    (tmp_path / ".helper").mkdir()
+    (tmp_path / ".helper" / "hosts_known_hosts").write_text("")
+    seen = []
+    monkeypatch.setattr(h, "run", lambda cmd, cfg, timeout=10, input=None: seen.append(cmd) or
+                        subprocess.CompletedProcess(cmd, 0, "txpower=-5\nnat64=off\ninstalled_names=image\ninstalled_names=x;y\n", ""))
+    base = {"host": "192.0.2.10", "user": "tester"}
+    _, out = h.post_hosts_thread(cfg, {**base, "cmd": "txpower", "dbm": -5})
+    assert seen[-1][-1] == h.THREAD_CTL + h.priv('"$C" txpower -5', 30)
+    assert out["out"] == {"txpower": "-5", "nat64": "off", "installed_names": "image"}
+    h.post_hosts_thread(cfg, {**base, "cmd": "nat64", "on": True})
+    assert seen[-1][-1] == h.THREAD_CTL + h.priv('"$C" nat64 on', 30)
+    h.post_hosts_thread(cfg, {**base, "cmd": "nat64", "on": False})
+    assert seen[-1][-1] == h.THREAD_CTL + h.priv('"$C" nat64 off', 30)
+    n = len(seen)
+    for bad in ({"cmd": "txpower"}, {"cmd": "txpower", "dbm": 31}, {"cmd": "txpower", "dbm": -41}, {"cmd": "txpower", "dbm": "8;id"},
+                {"cmd": "txpower", "dbm": True}, {"cmd": "nat64"}, {"cmd": "nat64", "on": "on"}, {"cmd": "nat64", "on": 1}):
+        with pytest.raises(h.HttpError):
+            h.post_hosts_thread(cfg, {**base, **bad})
+    assert len(seen) == n
+
+
+# docker of a running router for ctl.sh: its ot-ctl keeps TX power and NAT64 in files, every call in $OT
+FAKE_OT = """#!/bin/sh
+echo "$*" >> "$OT"
+case "$*" in
+inspect*) echo "${FAKE_RUNNING:-true}" ;;
+*"ot-ctl txpower") printf '%s dBm\\r\\nDone\\r\\n' "$(cat "$TXF")" ;;
+*"ot-ctl txpower "*) [ -n "${FAKE_CAP:-}" ] && echo "$FAKE_CAP" > "$TXF" || echo "${*##* }" > "$TXF"; printf 'Done\\r\\n' ;;
+*"ot-ctl nat64 state") [ -n "${FAKE_NO_NAT:-}" ] && exit 0; printf 'PrefixManager: %s\\r\\nTranslator: %s\\r\\nDone\\r\\n' "$(cat "$NATF")" "$(cat "$NATF")" ;;
+*"ot-ctl nat64 enable") echo Active > "$NATF"; printf 'Done\\r\\n' ;;
+*"ot-ctl nat64 disable") echo Disabled > "$NATF"; printf 'Done\\r\\n' ;;
+*"cat /etc/default/otbr-agent") [ -n "${FAKE_OPTS:-}" ] && echo "$FAKE_OPTS" ;;
+*) printf 'x\\r\\nDone\\r\\n' ;;
+esac
+exit 0
+"""
+
+
+def _docker_ctl(tmp_path, tx="0", nat="Active", **more):
+    assert _render(tmp_path).returncode == 0
+    b = tmp_path / "cbin"
+    b.mkdir()
+    (b / "docker").write_text(FAKE_OT)
+    (b / "ip").write_text("#!/bin/sh\nexit 0\n")
+    (b / "logger").write_text('#!/bin/sh\ncat >> "$OT.log"\n')
+    for f in b.iterdir():
+        f.chmod(0o755)
+    (tmp_path / "tx").write_text(tx + "\n")
+    (tmp_path / "nat").write_text(nat + "\n")
+    env = {"PATH": f"{b}:/usr/bin:/bin", "OT": str(tmp_path / "ot"), "TXF": str(tmp_path / "tx"), "NATF": str(tmp_path / "nat"), **more}
+    return lambda *a: subprocess.run(["sh", str(tmp_path / "opt" / "ctl.sh"), *a], capture_output=True, text=True, env=env, timeout=30)
+
+
+def test_ctl_status_only_tells_tx_power_and_nat64_it_changes_nothing(tmp_path):
+    ctl = _docker_ctl(tmp_path, tx="0", nat="Idle")
+    out = ctl("status").stdout.splitlines()
+    assert "txpower=0" in out and "nat64=on" in out                  # Idle: on, another router's prefix wins
+    sent = (tmp_path / "ot").read_text()
+    assert "ot-ctl txpower 20" not in sent and "nat64 enable" not in sent and "nat64 disable" not in sent
+
+
+@pytest.mark.parametrize("tell, line", [({"nat": "Disabled"}, "nat64=off"), ({"nat": "NotRunning"}, "nat64=on"), ({"nat": "Active"}, "nat64=on"),
+                                        ({"FAKE_NO_NAT": "1"}, "nat64=")])
+def test_ctl_status_reads_the_translator_state(tmp_path, tell, line):
+    assert line in _docker_ctl(tmp_path, **tell)("status").stdout.splitlines()
+
+
+def test_ctl_txpower_sets_the_number_given_answers_what_the_radio_has_and_logs_a_change(tmp_path):
+    ctl = _docker_ctl(tmp_path, tx="0")
+    r = ctl("txpower", "8")
+    assert r.returncode == 0 and r.stdout == "txpower=8\n" and "ot-ctl txpower 8" in (tmp_path / "ot").read_text()
+    assert (tmp_path / "ot.log").read_text() == "tx power 0 -> 8 dBm\n"
+    assert ctl("txpower", "-5").stdout == "txpower=-5\n"
+    for bad in ("31", "-41", "x", "", "8;id", "123"):
+        r = ctl("txpower", bad)
+        assert r.returncode == 1 and r.stdout == "", bad
+    assert (tmp_path / "tx").read_text() == "-5\n"
+
+
+def test_ctl_txpower_answers_a_cap_and_an_unchanged_radio_logs_nothing(tmp_path):
+    ctl = _docker_ctl(tmp_path, tx="19", FAKE_CAP="19")
+    assert ctl("txpower", "20").stdout == "txpower=19\n" and not (tmp_path / "ot.log").exists()
+
+
+def test_ctl_nat64_switches_it_and_answers_the_state(tmp_path):
+    ctl = _docker_ctl(tmp_path)
+    assert ctl("nat64", "off").stdout == "nat64=off\n" and "ot-ctl nat64 disable" in (tmp_path / "ot").read_text()
+    assert ctl("nat64", "on").stdout == "nat64=on\n" and "ot-ctl nat64 enable" in (tmp_path / "ot").read_text()
+    r = ctl("nat64", "maybe")
+    assert r.returncode == 1 and r.stdout == ""
+
+
+@pytest.mark.parametrize("opts, line", [('OTBR_AGENT_OPTS="-I wpan0 --data-path /var/lib/thread spinel+hdlc+uart:///dev/x"', ["installed_names=image"]),
+                                        ('OTBR_AGENT_OPTS="-I wpan0 --vendor-name A --model-name B spinel+hdlc+uart:///dev/x"', ["installed_names=own"]),
+                                        ("", [])])
+def test_ctl_status_tells_whose_the_names_are_from_the_options_the_agent_got(tmp_path, opts, line):
+    out = _docker_ctl(tmp_path, FAKE_OPTS=opts)("status").stdout.splitlines()
+    assert [x for x in out if x.startswith("installed_names")] == line
+
+
+def test_ctl_status_tells_the_radio_even_when_the_router_does_not_run(tmp_path):
+    out = _docker_ctl(tmp_path, FAKE_RUNNING="false")("status").stdout.splitlines()
+    assert out == ["routes_fixed=0", "running=false", "radio=no"]
+
+
+def _native_full(tmp_path, tx="0"):
+    (tmp_path / "tx").write_text(tx + "\n")
+    ctl, env = _native_ctl(tmp_path, 'case "$*" in\ntxpower) printf "%s dBm\\r\\nDone\\r\\n" "$(cat "$TXF")" ;;\n'
+                                     'txpower*) echo "$2" > "$TXF"; printf "Done\\r\\n" ;;\n*) printf "x\\r\\nDone\\r\\n" ;;\nesac')
+    env["TXF"] = str(tmp_path / "tx")
+    return ctl, env
+
+
+def test_the_native_ctl_sets_the_tx_power_given_and_has_no_nat64(tmp_path):
+    ctl, env = _native_full(tmp_path)
+    run = lambda *a: subprocess.run(["sh", str(ctl), *a], capture_output=True, text=True, env=env, timeout=30)
+    out = run("status").stdout.splitlines()
+    assert "txpower=0" in out and "nat64=off" in out and "installed_names=own" in out
+    assert (tmp_path / "tx").read_text() == "0\n"                    # status changes nothing
+    assert run("txpower", "8").stdout == "txpower=8\n"
+    assert run("txpower", "31").returncode == 1 and (tmp_path / "tx").read_text() == "8\n"
+    assert run("nat64", "off").stdout == "nat64=off\n"
+    r = run("nat64", "on")
+    assert r.returncode == 1 and r.stdout == "" and "no NAT64" in r.stderr
+
+
+def test_the_native_ctl_tells_the_radio_while_its_unit_keeps_failing(tmp_path):
+    ctl, env = _native_full(tmp_path)
+    b = Path(env["PATH"].split(":")[0])
+    (b / "systemctl").write_text("#!/bin/sh\necho activating\nexit 3\n")
+    r = subprocess.run(["sh", str(ctl), "status"], capture_output=True, text=True, env=env, timeout=30)
+    assert r.stdout.splitlines() == ["routes_fixed=0", "native=1", "running=false", "radio=no"]
+
+
 def _options(line):
     return [w for w in line.split() if w.startswith("-")]
 
@@ -1359,7 +1764,7 @@ def test_a_recreate_that_failed_is_tried_again_by_the_next_install(tmp_path):
 
 @pytest.mark.parametrize("edit, made_anew", [("# Thread border router of the house (plug-in thread, role", True),
                                              ("# The container's entrypoint", True), ("# routes.sh [loop]", True),
-                                             ("# yashome: no inputs", True), ("# ctl.sh status | restart | leaderweight <0-255> | joiner | pair <IPv6>: what", False)])
+                                             ("# yashome: no inputs", True), ("# ctl.sh status | restart | leaderweight <0-255> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6>: what", False)])
 def test_each_file_the_container_reads_makes_it_anew_and_ctl_sh_on_the_host_does_not(tmp_path, edit, made_anew):
     assert _render(tmp_path).returncode == 0
     assert _render(tmp_path, edit=edit).returncode == 0

@@ -29,7 +29,7 @@ house's own computer is a computer like any other: the role goes there over ssh 
   except that it gives the agent every option itself: the image's own entrypoint keeps only five and drops the rest.
   `OTBR_AGENT_OPTS` = `-I wpan0 -B <backbone> -d<log level> --rest-listen-address 127.0.0.1 --rest-listen-port <port>
   --data-path /var/lib/thread [--vendor-name <vendor> --model-name <model>]
-  spinel+hdlc+uart:///dev/serial/by-id/<radio>?uart-baudrate=<baud> trel://<trel>`; vendor and model only when the
+  spinel+hdlc+uart:///dev/serial/by-id/<radio>?uart-baudrate=<baud>&tx-power=<dBm> trel://<trel>`; vendor and model only when the
   agent's `--help` (`OTBR_AGENT`, default `/usr/sbin/otbr-agent`) lists `--vendor-name`: the image's agent has its own built in (OpenThread, BorderRouter) and refuses
   the option (no `uart-flow-control`: the parameter
   turns flow control on; without the TREL URL TREL does nothing); the web page on `127.0.0.1:8089`; it also starts
@@ -40,9 +40,11 @@ house's own computer is a computer like any other: the role goes there over ssh 
   packets: NAT64 answers never reach a node. routes.sh sets the sysctl back to 0 and pins every `wpan0` prefix that also
   has an RA route on the backbone to `wpan0` at metric 10 (the pin goes with `wpan0`). Every 10 s, and in `ctl.sh status`;
   it prints and logs only what it changed (`ROUTES_CONF`: another sysctl folder than `/proc/sys/net/ipv6/conf`, for the tests);
-- `/opt/yashome-thread/ctl.sh` (root only): `status` (routes fixed, running, state, leader weight, TREL peers, the SRP
-  hosts this router serves: `srp=<host> <address>`, the settings it was installed with: `installed_<key>=`), `restart`, `leaderweight <n>`, `joiner` (`<eui64|*> <PSKd>` on its
-  stdin). The helper runs it (`POST /v1/hosts/thread`) and nothing else there.
+- `/opt/yashome-thread/ctl.sh` (root only): `status` (routes fixed, running, radio, state, leader weight, TX power, NAT64,
+  TREL peers, the SRP hosts this router serves: `srp=<host> <address>`, the settings it was installed with: `installed_<key>=`),
+  `restart`, `leaderweight <n>`, `txpower <dBm>` and `nat64 on|off` (each answers the value it then has), `joiner`
+  (`<eui64|*> <PSKd>` on its stdin). `radio` is told even when the router is not running. It holds no setting of its own:
+  the plug-in gives them. The helper runs it (`POST /v1/hosts/thread`) and nothing else there.
 
 `helper/roles/thread-remove.sh` takes the container, the folder and the module list away (a data folder of its own,
 `data_path`, stays).
@@ -56,10 +58,10 @@ against the pinned build (`AGENT_SHA`, `OTCTL_SHA`; another one is refused: "bin
 the same checked settings (its data dir below `/storage/otbr/`, default `/storage/otbr/data`):
 - `/storage/otbr/otbr.service`, copied to `/storage/.config/system.d/` and enabled: `ExecStartPre` sets `accept_ra=2` on
   the backbone, then `all/forwarding=1`; `ExecStart` gives every agent option explicitly (`-I wpan0 -B -d --data-path
-  --rest-listen-address 127.0.0.1 --rest-listen-port --vendor-name --model-name`, the radio, `trel://`); `Restart=always`
+  --rest-listen-address 127.0.0.1 --rest-listen-port --vendor-name --model-name`, the radio with its `tx-power`, `trel://`); `Restart=always`
 - `/storage/otbr/installed.env`: the settings it was installed with, its radio and baud, and the kernel (`uname -r`)
 - `/storage/otbr/ctl.sh` (root): the same commands and status keys as the docker one, plus `native=1` and `kernel=`;
-  `running` is `systemctl is-active otbr`, `agent` `pidof otbr-agent`, `restart` `systemctl restart otbr`, `unforward`
+  `nat64` is always `off` (`nat64 on` is refused), `installed_names` always `own`; `running` is `systemctl is-active otbr`, `agent` `pidof otbr-agent`, `restart` `systemctl restart otbr`, `unforward`
   does nothing. Its `ot-ctl` calls end after 10 s (`OT_LIMIT`; there is no `timeout(1)`: a poll every 0.1 s, no sleeper left behind).
 The build: `otbr-agent` + `ot-ctl` of the same ot-br-posix commit as the docker image, cross-built for aarch64 without
 D-Bus, web, NAT64 or a compiled-in path; it is copied to `/storage/otbr/bin` by hand before the first install.
@@ -76,10 +78,10 @@ D-Bus, web, NAT64 or a compiled-in path; it is copied to `/storage/otbr/bin` by 
 | `backbone` | `""` | the LAN interface (`""`: the one of the default route when it is installed) |
 | `trel` | `""` | the TREL interface (`""`: the backbone) |
 | `data_path` | `""` | the router's settings folder on that computer (`""`: `/opt/yashome-thread/data`): below `/opt/yashome-thread/` or `/storage/otbr/` (never those two themselves), or `/var/lib/yashome-thread[-<x>]`, no `..`; the installer refuses one whose real path (a link) leads out. A new one starts empty and rejoins from the dataset |
-| `vendor`, `model` | `OpenThread`, `BorderRouter` | 1-24 of `A-Z a-z 0-9 . _ : + -` (OTBR's longest is 24) |
+| `vendor`, `model` | `OpenThread`, `BorderRouter` | 1-24 of `A-Z a-z 0-9 . _ : + -` (OTBR's longest is 24); fixed on a router whose agent has them built in (below) |
 | `rest_port` | 8081 | its REST port on its loopback, 1024-65535, not 8089 (its web page) |
 | `debug` | 5 | the agent's log level 0-7 (5: notice and worse) |
-| `txpower` | 20 | dBm (radios at their most) |
+| `txpower` | 20 | dBm, -40 to 30 (20: radios at their most: an EFR32 RCP caps a higher ask at 20, a far one falls back to 5; an nRF52840 RCP keeps the number and sends at its own top, +8) |
 | `nat64` | true | NAT64 on that router (a native router: false and fixed, `router_settings(id)["fixed"]` says why) |
 | `leader_weight` | none | 0-255; none: 255 for the main router, 64 for the others |
 
@@ -92,16 +94,30 @@ the install makes the container anew (`--force-recreate`; a running one keeps it
 router's `settings`); the helper's tunnel goes to the installed REST port (8081 until a
 status told one), never to a wanted one not installed yet. "installed" is kept in memory only: after a restart of the
 house the first tunnel sync uses 8081 until the router's first status, so a router on another port is not reached for one check.
-`leader_weight` is applied at run time (below). `txpower` and `nat64` are kept but not applied yet: `ctl.sh status` sets
-20 dBm and NAT64 is the image's (on). A bad stored value is dropped (its default); `PATCH
+`leader_weight`, `txpower` and `nat64` are applied at run time: `ot-ctl` keeps none of them over a restart, so the plug-in
+compares each with what `ctl.sh status` told and puts it right (`ctl.sh leaderweight`, `txpower`, `nat64`) at the check
+after a change and after every start. A radio that answers another number than the one asked (it caps lower) is
+asked once, and again when its status changes; a call that failed or told no value (an agent still starting, a `ctl.sh`
+from before these commands) is an error of that check and is tried again at the next one. `install_args` also gives `txpower` to the installer, for the radio URL
+(`tx-power=<dBm>`, `otbr-agent --help` of both builds lists it), so a started radio is at its power at once, not at 0
+dBm until the first status; a value changed after the install is put right by the first check after each start (no reinstall needed).
+NAT64 is on by the image's own start; off is `ot-ctl nat64 disable` (the translator and its prefix). A status with no
+`nat64` value (an agent that does not tell) leaves it alone.
+A bad stored value is dropped (its default); `PATCH
 /api/thread` with `routers` refuses one (400), and null sets a setting back to its default. A computer taken off the list
 (computers: Remove) takes its router settings with it.
 
+Some settings a router cannot change; `router_settings(id)["fixed"]` is `{setting: why}` and the setting then has the value
+the router really has: `nat64` on a native router, and `vendor` and `model` on a docker router whose agent has them built in.
+`entry.sh` gives the names only to an agent whose `--help` lists `--vendor-name`, so `ctl.sh status` reads the options that
+run got (`/etc/default/otbr-agent` in the container) and tells `installed_names=own` (it got them) or `image` (none: fixed by
+the image), or nothing when it cannot read them; a failed status keeps the last one known, like every `installed` value.
+
 Settings -> Devices -> Thread -> Network: each border router's card has a pen that opens its settings, every one of the
 ten with what it was installed with ("installed: ...", "installed: not known yet" before its first status) or, for
-`txpower`, `nat64` and `leader_weight`, "applied at the next check". A wanted value of the first seven that is not the
-installed one is marked "needs reinstall" (an empty one is the installer's default: never marked), and Reinstall is
-highlighted; a changed data folder warns that the router starts empty and joins the network again (nothing is moved).
+`txpower`, `nat64` and `leader_weight`, "applied at the next check". A fixed setting is read-only and shows why instead. A
+wanted value of the first seven that is not the installed one is marked "needs reinstall" (an empty one is the
+installer's default, a fixed one can never be installed: neither is marked), and Reinstall is highlighted; a changed data folder warns that the router starts empty and joins the network again (nothing is moved).
 Save sends the changed ones (`PATCH /api/thread {routers: {<id>: {...}}}`; an emptied number is null, its default); a
 refusal shows its reason under that field. Reinstall first saves the edits on the screen the same way (a refused one
 stops it: nothing is installed), then runs the computers role install (`POST
@@ -126,9 +142,14 @@ them, and the computers plug-in picks the radio as on its card).
 One row per router: its REST answers, its radio (RCP) answers (`/node/coprocessor/version`), it is in the house's network,
 and with more than one router it sees another over the LAN (TREL peers > 0); a native router whose kernel is not the one
 it was installed on (its system updated) is a warning to check it. One row "Thread leader": the main router leads.
-A router whose agent does not answer while its container runs, whose radio is gone, or that left the network, is restarted
-(`docker compose restart` through ctl.sh) after 3 checks in a row (a check a minute), at most once in 10 minutes; the restart
-and its cause stay on its row for 30 minutes.
+A router whose agent does not answer while its container runs, whose radio is there but does not answer, or that left the
+network, is restarted (`docker compose restart` through ctl.sh) after 2 checks in a row (a check a minute), at most once in 3
+minutes; a dead agent with its radio there at the first check. The restart and its cause stay on its row for 30 minutes.
+
+A radio that is not on the computer at all (`radio=no` in `ctl.sh status` and no answer from the RCP) is no reason for a
+restart, which cannot bring it back: the row says "no radio (RCP)", the house does not restart and reads the status at
+every check. When `radio=yes` comes back a router that is not well (its agent exited with the radio) is restarted at
+that check, and one that is well is left alone. A native router's systemd unit keeps trying by itself (`Restart=always`).
 
 ## Nodes
 

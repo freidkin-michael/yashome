@@ -2,7 +2,7 @@
 # What the helper runs on a computer (sudo sh -s < this, its arguments set at the top) to make it a Thread border router of
 # the house (plug-in thread): docker when missing, the OpenThread border router (OTBR, image pinned by digest) in
 # /opt/yashome-thread, or natively (no docker: LibreELEC) in /storage/otbr. Every setting is an argument (the router's settings in the plug-in): radio, baud, backbone, TREL,
-# data dir, vendor, model (where the agent takes them), REST port, log level. The REST and web page stay on the loopback:
+# data dir, vendor, model (where the agent takes them), REST port, log level, TX power. The REST and web page stay on the loopback:
 # the house reaches the REST through the helper's ssh tunnel. The network (dataset) is the house's: given after the start.
 set -eu
 RADIO="${1:?the radio: a name in /dev/serial/by-id}"
@@ -15,6 +15,7 @@ MODEL="${7:-BorderRouter}"
 RESTPORT="${8:-8081}"
 DEBUG="${9:-5}"
 NATIVE="${10:-}"             # 1: a native router (the probe saw the pinned build in /storage/otbr/bin), no docker
+TXPOWER="${11:-}"            # dBm the radio starts at (the radio URL; "" = the radio's own until the house sets it)
 IMAGE="openthread/otbr@sha256:4a64c957909b708041e3afb6f7663837476907d0fee80e0ec964f4eb5db8f186"
 # sha256 of that image's /app/etc/docker/test/docker_entrypoint.sh: entry.sh below mirrors it step by step
 IMAGE_ENTRY_SHA=40329c4ae07428ed20b1a70c9758868120104c8d9d27989379f8a6cfc72cf033
@@ -50,6 +51,9 @@ if ! ok '^[0-9]{4,5}$' "$RESTPORT" || [ "$RESTPORT" -lt 1024 ] || [ "$RESTPORT" 
 fi
 ok '^[0-7]$' "$DEBUG" || fail "log level: 0-7"
 case "$NATIVE" in ''|1) ;; *) fail "native: empty or 1" ;; esac
+[ -z "$TXPOWER" ] || { ok '^-?[0-9]{1,2}$' "$TXPOWER" && [ "$TXPOWER" -ge -40 ] && [ "$TXPOWER" -le 30 ]; } || fail "TX power: -40 to 30 dBm"
+TXQ=
+[ -z "$TXPOWER" ] || TXQ="&tx-power=$TXPOWER"
 [ -e "/dev/serial/by-id/$RADIO" ] || fail "no /dev/serial/by-id/$RADIO here: is the radio plugged in?"
 [ -n "$BB" ] || BB=$(ip route 2>/dev/null | awk '/^default/{print $5; exit}')
 [ -n "$BB" ] || fail "no default route: TREL and the backbone need the LAN interface"
@@ -71,7 +75,7 @@ shaof() { sha256sum "$1" 2>/dev/null | awk '{print $1}'; }
 umask 077
 mkdir -p "$N" "$DATA" "$UNITS"
 inbase "$(realpath "$DATA")" || fail "data dir: $DATA leads out of its base (a link?)"
-URL="spinel+hdlc+uart:///dev/serial/by-id/$RADIO?uart-baudrate=$BAUD"
+URL="spinel+hdlc+uart:///dev/serial/by-id/$RADIO?uart-baudrate=$BAUD$TXQ"
 cat > "$N/otbr.service" <<EOF
 # Thread border router of the house (plug-in thread), native: written by helper/roles/thread-install.sh.
 [Unit]
@@ -104,8 +108,9 @@ INSTALLED_BAUD=$BAUD
 EOF
 cat > "$N/ctl.sh" <<'EOF'
 #!/bin/sh
-# ctl.sh status | restart | leaderweight <0-255> | joiner | pair <IPv6> | unforward: the native router's answers to the
-# house, the same as the docker one's (helper/roles/thread-install.sh); no docker, no firewall of its own, no NAT64.
+# ctl.sh status | restart | leaderweight <0-255> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6> | unforward: the
+# native router's answers to the house, the same as the docker one's (helper/roles/thread-install.sh); no docker, no
+# firewall of its own, no NAT64.
 set -u
 N=/storage/otbr
 cd "$N" || exit 1
@@ -122,31 +127,26 @@ ot() {
     wait "$p" 2>/dev/null
     tr -d '\r' < "$f"; rm -f "$f"
 }
-TX=20               # the radio's most: an nRF52840 RCP keeps the number and sends at its own top (+8); set at every status
 case "${1:-}" in
 status)
     echo "routes_fixed=0"
     echo "native=1"
     r=$(systemctl is-active otbr 2>/dev/null)
     echo "running=$( [ "$r" = active ] && echo true || echo false)"
+    rad=$(sed -n 's/^INSTALLED_RADIO=//p' installed.env)     # told while it is down too: without its radio the agent keeps failing
+    echo "radio=$( [ -n "$rad" ] && [ -e "/dev/serial/by-id/$rad" ] && echo yes || echo no)"
     [ "$r" = active ] || exit 0
     echo "agent=$(pidof otbr-agent >/dev/null 2>&1 && echo up || echo down)"
-    rad=$(sed -n 's/^INSTALLED_RADIO=//p' installed.env)
-    echo "radio=$( [ -n "$rad" ] && [ -e "/dev/serial/by-id/$rad" ] && echo yes || echo no)"
     echo "state=$(ot state | head -1)"
     echo "leaderweight=$(ot leaderweight | head -1)"
-    tx=$(ot txpower | head -1 | cut -d' ' -f1)
-    if [ -n "$tx" ] && [ "$tx" != "$TX" ]; then
-        ot txpower "$TX" >/dev/null
-        was=$tx; tx=$(ot txpower | head -1 | cut -d' ' -f1)
-        [ "$tx" = "$was" ] || echo "tx power $was -> $tx dBm" | logger -t yashome-thread
-    fi
-    echo "txpower=$tx"
+    echo "txpower=$(ot txpower | head -1 | cut -d' ' -f1)"
+    echo "nat64=off"
     echo "trel_peers=$(ot trel peers | grep -c '^| *[0-9]')"
     echo "kernel=$(uname -r)"
     awk -F= '/^INSTALLED_[A-Z]+=/ && $1 !~ /^INSTALLED_(VENDOR|MODEL)$/ {k = tolower(substr($1, 11)); sub(/^[^=]*=/, ""); print "installed_" k "=" $0}' installed.env
     echo "installed_vendor=$(ot vendor name | head -1)"         # as the agent has them (Settings shows the truth)
     echo "installed_model=$(ot vendor model | head -1)"
+    echo "installed_names=own"                                  # its unit gives them to the agent
     ot srp server host | awk '/^[^ ]/ {h = $1; sub(/[.].*/, "", h)} /deleted: true/ {h = ""}
         /addresses:/ && h != "" {gsub(/[][,]/, " "); for (i = 2; i <= NF; i++) print "srp=" h " " $i}' ;;
 restart)
@@ -171,6 +171,16 @@ leaderweight)
     case "${2:-}" in ''|*[!0-9]*) echo "a number 0-255" >&2; exit 1 ;; esac
     [ "$2" -le 255 ] || { echo "a number 0-255" >&2; exit 1; }
     ot leaderweight "$2" | head -1 ;;
+txpower)
+    echo "${2:-}" | grep -Eq '^-?[0-9]{1,2}$' && [ "$2" -ge -40 ] && [ "$2" -le 30 ] || { echo "a number -40 to 30" >&2; exit 1; }
+    was=$(ot txpower | head -1 | cut -d' ' -f1)
+    ot txpower "$2" >/dev/null
+    tx=$(ot txpower | head -1 | cut -d' ' -f1)
+    [ "$tx" = "$was" ] || echo "tx power $was -> $tx dBm" | logger -t yashome-thread
+    echo "txpower=$tx" ;;
+nat64)
+    [ "${2:-}" = off ] || { echo "this build has no NAT64" >&2; exit 1; }
+    echo "nat64=off" ;;
 joiner)
     read -r eui pskd || exit 1
     echo "$eui" | grep -Eq '^([0-9a-f]{16}|[*])$' || { echo "eui: 16 hex digits or *" >&2; exit 1; }
@@ -179,7 +189,7 @@ joiner)
     for _ in 1 2 3 4 5 6 7 8 9 10; do ot commissioner state | grep -q '^active' && break; sleep 1; done
     ot commissioner joiner add "$eui" "$pskd" 180 | grep -q '^Done' && echo "joiner added" ;;
 *)
-    echo "status | restart | leaderweight <n> | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
+    echo "status | restart | leaderweight <n> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
 esac
 EOF
 chmod 700 "$N/ctl.sh"
@@ -275,7 +285,7 @@ opts() {
     # its own built in and refuses --vendor-name (ctl.sh status reads the ones it really has)
     NAMES=
     "\${OTBR_AGENT:-/usr/sbin/otbr-agent}" --help 2>&1 | grep -q -- --vendor-name && NAMES=" --vendor-name $VENDOR --model-name $MODEL"
-    echo "OTBR_AGENT_OPTS=\"-I wpan0 -B $BB -d$DEBUG --rest-listen-address 127.0.0.1 --rest-listen-port $RESTPORT --data-path /var/lib/thread\$NAMES spinel+hdlc+uart:///dev/serial/by-id/$RADIO?uart-baudrate=$BAUD trel://$TREL\"" > "\$ETC/default/otbr-agent"
+    echo "OTBR_AGENT_OPTS=\"-I wpan0 -B $BB -d$DEBUG --rest-listen-address 127.0.0.1 --rest-listen-port $RESTPORT --data-path /var/lib/thread\$NAMES spinel+hdlc+uart:///dev/serial/by-id/$RADIO?uart-baudrate=$BAUD$TXQ trel://$TREL\"" > "\$ETC/default/otbr-agent"
     echo "OTBR_WEB_OPTS=\"-I wpan0 -d$DEBUG -a 127.0.0.1 -p 8089\"" > "\$ETC/default/otbr-web"     # original line 97
 }
 if [ "\${1:-}" = opts ]; then opts; exit 0; fi
@@ -315,16 +325,18 @@ fix
 EOF
 cat > ctl.sh <<'EOF'
 #!/bin/sh
-# ctl.sh status | restart | leaderweight <0-255> | joiner | pair <IPv6>: what the house may do here (the helper runs it with sudo, nothing
-# else). status: runs routes.sh and forward, then key=value lines (routes_fixed, running, state, leaderweight, trel_peers,
-# srp=<host> <address> per SRP host this router serves), no dataset, no key. joiner: "<eui64|*> <PSKd>" on stdin (never on the
-# helper's command line): the commissioner lets that device in for 180 s. status also keeps the radio at its most power (TX).
+# ctl.sh status | restart | leaderweight <0-255> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6>: what the house may do here (the helper runs it with sudo, nothing
+# else). status: runs routes.sh and forward, then key=value lines (routes_fixed, running, radio, state, leaderweight, txpower,
+# nat64, trel_peers, srp=<host> <address> per SRP host this router serves), no dataset, no key. joiner: "<eui64|*> <PSKd>" on stdin (never on the
+# helper's command line): the commissioner lets that device in for 180 s. leaderweight, txpower and nat64 are the house's settings: ot-ctl keeps none of them over a restart.
 set -u
 cd /opt/yashome-thread || exit 1
 ot() { timeout 10 docker exec yashome-otbr ot-ctl "$@" 2>/dev/null | tr -d '\r'; }
-# the radio's most: an EFR32 RCP caps a higher ask at 20 (a far one falls back to 5); an nRF52840 RCP keeps the number and
-# sends at its own top, +8. ot-ctl does not keep it over a restart: every status sets it again.
-TX=20
+# nat64=on (running or waiting for its turn), off, or empty when the agent does not tell
+nat() {
+    n=$(ot nat64 state | sed -n 's/^Translator: *//p' | head -1)
+    case "$n" in '') echo "nat64=" ;; Disabled) echo "nat64=off" ;; *) echo "nat64=on" ;; esac
+}
 # Docker sets FORWARD to DROP: the nodes' NAT64 packets to the MQTT broker on the LAN die on this router. forward lets
 # only that through (TCP 1883 from wpan0 into the LAN of the backbone) and the answers back; prints what it added.
 # No chain DOCKER-USER: no docker rule, nothing to do. unforward takes the two rules away (the role's remove).
@@ -347,25 +359,24 @@ status)
     echo "routes_fixed=$(printf '%s' "$fixed" | grep -c '^routes:')"
     r=$(docker inspect -f '{{.State.Running}}' yashome-otbr 2>/dev/null || echo false)
     echo "running=$r"
-    [ "$r" = true ] || exit 0
-    # the agent may die while its container runs (its radio unplugged: "RCP device disconnected"): the house restarts at once
-    echo "agent=$(docker exec yashome-otbr pgrep -x otbr-agent >/dev/null 2>&1 && echo up || echo down)"
     rad=$(sed -n 's|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p' entry.sh | head -1)
     echo "radio=$( [ -n "$rad" ] && [ -e "/dev/serial/by-id/$rad" ] && echo yes || echo no)"
+    [ "$r" = true ] || exit 0
+    # the agent may die while its container runs (its radio unplugged: "RCP device disconnected"): with its radio there
+    # the house restarts at once; with none it waits for the radio
+    echo "agent=$(docker exec yashome-otbr pgrep -x otbr-agent >/dev/null 2>&1 && echo up || echo down)"
     echo "state=$(ot state | head -1)"
     echo "leaderweight=$(ot leaderweight | head -1)"
-    tx=$(ot txpower | head -1 | cut -d' ' -f1)
-    if [ -n "$tx" ] && [ "$tx" != "$TX" ]; then          # logged only when it changed: a radio that caps lower is set quietly
-        ot txpower "$TX" >/dev/null
-        was=$tx; tx=$(ot txpower | head -1 | cut -d' ' -f1)
-        [ "$tx" = "$was" ] || echo "tx power $was -> $tx dBm" | logger -t yashome-thread
-    fi
-    echo "txpower=$tx"
+    echo "txpower=$(ot txpower | head -1 | cut -d' ' -f1)"
+    nat
     echo "trel_peers=$(ot trel peers | grep -c '^| *[0-9]')"
     # the settings it was installed with (entry.sh): the house's tunnel follows the REST port it really has
     awk -F= '/^INSTALLED_[A-Z]+=/ && $1 !~ /^INSTALLED_(VENDOR|MODEL)$/ {k = tolower(substr($1, 11)); sub(/^[^=]*=/, ""); print "installed_" k "=" $0}' entry.sh
     echo "installed_vendor=$(ot vendor name | head -1)"         # as the agent has them: the image's are built in
     echo "installed_model=$(ot vendor model | head -1)"
+    # entry.sh gave the names only to an agent that lists the option: without them they are the image's for good
+    o=$(timeout 10 docker exec yashome-otbr cat /etc/default/otbr-agent 2>/dev/null)
+    case "$o" in *--vendor-name*) echo "installed_names=own" ;; *OTBR_AGENT_OPTS*) echo "installed_names=image" ;; esac
     ot srp server host | awk '/^[^ ]/ {h = $1; sub(/[.].*/, "", h)} /deleted: true/ {h = ""}
         /addresses:/ && h != "" {gsub(/[][,]/, " "); for (i = 2; i <= NF; i++) print "srp=" h " " $i}' ;;
 restart)
@@ -394,6 +405,17 @@ leaderweight)
     case "${2:-}" in ''|*[!0-9]*) echo "a number 0-255" >&2; exit 1 ;; esac
     [ "$2" -le 255 ] || { echo "a number 0-255" >&2; exit 1; }
     ot leaderweight "$2" | head -1 ;;
+txpower)
+    echo "${2:-}" | grep -Eq '^-?[0-9]{1,2}$' && [ "$2" -ge -40 ] && [ "$2" -le 30 ] || { echo "a number -40 to 30" >&2; exit 1; }
+    was=$(ot txpower | head -1 | cut -d' ' -f1)
+    ot txpower "$2" >/dev/null
+    tx=$(ot txpower | head -1 | cut -d' ' -f1)
+    [ "$tx" = "$was" ] || echo "tx power $was -> $tx dBm" | logger -t yashome-thread
+    echo "txpower=$tx" ;;
+nat64)
+    case "${2:-}" in on) c=enable ;; off) c=disable ;; *) echo "on or off" >&2; exit 1 ;; esac
+    ot nat64 "$c" >/dev/null
+    nat ;;
 joiner)
     read -r eui pskd || exit 1
     echo "$eui" | grep -Eq '^([0-9a-f]{16}|[*])$' || { echo "eui: 16 hex digits or *" >&2; exit 1; }
@@ -402,7 +424,7 @@ joiner)
     for _ in 1 2 3 4 5 6 7 8 9 10; do ot commissioner state | grep -q '^active' && break; sleep 1; done
     ot commissioner joiner add "$eui" "$pskd" 180 | grep -q '^Done' && echo "joiner added" ;;
 *)
-    echo "status | restart | leaderweight <n> | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
+    echo "status | restart | leaderweight <n> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
 esac
 EOF
 chmod 700 ctl.sh routes.sh entry.sh

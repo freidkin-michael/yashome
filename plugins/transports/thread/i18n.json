@@ -44,6 +44,7 @@
     "Install the role Thread border router on a computer with a Thread radio": "Установите роль «Пограничный маршрутизатор Thread» на компьютер с радио Thread",
     "The house restarts it; still so: is the computer on?": "Дом его перезапускает; если не помогло: компьютер включён?",
     "Is the radio plugged in? The house restarts the border router": "Радио подключено? Дом перезапускает пограничный маршрутизатор",
+    "Is the radio plugged in? When it is back the house restarts the border router": "Радио подключено? Когда оно вернётся, дом перезапустит пограничный маршрутизатор",
     "Remove the role from the computer and install it again": "Удалите роль с компьютера и установите её снова",
     "no other border router seen over the LAN (TREL)": "других пограничных маршрутизаторов по локальной сети не видно (TREL)",
     "Both on the same LAN, UDP and mDNS let through the firewall": "Оба в одной локальной сети, UDP и mDNS пропущены файрволом",
@@ -97,6 +98,8 @@
     "installed: not known yet": "установлено: пока неизвестно",
     "applied at the next check": "применяется при следующей проверке",
     "needs reinstall": "нужна переустановка",
+    "fixed by the image: its agent has these names built in": "задано образом: эти имена встроены в его агент",
+    "a native router is built without NAT64: the other border routers translate for the nodes": "нативный маршрутизатор собран без NAT64: за узлы транслируют другие пограничные маршрутизаторы",
     "A new data folder: the border router starts empty and joins the house network again; nothing is moved.": "Новая папка данных: маршрутизатор начнёт с пустой и снова войдёт в сеть дома; ничего не переносится.",
     "Reinstall": "Переустановить",
     "Installing again: the border router restarts": "Устанавливается заново: маршрутизатор перезапустится"

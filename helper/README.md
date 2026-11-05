@@ -44,7 +44,7 @@ things and nothing else.
   (`-M -N -f`, ControlPersist 5 min, on /dev/null) carries the commands; not in a WSL
 - `POST /v1/hosts/thread {"host", "user", "cmd", ...}` - a Thread border router (plug-in thread): only the fixed
   `/opt/yashome-thread/ctl.sh`, else the native `/storage/otbr/ctl.sh`, there (through `sudo -n`, not as root; under
-  `timeout(1)` where there is one, the helper's own timeout 15 s longer) with `status`, `restart`, `leaderweight` (`weight` 0-255) or `joiner`
+  `timeout(1)` where there is one, the helper's own timeout 15 s longer) with `status`, `restart`, `leaderweight` (`weight` 0-255), `txpower` (`dbm` -40 to 30), `nat64` (`on` true or false) or `joiner`
   (`pskd`, `eui` 16 hex or `*`: on its stdin, never on a command line) or `pair` (`addr` an IPv6 address, `form` the pair
   fields: urlencoded on its stdin); `{rc, out}` with the status keys only (`pair_status`, `pair_reply` {ok, node, hash, error};
   `installed_<key>`: the settings the router was installed with, each checked as its install argument; a native router
