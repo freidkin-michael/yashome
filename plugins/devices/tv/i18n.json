@@ -52,6 +52,9 @@
     "Checking...": "Проверяю...",
     "{0} did not answer: switch the TV on and press Check again": "{0} не ответил: включите телевизор и нажмите «Проверить» ещё раз",
     "Finds the TVs on the network and tells their make itself; one that is not listed: type its address. A TV that is off does not answer: switch it on first.": "Находит телевизоры в сети и сам определяет марку; если нужного нет в списке, введите его адрес. Выключенный телевизор не отвечает: сначала включите его.",
-    "Change remote": "Сменить пульт"
+    "Change remote": "Сменить пульт",
+    "TV cards": "Карточки ТВ",
+    "The face of every TV on the dashboard (power, volume, inputs) and the Appliances tab. The TV itself is driven by Samsung, LG, Android TV or IR.": "Карточка каждого телевизора на дашборде (питание, громкость, входы) и вкладка «Техника». Сам телевизор управляется через Samsung, LG, Android TV или ИК.",
+    "Every TV: address, pairing, inputs, apps": "Все телевизоры: адрес, сопряжение, входы, приложения"
   }
 }

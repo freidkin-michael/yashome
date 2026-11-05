@@ -2,6 +2,7 @@
 with a stub DOM and a fake API (CI has no browser). Skipped, and said so, when node is missing.
 openModal / closeModal need the whole page: their wiring is asserted in test_review_cb DashboardText."""
 import json
+import pathlib
 import re
 import shutil
 import subprocess
@@ -9,6 +10,7 @@ import unittest
 from tools.webpage import page as _dashboard_page   # index.html with web/app.css and web/js/*.js inline
 
 PAGE = _dashboard_page()
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 FUNCS = ("dimFloor", "dimCeil", "dimStep", "switchOn", "flushKeySteps", "dotKeys", "markLife", "render",
          "attachDimZones", "attachDimmerDot", "sendControl")
 CONSTS = ("_keyStep", "_swIntent", "_ctlSeq", "_ctlSeqN")
@@ -314,14 +316,82 @@ class RuleAndSettingsWords(unittest.TestCase):
                         "whenGesture('true', 'pir', 'flag'), whenGesture('false', 'x', 'relay'), whenGesture('false', 'door'), whenGesture('lock', 'tags', 'card')]));")
         self.assertEqual(out, ["became open", "became closed", "became busy", "became off", 'became "no"', "lock"])
 
+    def _pages(self, stub, tail):
+        fns = "\n".join(re.search(r, PAGE, re.S | re.M).group(0) for r in (
+            r"^const ST_GROUPS = .*?;$", r"^const stInGroup = .*?;$", r"^const stOwnPages = .*?\}\)\);$", r"^function ST_PAGES\(.*?^}"))
+        return self._run("const ICON = new Proxy({}, {get: (o, k) => !['nope', 'undefined'].includes(k)}); const stSlug = t => String(t).toLowerCase();\n"
+                         + stub + fns + "\n" + tail)
+
     def test_the_tv_page_lists_tvs_before_players(self):
-        fn = re.search(r"^function ST_PAGES\(.*?^}", PAGE, re.S | re.M).group(0)
-        stub = ("const ICON = {}; const stSlug = t => String(t).toLowerCase();\n"
-                "const ST_SUBJECTS = [{id: 'tv', group: 'devices', title: 'TVs'}, {id: 'backups', group: 'service', title: 'Backups', core: true}];\n"
-                "const HomePlugins = {settings: [{subject: 'tv', title: 'Players', _plugin: {id: 'player'}}, {subject: 'tv', title: 'TVs', _plugin: {id: 'tv'}},"
+        stub = ("const ST_SUBJECTS = [{id: 'backups', group: 'service', order: 10, title: 'Backups', core: true}];\n"
+                "const tv = {id: 'tv', menu_title: 'TVs', menu_group: 'devices', icon: 'tv'}, player = {id: 'player'};\n"
+                "const HomePlugins = {list: [player, tv], settings: [{subject: 'tv', title: 'Players', _plugin: player}, {subject: 'tv', title: 'TVs', _plugin: tv},"
                 " {subject: 'backups', title: 'More', _plugin: {id: 'backups'}}]};\n")
-        out = self._run(stub + fn + "\nconsole.log(JSON.stringify(ST_PAGES().map(p => [p.id, p.tabs.map(t => t.title)])));")
+        out = self._pages(stub, "console.log(JSON.stringify(ST_PAGES().map(p => [p.id, p.tabs.map(t => t.title)])));")
         self.assertEqual(out, [["tv", ["TVs", "Players"]], ["backups", ["Backups", "More"]]])
+
+    def test_the_menu_of_the_shipped_plug_ins_is_as_pinned(self):
+        # the core's pages (ST_SUBJECTS) and each plug-in's own (its PLUGIN, as GET /api/plugins passes it), every one with a tab
+        from tools import pluginlib
+        keys = ("menu", "icon", "menu_group") + app_meta_keys()
+        metas = [{"id": q.name, **{k: v for k, v in pluginlib.read_meta(q).items() if k in keys}}
+                 for q in sorted(ROOT.glob("plugins/*/*")) if (q / "__init__.py").is_file()]
+        stub = (re.search(r"^const ST_SUBJECTS = \[.*?^\];$", PAGE, re.S | re.M).group(0) + "\n"
+                f"const list = {json.dumps(metas)};\n"
+                "const HomePlugins = {list, settings: list.filter(m => m.menu_title).map(m => ({title: 'x', _plugin: m}))};\n")
+        out = self._pages(stub, "console.log(JSON.stringify(ST_PAGES().map(p => [p.id, p.group, p.icon, p.title, p.expl])));")
+        self.assertEqual([tuple(x) for x in out], SETTINGS_MENU)
+
+    def test_a_new_plug_in_gets_its_page_with_no_core_edit(self):
+        # PLUGIN {menu_title, menu_expl, menu_group, menu_order}: its page, in its group at its place; an entry naming no page goes there.
+        # One with no menu_title: a page of its own under Other, as before; an unknown group or icon: Other and the puzzle
+        stub = (re.search(r"^const ST_SUBJECTS = \[.*?^\];$", PAGE, re.S | re.M).group(0) + "\n"
+                "const fish = {id: 'fish', menu_title: 'Aquarium', menu_expl: 'Water and light', menu_group: 'house', menu_order: 35, icon: 'heart'};\n"
+                "const odd = {id: 'odd', menu_title: 'Odd', menu_group: 'nowhere', icon: 'nope'}, bare = {id: 'bare', name: 'Bare'};\n"
+                "const HomePlugins = {list: [fish, odd, bare], settings: [{title: 'Tank', _plugin: fish}, {subject: 'fish', title: 'Lamp', _plugin: fish},"
+                " {title: 'Odd', _plugin: odd}, {title: 'Bare page', _plugin: bare}]};\n")
+        out = self._pages(stub, "console.log(JSON.stringify(ST_PAGES().filter(p => ['house', 'other'].includes(p.group))"
+                                ".map(p => [p.id, p.group, p.icon, p.title, p.expl, p.tabs.map(t => t.title)])));")
+        self.assertEqual(out, [["houselang", "house", "globe", "House language", "The language the voice, the clocks and the panels speak",
+                                ["House language"]],
+                               ["fish", "house", "heart", "Aquarium", "Water and light", ["Tank", "Lamp"]],
+                               ["odd", "other", "puzzle", "Odd", "", ["Odd"]],
+                               ["p-bare", "other", "puzzle", "Bare page", "", ["Bare page"]]])
+
+
+
+def app_meta_keys() -> tuple:
+    """The Settings keys GET /api/plugins passes on from a PLUGIN dict (core/loader.py _META_TEXT, menu_order)."""
+    src = (ROOT / "core" / "loader.py").read_text(encoding="utf-8")
+    return tuple(re.findall(r'"(\w+)"', re.search(r"^_META_TEXT = \((.*?)\)", src, re.M).group(1))) + ("menu_order",)
+
+
+SETTINGS_MENU = [                     # the menu of the shipped plug-ins: id, group, icon, title, explanation, in order
+    ("overview", "overview", "heart", "Overview", "The house checks itself: what is fine and what needs you"),
+    ("rooms", "house", "map", "Home map", "The plan of the house; tap a room to rename it, pick its thermometer or delete it"),
+    ("family", "house", "people", "Family", "The people of the house: phones, rights, the app"),
+    ("houselang", "house", "globe", "House language", "The language the voice, the clocks and the panels speak"),
+    ("weather", "house", "cloud", "Weather", "The forecast and the weather now: sources and station"),
+    ("devices", "devices", "other", "All devices", "Every device: where it is, whether it answers; add one"),
+    ("zigbee", "devices", "network", "Zigbee", "The gateway, its devices, pairing"),
+    ("thread", "devices", "network", "Thread", "The Thread network: border routers, nodes, pairing"),
+    ("matter", "devices", "network", "Matter", "Matter devices: the controller, the nodes, pairing by code"),
+    ("ir", "devices", "ir", "IR", "Blasters, remotes, learning, IR appliances"),
+    ("tv", "devices", "tv", "TVs", "Every TV: address, pairing, inputs, apps"),
+    ("panels", "devices", "screen", "Panels", "Wall panels: layouts and the builder, binding, firmware"),
+    ("nfc", "devices", "nfc", "NFC tags", "Tags and cards: what each one starts; add a new one, remove one"),
+    ("computers", "devices", "screen", "Computers and servers", "The computers of the house and its servers on them: build, speech, big model, yashGen; which TV each one is"),
+    ("rules", "auto", "switch", "Rules", "What happens when: buttons, sensors, schedules"),
+    ("history", "auto", "clock", "History", "Everything that happened in the house, and who did it"),
+    ("watchdog", "auto", "shield", "Watchdog", "The house checks itself: what it puts right, when it forgets a gone device"),
+    ("voice", "voice", "mic", "Voice", "Wake word, answers, satellites"),
+    ("lang", "screen", "globe", "Language", "The language of this screen"),
+    ("device", "screen", "key", "Sign-in", "Sign-in of this screen and the app shortcut"),
+    ("backups", "service", "archive", "Backups", "Nightly archives of the house's settings and data; one now, downloads"),
+    ("plugins", "service", "puzzle", "Plug-ins and update", "What is switched on and what each is; new versions"),
+    ("restart", "service", "switch", "Restart", "When something stays stuck: every service of the house started anew"),
+    ("fwgen", "service", "chip", "Firmware builder", "Open the yashGen firmware builder"),
+]
 
 
 class RoomTabsServe(unittest.TestCase):

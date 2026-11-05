@@ -20,7 +20,16 @@ from starlette.concurrency import run_in_threadpool
 
 import app as core
 
-PLUGIN = {"name": "Computers", "version": "1.0.0", "icon": "screen"}
+PLUGIN = {"name": "Computers", "version": "1.0.0", "icon": "screen",
+          "title": "Computers and servers",
+          "description": ("The house's computers on its network (it logs in to them with its key, sudo "
+                          "works) and the servers on them - build, speech, big model, yashGen: install, "
+                          "remove, use; which TV and HDMI input each one is."),
+          "menu_group": "devices",
+          "menu_order": 90,
+          "menu_title": "Computers and servers",
+          "menu_expl": ("The computers of the house and its servers on them: build, speech, big model, "
+                        "yashGen; which TV each one is")}
 
 DATA = core.plugin_data("computers") / "computers.json"
 CHECK_S = 300                      # every listed computer checked this often

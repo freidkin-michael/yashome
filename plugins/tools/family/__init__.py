@@ -38,7 +38,14 @@ import app as core
 
 from . import _ui
 
-PLUGIN = {"name": "Family phones", "version": "2.3.0", "icon": "people"}
+PLUGIN = {"name": "Family phones", "version": "2.3.0", "icon": "people",
+          "title": "Family phones",
+          "description": ("The Yash! app on the family's phones: their devices, who is home, ringing a "
+                          "phone, the door while away."),
+          "menu_group": "house",
+          "menu_order": 20,
+          "menu_title": "Family",
+          "menu_expl": "The people of the house: phones, rights, the app"}
 
 # The rest of this plug-in is split for reading into parts/NN_<name>.py: core.run_parts runs them here, in PARTS
 # order, in this one namespace (as app.py runs core/*.py), so they share every name and the routes keep their order.

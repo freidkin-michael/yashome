@@ -23,7 +23,14 @@ from pydantic import Field
 
 import app as core
 
-PLUGIN = {"name": "Home watchdog", "version": "1.0.0", "icon": "shield"}
+PLUGIN = {"name": "Home watchdog", "version": "1.0.0", "icon": "shield",
+          "title": "Watchdog",
+          "description": ("Checks the house every 45 s: puts right what is safe to (a ghost, a lost state), "
+                          "reports the rest, forgets gone devices after some days."),
+          "menu_group": "auto",
+          "menu_order": 30,
+          "menu_title": "Watchdog",
+          "menu_expl": "The house checks itself: what it puts right, when it forgets a gone device"}
 
 LOOP_S = 45
 GRACE_S = 120                  # a source that selects the opposite rule this long before the rule is run again

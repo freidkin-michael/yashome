@@ -45,6 +45,7 @@
     "not paired: press Pairing with the TV on": "не сопряжён: включите телевизор и нажмите «Сопряжение»",
     "The address is under Advanced": "Адрес - в «Дополнительно»",
     "{0} is unreadable: pairing is off": "{0} не читается: сопряжение отключено",
-    "Fix or remove it, then restart": "Исправьте или удалите его, затем перезапустите"
+    "Fix or remove it, then restart": "Исправьте или удалите его, затем перезапустите",
+    "Samsung TVs (2016 and later) over the network: power by Wake-on-LAN, volume, inputs, apps.": "Телевизоры Samsung (с 2016 года) по сети: включение через Wake-on-LAN, громкость, входы, приложения."
   }
 }

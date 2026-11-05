@@ -11,7 +11,8 @@ top. A group's subjects are the tabs on top of its page; a subject's own tabs ar
 `#settings/<subject>/<tab>`, so the browser's Back works. A page closes with a Close button. On a phone the menu and the
 page take turns.
 
-The menu (`ST_GROUPS` and `ST_SUBJECTS` in `web/js/35-settings.js`; "core" = the core draws it, the rest a plug-in):
+The menu (`ST_GROUPS` and, for the core's pages, `ST_SUBJECTS` in `web/js/35-settings.js`; a plug-in's page comes from
+its `PLUGIN` dict: `menu_title`, `menu_expl`, `menu_group`, `menu_order`, `icon`, `menu_id`; "core" = the core draws it):
 
 - **Overview** (core) - the house checks itself: what is fine and what needs you (`GET /api/health/report`).
   Each row may open the Settings place that fixes it.
@@ -58,8 +59,10 @@ In restricted mode (a public demo, docs/security.md) a page or tab whose `needs`
 ## Plug-in API
 A plug-in's settings entry names the subject it feeds:
 `settings: [{subject: 'ir', title, expl?, render | tabs: [{id, title, render}], needs: ['GET /api/...']}]`.
-It becomes a tab of that page; several plug-ins feed one page. An entry with no known subject gets a page of its own
-under "Other". `PLUGIN` may set `"icon"` (the icon of that page) and `"menu": False` (no page at all).
+It becomes a tab of that page; several plug-ins feed one page. The page itself is the core's (`ST_SUBJECTS`) or the
+one a plug-in declares in its `PLUGIN` (`menu_title` and the keys above); an entry with no subject goes to its own
+plug-in's page. An entry with no known page gets a page of its own under "Other" (or `menu_group`). `PLUGIN` may set
+`"icon"` (the icon of that page) and `"menu": False` (no page at all).
 
 A typed field on a page makes leaving it ask about unsaved changes. A field that saves on change itself carries
 `data-autosave` and does not ask.

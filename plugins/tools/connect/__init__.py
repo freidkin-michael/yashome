@@ -12,7 +12,10 @@ from pydantic import Field
 
 import app as core
 
-PLUGIN = {"name": "Connect", "version": "1.0.0", "icon": "pen"}
+PLUGIN = {"name": "Connect", "version": "1.0.0", "icon": "pen",
+          "title": "Add a device",
+          "description": ("The one Add window: Zigbee, ESP, tablets and codes found together in one live "
+                          "list, each bound in place.")}
 PAIRING_MIN = 5                           # the tablet invite, minutes (the dialog refreshes it while open)
 
 

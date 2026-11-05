@@ -19,7 +19,10 @@ from pydantic import Field
 
 import app as core
 
-PLUGIN = {"name": "Touchmouse", "version": "2.1.0", "icon": "pointer"}
+PLUGIN = {"name": "Touchmouse", "version": "2.1.0", "icon": "pointer",
+          "title": "Touch mouse",
+          "description": ("A phone or a wall panel as a touchpad and keyboard for a TV box or a computer of "
+                          "the house.")}
 
 SECTION = "touchmouse"
 OSES = ("linux", "android")

@@ -4,55 +4,47 @@
 const ST_GROUPS = [['overview', '', 'heart'], ['house', 'House', 'home'], ['devices', 'Devices', 'other'], ['auto', 'Automation', 'switch'],
                    ['voice', '', 'mic'], ['screen', 'This screen', 'screen'], ['service', 'Maintenance', 'archive'], ['other', 'Other', 'puzzle']];
 const stSlug = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'page';
-// the subjects of the menu; core: the core draws a tab of it (tabs: its own several); a plug-in's settings entry names a subject
+// the core's pages of the menu (core: the core draws a tab of it; tabs: its own several), order: the place in its group.
+// A plug-in's own page comes from its PLUGIN (menu_title...: GET /api/plugins); a plug-in's settings entry names a page
 const ST_SUBJECTS = [
-  {id: 'overview', group: 'overview', icon: 'heart', title: 'Overview', expl: 'The house checks itself: what is fine and what needs you', core: true, needs: ['GET /api/health/report']},
-  {id: 'rooms', group: 'house', icon: 'map', title: 'Home map', expl: 'The plan of the house; tap a room to rename it, pick its thermometer or delete it'},
-  {id: 'family', group: 'house', icon: 'people', title: 'Family', expl: 'The people of the house: phones, rights, the app'},
-  {id: 'houselang', group: 'house', icon: 'globe', title: 'House language', expl: 'The language the voice, the clocks and the panels speak', core: true, needs: ['PUT /api/house']},
-  {id: 'weather', group: 'house', icon: 'cloud', title: 'Weather', expl: 'The forecast and the weather now: sources and station'},
-  {id: 'devices', group: 'devices', icon: 'other', title: 'All devices', expl: 'Every device: where it is, whether it answers; add one', core: true,
+  {id: 'overview', group: 'overview', order: 10, icon: 'heart', title: 'Overview', expl: 'The house checks itself: what is fine and what needs you', core: true, needs: ['GET /api/health/report']},
+  {id: 'houselang', group: 'house', order: 30, icon: 'globe', title: 'House language', expl: 'The language the voice, the clocks and the panels speak', core: true, needs: ['PUT /api/house']},
+  {id: 'devices', group: 'devices', order: 10, icon: 'other', title: 'All devices', expl: 'Every device: where it is, whether it answers; add one', core: true,
    tabs: [{id: 'main', title: 'List'}, {id: 'forgotten', title: 'Forgotten'}]},
-  {id: 'zigbee', group: 'devices', icon: 'network', title: 'Zigbee', expl: 'The gateway, its devices, pairing'},
-  {id: 'thread', group: 'devices', icon: 'network', title: 'Thread', expl: 'The Thread network: border routers, nodes, pairing'},
-  {id: 'matter', group: 'devices', icon: 'network', title: 'Matter', expl: 'Matter devices: the controller, the nodes, pairing by code'},
-  {id: 'ir', group: 'devices', icon: 'ir', title: 'IR', expl: 'Blasters, remotes, learning, IR appliances'},
-  {id: 'tv', group: 'devices', icon: 'tv', title: 'TVs', expl: 'Every TV: address, pairing, inputs, apps'},
-  {id: 'panels', group: 'devices', icon: 'screen', title: 'Panels', expl: 'Wall panels: layouts and the builder, binding, firmware'},
-  {id: 'nfc', group: 'devices', icon: 'nfc', title: 'NFC tags', expl: 'Tags and cards: what each one starts; add a new one, remove one'},
-  {id: 'computers', group: 'devices', icon: 'screen', title: 'Computers and servers', expl: 'The computers of the house and its servers on them: build, speech, big model, yashGen; which TV each one is'},
-  {id: 'rules', group: 'auto', icon: 'switch', title: 'Rules', expl: 'What happens when: buttons, sensors, schedules', core: true},
-  {id: 'history', group: 'auto', icon: 'clock', title: 'History', expl: 'Everything that happened in the house, and who did it'},
-  {id: 'watchdog', group: 'auto', icon: 'shield', title: 'Watchdog', expl: 'The house checks itself: what it puts right, when it forgets a gone device'},
-  {id: 'voice', group: 'voice', icon: 'mic', title: 'Voice', expl: 'Wake word, answers, satellites'},
-  {id: 'lang',    group: 'screen', icon: 'globe', title: 'Language', expl: 'The language of this screen', core: true},
-  {id: 'device',  group: 'screen', icon: 'key', title: 'Sign-in', expl: 'Sign-in of this screen and the app shortcut', core: true},
-  {id: 'backups', group: 'service', icon: 'archive', title: 'Backups', expl: 'Nightly archives of the house\'s settings and data; one now, downloads', core: true, needs: ['GET /api/backups']},
-  {id: 'plugins', group: 'service', icon: 'puzzle', title: 'Plug-ins and update', expl: 'What is switched on and what each is; new versions', core: true, needs: ['GET /api/helper/state'],
+  {id: 'rules', group: 'auto', order: 10, icon: 'switch', title: 'Rules', expl: 'What happens when: buttons, sensors, schedules', core: true},
+  {id: 'lang',    group: 'screen', order: 10, icon: 'globe', title: 'Language', expl: 'The language of this screen', core: true},
+  {id: 'device',  group: 'screen', order: 20, icon: 'key', title: 'Sign-in', expl: 'Sign-in of this screen and the app shortcut', core: true},
+  {id: 'backups', group: 'service', order: 10, icon: 'archive', title: 'Backups', expl: 'Nightly archives of the house\'s settings and data; one now, downloads', core: true, needs: ['GET /api/backups']},
+  {id: 'plugins', group: 'service', order: 20, icon: 'puzzle', title: 'Plug-ins and update', expl: 'What is switched on and what each is; new versions', core: true, needs: ['GET /api/helper/state'],
    tabs: [{id: 'list', title: 'Plug-ins'}, {id: 'update', title: 'Update'}]},
-  {id: 'restart', group: 'service', icon: 'switch', title: 'Restart', expl: 'When something stays stuck: every service of the house started anew', core: true, needs: ['POST /api/helper/jobs']},
-  {id: 'fwgen', group: 'service', icon: 'chip', title: 'Firmware builder', expl: 'Open the yashGen firmware builder'},
+  {id: 'restart', group: 'service', order: 30, icon: 'switch', title: 'Restart', expl: 'When something stays stuck: every service of the house started anew', core: true, needs: ['POST /api/helper/jobs']},
 ];
 const ST_ALIAS = {general: 'houselang', signin: 'device', health: 'overview', build: 'computers'};    // pages that were merged: an old link opens where it went
-// a page: its subject, the core's tab(s), then each plug-in entry naming it as a tab; one with no tab is not listed.
-// An entry naming no subject (a plug-in of someone else) gets a page of its own under "Other".
+// a plug-in's own page: PLUGIN {menu_title, menu_expl, menu_group, menu_order, icon, menu_id} (docs/plugins.md)
+const stInGroup = g => ST_GROUPS.some(x => x[0] === g) ? g : 'other';
+const stOwnPages = () => HomePlugins.list.filter(m => m.menu !== false && m.menu_title).map(m => ({id: m.menu_id || m.id, plugin: m.id,
+  group: stInGroup(m.menu_group), order: m.menu_order, icon: ICON[m.icon] ? m.icon : 'puzzle', title: m.menu_title, expl: m.menu_expl || ''}));
+// a page: the core's or a plug-in's own, its tab(s), then each plug-in entry naming it as a tab; one with no tab is not listed.
+// An entry naming no page (a plug-in of someone else) goes to its plug-in's own page, else to a page of its own under "Other".
 function ST_PAGES(){
-  const pages = ST_SUBJECTS.map(x => ({...x, tabs: x.core ? (x.tabs || [{id: 'main', title: x.coreTitle || x.title}]).map(t => ({...t, core: true})) : [], titles: []}));
-  const by = Object.fromEntries(pages.map(x => [x.id, x]));
+  const pages = [], by = {}, add = x => by[x.id] || (pages.push(by[x.id] = x), x);     // an id taken first stays
+  ST_SUBJECTS.forEach(x => add({...x, tabs: x.core ? (x.tabs || [{id: 'main', title: x.coreTitle || x.title}]).map(t => ({...t, core: true})) : [], titles: []}));
+  stOwnPages().forEach(x => add({...x, tabs: [], titles: []}));
   for(const e of HomePlugins.settings){
     const m = e._plugin || {};
     if(m.menu === false) continue;
-    let pg = by[e.subject];
+    let pg = by[e.subject || (m.menu_title ? m.menu_id || m.id : '')];
     if(!pg){
       const id = 'p-' + (m.id || stSlug(e.title));
-      pg = by[id] || (by[id] = {id, group: 'other', icon: ICON[m.icon] ? m.icon : 'puzzle', title: e.title || m.name || id, expl: e.expl || '', tabs: [], titles: []});
-      if(!pages.includes(pg)) pages.push(pg);
+      pg = add({id, group: stInGroup(m.menu_group), icon: ICON[m.icon] ? m.icon : 'puzzle', title: e.title || m.name || id, expl: e.expl || '', tabs: [], titles: []});
     }
-    for(const t of Array.isArray(e.tabs) ? e.tabs : [{id: stSlug(e.tab || e.title), title: e.tab || e.title, render: e.render}]) pg.tabs.push({...t, needs: t.needs || e.needs, own: m.id === pg.id});
+    for(const t of Array.isArray(e.tabs) ? e.tabs : [{id: stSlug(e.tab || e.title), title: e.tab || e.title, render: e.render}]) pg.tabs.push({...t, needs: t.needs || e.needs, own: m.id === (pg.plugin || pg.id)});
     pg.titles.push(e.title);
   }
   const rank = t => t.core ? 0 : t.own ? 1 : 2;           // the core's tab, then the page's own plug-in (TVs before Players), then the rest
   pages.forEach(p => p.tabs.sort((a, b) => rank(a) - rank(b)));
+  const gi = p => ST_GROUPS.findIndex(g => g[0] === p.group), at = p => typeof p.order === 'number' ? p.order : Infinity;
+  pages.sort((a, b) => gi(a) - gi(b) || (at(a) - at(b)) || 0);       // by group, then order; no order: last, as they came
   return pages.filter(x => x.tabs.length);
 }
 // All devices: every device with its kind, how it is connected, its room, whether it answers; a tap opens its window;
@@ -124,14 +116,14 @@ const ST_LEFTOVER = {'name-override': 'its name', 'channel-names': 'channel name
 function stPluginMeta(id){
   const m = HomePlugins.list.find(x => x.id === id) || (HomePlugins.failed.find(f => f.id === id) ? {id, name: id, failed: HomePlugins.failed.find(f => f.id === id).error || true} : null)
     || {id, name: id, off: true};
-  m.label = (PLUGIN_INFO[m.id] || [])[0] || m.name;
+  m.label = stPluginInfo(m.id).title || m.name;
   return m;
 }
 function stPluginRow(id, sw){
-  const m = stPluginMeta(id), info = PLUGIN_INFO[id];
+  const m = stPluginMeta(id), info = stPluginInfo(id).description;
   const state = m.off ? i18n('off') : stPluginTrouble(m) ? i18n('does not work: {0}', stPluginTrouble(m)) : i18n('on');
   const d = el('div');
-  d.innerHTML = `<div class="row"><span class="rlabel">${sw || ''}${escapeHtml(i18n(m.label))}${info ? `<br><span class="bindcaption">${escapeHtml(i18n(info[1]))}</span>` : ''}</span>
+  d.innerHTML = `<div class="row"><span class="rlabel">${sw || ''}${escapeHtml(i18n(m.label))}${info ? `<br><span class="bindcaption">${escapeHtml(i18n(info))}</span>` : ''}</span>
       <span class="rval" style="${m.failed || m.uiFailed ? 'color:var(--bad)' : m.off ? 'color:var(--dim)' : ''}">${escapeHtml(state)}</span></div>
     <details class="stx-about" style="margin:-14px 0 2px;padding:0"><summary class="bindcaption" style="padding:2px 0">${escapeHtml(i18n('More'))}</summary><div></div></details>`;
   const det = d.querySelector('details');
@@ -497,36 +489,8 @@ async function renderHouse(box, out){
 
 // Settings -> Plug-ins and Update through the helper (helper/helper.py): switch plug-ins, their keys,
 // apply (make update), update from git with a backup first, roll back. Without it: how to do it by hand.
-// what each plug-in is and what each of its .env keys means, in the dashboard's words (translated in i18n.js)
-const PLUGIN_INFO = {
-  "zigbee": ["Zigbee", "The Zigbee network through zigbee2mqtt: the gateway, pairing and renaming sensors, switches and remotes."],
-  "ir": ["IR remotes", "Learned infrared and radio remotes sent through ESP blasters: TVs, air conditioners, anything with a remote."],
-  "tizen": ["Samsung TV", "Samsung TVs (2016 and later) over the network: power by Wake-on-LAN, volume, inputs, apps."],
-  "webos": ["LG TV", "LG webOS TVs over the network: power, volume, inputs, apps."],
-  "androidtv": ["Android TV", "Android TV / Google TV over the network: power, volume, inputs, apps, the remote's keys"],
-  "tv": ["TV cards", "The face of every TV on the dashboard (power, volume, inputs) and the Appliances tab. The TV itself is driven by Samsung, LG, Android TV or IR."],
-  "climate": ["Air conditioners", "The card and the remote of an air conditioner: power, temperature, mode, fan; it can show the room's thermometer."],
-  "switchbot": ["SwitchBot lock", "A SwitchBot lock through a Bluetooth bridge on a computer near the door: lock, unlock, battery, door."],
-  "cameras": ["Cameras", "IP cameras on the dashboard and panels, shown through the house so a camera's password never reaches a browser."],
-  "panels": ["Wall panels", "Tablets and ESP screens on the walls: the layout builder, pairing a tablet, its launcher app and its updates."],
-  "nfc": ["NFC tags", "Tags and cards that start rules when a phone taps them (open the door, a scene); forged and used links are refused."],
-  "computers": ["Computers and servers", "The house's computers on its network (it logs in to them with its key, sudo works) and the servers on them - build, speech, big model, yashGen: install, remove, use; which TV and HDMI input each one is."],
-  "presence": ["Who is home", "Sees which family phones are on the home Wi-Fi: at home or away, arrival and departure for rules. Needs its piece on the host."],
-  "weather": ["Weather", "The weather now and the forecast for the house's place, from several sources: panels show it, rules and the voice use it."],
-  "family": ["Family phones", "The Yash! app on the family's phones: their devices, who is home, ringing a phone, the door while away."],
-  "voice": ["Voice", "The house answers by voice: the wake word on the satellites (tablets, ReSpeaker), speech to text, the answer spoken back."],
-  "map": ["Home map", "The floor plan with the rooms and every device in its place, live; the rooms of the dashboard come from it."],
-  "history": ["History", "One timeline of everything that happened and who did it, kept on this computer. Answers why something switched."],
-  "watchdog": ["Watchdog", "Checks the house every 45 s: puts right what is safe to (a ghost, a lost state), reports the rest, forgets gone devices after some days."],
-  "connect": ["Add a device", "The one Add window: Zigbee, ESP, tablets and codes found together in one live list, each bound in place."],
-  "provision": ["ESP rescue", "Hands the house Wi-Fi to an ESP device that lost it (it opens its own setup Wi-Fi), so nobody walks there with a phone."],
-  "build": ["Build server", "Compiles the firmware of the house's ESP devices (panels, sensors, blasters) and the Android apps. Needed to make or update firmware."],
-  "pair": ["Device pairing", "Gives a yashGen device its own broker account, the Wi-Fi and its update password when it is paired."],
-  "fwdesc": ["Device descriptions", "Reads what a yashGen device says of itself (its channels, its hardware) and checks that no secret is inside."],
-  "fwgen": ["yashGen", "The yashGen firmware builder: a device described in its editor becomes ESPHome firmware. Settings -> yashGen opens it and picks the computer it runs on."],
-  "touchmouse": ["Touch mouse", "A phone or a wall panel as a touchpad and keyboard for a TV box or a computer of the house."],
-  "stats": ["Counts", "Numbers for an outside status page (Homepage): devices online and offline, rules, events a minute. The house does not need it."]
-};
+// what each plug-in is: PLUGIN title and description (GET /api/plugins; of one that is off or failed: its about)
+const stPluginInfo = id => HomePlugins.list.find(x => x.id === id) || (HomePlugins.about || {})[id] || {};
 async function renderHelper(box, upd){
   if(!box) return;
   const all = [...new Set(HomePlugins.list.map(p => p.id).concat(HomePlugins.failed.map(f => f.id), HomePlugins.off))];

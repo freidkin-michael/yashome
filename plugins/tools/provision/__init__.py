@@ -18,7 +18,10 @@ from fastapi import HTTPException, Request
 
 import app as core
 
-PLUGIN = {"name": "ESP recovery via the setup AP", "version": "1.0.0", "icon": "wifi"}
+PLUGIN = {"name": "ESP recovery via the setup AP", "version": "1.0.0", "icon": "wifi",
+          "title": "ESP rescue",
+          "description": ("Hands the house Wi-Fi to an ESP device that lost it (it opens its own setup "
+                          "Wi-Fi), so nobody walks there with a phone.")}
 
 SETUP_SUFFIX = "-setup"
 OPEN_HOUSE = "an open -setup AP: not one of the house's nodes"

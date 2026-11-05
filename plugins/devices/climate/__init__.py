@@ -9,7 +9,10 @@ from fastapi import HTTPException
 
 import app as core
 
-PLUGIN = {"name": "Climate", "version": "1.0.0", "icon": "climate"}
+PLUGIN = {"name": "Climate", "version": "1.0.0", "icon": "climate",
+          "title": "Air conditioners",
+          "description": ("The card and the remote of an air conditioner: power, temperature, mode, fan; it "
+                          "can show the room's thermometer.")}
 
 SECTION = "climate"
 POLL_S = 120

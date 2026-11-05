@@ -43,6 +43,8 @@
     "The forecast is for this place": "Прогноз для этого места",
     "no weather station near the house": "рядом с домом нет метеостанции",
     "the weather stations do not answer now": "метеостанции сейчас не отвечают",
-    "the station has been silent for an hour": "станция молчит уже час"
+    "the station has been silent for an hour": "станция молчит уже час",
+    "The weather now and the forecast for the house's place, from several sources: panels show it, rules and the voice use it.": "Погода сейчас и прогноз для места дома из нескольких источников: её показывают панели, используют правила и голос.",
+    "The forecast and the weather now: sources and station": "Прогноз и погода сейчас: источники и станция"
   }
 }

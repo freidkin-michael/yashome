@@ -19,7 +19,14 @@ from pydantic import Field
 
 import app as core
 
-PLUGIN = {"name": "Weather", "version": "2.0.0", "icon": "cloud"}
+PLUGIN = {"name": "Weather", "version": "2.0.0", "icon": "cloud",
+          "title": "Weather",
+          "description": ("The weather now and the forecast for the house's place, from several sources: "
+                          "panels show it, rules and the voice use it."),
+          "menu_group": "house",
+          "menu_order": 40,
+          "menu_title": "Weather",
+          "menu_expl": "The forecast and the weather now: sources and station"}
 # what a guest key may read (route paths as written below)
 GUEST_READ = ("/api/weather",)
 

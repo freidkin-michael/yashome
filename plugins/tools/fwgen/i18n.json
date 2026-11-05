@@ -4,6 +4,8 @@
     "Describe a device, get its ESPHome firmware, flash it over USB.": "Опиши устройство, получи прошивку ESPHome, прошей по USB.",
     "Open the builder": "Открыть конструктор",
     "Open the yashGen firmware builder in a new tab": "Открыть конструктор прошивок yashGen в новой вкладке",
-    "The computer it runs on: Settings -> Devices -> Computers and servers.": "Компьютер, на котором он работает: Настройки → Устройства → Компьютеры и серверы."
+    "The computer it runs on: Settings -> Devices -> Computers and servers.": "Компьютер, на котором он работает: Настройки → Устройства → Компьютеры и серверы.",
+    "The yashGen firmware builder: a device described in its editor becomes ESPHome firmware. Settings -> yashGen opens it and picks the computer it runs on.": "Конструктор прошивок yashGen: устройство, описанное в его редакторе, становится прошивкой ESPHome. Настройки → yashGen открывают его и выбирают компьютер, на котором он работает.",
+    "Open the yashGen firmware builder": "Открыть генератор прошивок yashGen"
   }
 }

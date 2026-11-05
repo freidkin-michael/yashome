@@ -1,0 +1,388 @@
+{
+ "nav": [
+  [
+   "overview",
+   "Overview",
+   "Overview",
+   3321691763
+  ],
+  [
+   "rooms",
+   "House",
+   "Home map, Family, House language, Weather",
+   3467247474
+  ],
+  [
+   "devices",
+   "Devices",
+   "All devices, Zigbee, Thread, Matter, IR, TVs, Panels, NFC tags, Computers and servers",
+   2410951873
+  ],
+  [
+   "rules",
+   "Automation",
+   "Rules, History, Watchdog",
+   4019495826
+  ],
+  [
+   "voice",
+   "Voice",
+   "Voice",
+   213061979
+  ],
+  [
+   "lang",
+   "This screen",
+   "Language, Sign-in",
+   3713070415
+  ],
+  [
+   "backups",
+   "Maintenance",
+   "Backups, Plug-ins and update, Restart, Firmware builder",
+   1707580134
+  ]
+ ],
+ "pages": [
+  {
+   "id": "overview",
+   "menu": "overview",
+   "group": "Overview",
+   "title": "Overview",
+   "expl": "The house checks itself: what is fine and what needs you",
+   "tabs": []
+  },
+  {
+   "id": "rooms",
+   "menu": "rooms",
+   "group": "House",
+   "title": "Home map",
+   "expl": "The plan of the house; tap a room to rename it, pick its thermometer or delete it",
+   "tabs": []
+  },
+  {
+   "id": "family",
+   "menu": "rooms",
+   "group": "House",
+   "title": "Family",
+   "expl": "The people of the house: phones, rights, the app",
+   "tabs": [
+    "members:Family",
+    "app:App"
+   ]
+  },
+  {
+   "id": "houselang",
+   "menu": "rooms",
+   "group": "House",
+   "title": "House language",
+   "expl": "The language the voice, the clocks and the panels speak",
+   "tabs": []
+  },
+  {
+   "id": "weather",
+   "menu": "rooms",
+   "group": "House",
+   "title": "Weather",
+   "expl": "The forecast and the weather now: sources and station",
+   "tabs": []
+  },
+  {
+   "id": "devices",
+   "menu": "devices",
+   "group": "Devices",
+   "title": "All devices",
+   "expl": "Every device: where it is, whether it answers; add one",
+   "tabs": [
+    "main:List",
+    "forgotten:Forgotten"
+   ]
+  },
+  {
+   "id": "zigbee",
+   "menu": "devices",
+   "group": "Devices",
+   "title": "Zigbee",
+   "expl": "The gateway, its devices, pairing",
+   "tabs": [
+    "devices:Devices",
+    "pair:Pairing",
+    "gateway:Gateway"
+   ]
+  },
+  {
+   "id": "thread",
+   "menu": "devices",
+   "group": "Devices",
+   "title": "Thread",
+   "expl": "The Thread network: border routers, nodes, pairing",
+   "tabs": [
+    "network:Network",
+    "nodes:Nodes",
+    "pairing:Pairing"
+   ]
+  },
+  {
+   "id": "matter",
+   "menu": "devices",
+   "group": "Devices",
+   "title": "Matter",
+   "expl": "Matter devices: the controller, the nodes, pairing by code",
+   "tabs": [
+    "nodes:Nodes",
+    "pairing:Pairing"
+   ]
+  },
+  {
+   "id": "ir",
+   "menu": "devices",
+   "group": "Devices",
+   "title": "IR",
+   "expl": "Blasters, remotes, learning, IR appliances",
+   "tabs": []
+  },
+  {
+   "id": "tv",
+   "menu": "devices",
+   "group": "Devices",
+   "title": "TVs",
+   "expl": "Every TV: address, pairing, inputs, apps",
+   "tabs": [
+    "tvs:TVs",
+    "players:Players"
+   ]
+  },
+  {
+   "id": "panels",
+   "menu": "devices",
+   "group": "Devices",
+   "title": "Panels",
+   "expl": "Wall panels: layouts and the builder, binding, firmware",
+   "tabs": []
+  },
+  {
+   "id": "nfc",
+   "menu": "devices",
+   "group": "Devices",
+   "title": "NFC tags",
+   "expl": "Tags and cards: what each one starts; add a new one, remove one",
+   "tabs": []
+  },
+  {
+   "id": "computers",
+   "menu": "devices",
+   "group": "Devices",
+   "title": "Computers and servers",
+   "expl": "The computers of the house and its servers on them: build, speech, big model, yashGen; which TV each one is",
+   "tabs": [
+    "computers:Computers",
+    "servers:Servers"
+   ]
+  },
+  {
+   "id": "rules",
+   "menu": "rules",
+   "group": "Automation",
+   "title": "Rules",
+   "expl": "What happens when: buttons, sensors, schedules",
+   "tabs": []
+  },
+  {
+   "id": "history",
+   "menu": "rules",
+   "group": "Automation",
+   "title": "History",
+   "expl": "Everything that happened in the house, and who did it",
+   "tabs": []
+  },
+  {
+   "id": "watchdog",
+   "menu": "rules",
+   "group": "Automation",
+   "title": "Watchdog",
+   "expl": "The house checks itself: what it puts right, when it forgets a gone device",
+   "tabs": []
+  },
+  {
+   "id": "voice",
+   "menu": "voice",
+   "group": "Voice",
+   "title": "Voice",
+   "expl": "Wake word, answers, satellites",
+   "tabs": []
+  },
+  {
+   "id": "lang",
+   "menu": "lang",
+   "group": "This screen",
+   "title": "Language",
+   "expl": "The language of this screen",
+   "tabs": []
+  },
+  {
+   "id": "device",
+   "menu": "lang",
+   "group": "This screen",
+   "title": "Sign-in",
+   "expl": "Sign-in of this screen and the app shortcut",
+   "tabs": []
+  },
+  {
+   "id": "backups",
+   "menu": "backups",
+   "group": "Maintenance",
+   "title": "Backups",
+   "expl": "Nightly archives of the house's settings and data; one now, downloads",
+   "tabs": []
+  },
+  {
+   "id": "plugins",
+   "menu": "backups",
+   "group": "Maintenance",
+   "title": "Plug-ins and update",
+   "expl": "What is switched on and what each is; new versions",
+   "tabs": [
+    "list:Plug-ins",
+    "update:Update"
+   ]
+  },
+  {
+   "id": "restart",
+   "menu": "backups",
+   "group": "Maintenance",
+   "title": "Restart",
+   "expl": "When something stays stuck: every service of the house started anew",
+   "tabs": []
+  },
+  {
+   "id": "fwgen",
+   "menu": "backups",
+   "group": "Maintenance",
+   "title": "Firmware builder",
+   "expl": "Open the yashGen firmware builder",
+   "tabs": []
+  }
+ ],
+ "plugins": [
+  [
+   "TV cards",
+   "The face of every TV on the dashboard (power, volume, inputs) and the Appliances tab. The TV itself is driven by Samsung, LG, Android TV or IR."
+  ],
+  [
+   "Android TV",
+   "Android TV / Google TV over the network: power, volume, inputs, apps, the remote's keys"
+  ],
+  [
+   "Build server",
+   "Compiles the firmware of the house's ESP devices (panels, sensors, blasters) and the Android apps. Needed to make or update firmware."
+  ],
+  [
+   "Air conditioners",
+   "The card and the remote of an air conditioner: power, temperature, mode, fan; it can show the room's thermometer."
+  ],
+  [
+   "Computers and servers",
+   "The house's computers on its network (it logs in to them with its key, sudo works) and the servers on them - build, speech, big model, yashGen: install, remove, use; which TV and HDMI input each one is."
+  ],
+  [
+   "Add a device",
+   "The one Add window: Zigbee, ESP, tablets and codes found together in one live list, each bound in place."
+  ],
+  [
+   "Family phones",
+   "The Yash! app on the family's phones: their devices, who is home, ringing a phone, the door while away."
+  ],
+  [
+   "Device descriptions",
+   "Reads what a yashGen device says of itself (its channels, its hardware) and checks that no secret is inside."
+  ],
+  [
+   "yashGen",
+   "The yashGen firmware builder: a device described in its editor becomes ESPHome firmware. Settings -> yashGen opens it and picks the computer it runs on."
+  ],
+  [
+   "History",
+   "One timeline of everything that happened and who did it, kept on this computer. Answers why something switched."
+  ],
+  [
+   "IR remotes",
+   "Learned infrared and radio remotes sent through ESP blasters: TVs, air conditioners, anything with a remote."
+  ],
+  [
+   "Home map",
+   "The floor plan with the rooms and every device in its place, live; the rooms of the dashboard come from it."
+  ],
+  [
+   "Matter",
+   null
+  ],
+  [
+   "NFC tags",
+   "Tags and cards that start rules when a phone taps them (open the door, a scene); forged and used links are refused."
+  ],
+  [
+   "Device pairing",
+   "Gives a yashGen device its own broker account, the Wi-Fi and its update password when it is paired."
+  ],
+  [
+   "Wall panels",
+   "Tablets and ESP screens on the walls: the layout builder, pairing a tablet, its launcher app and its updates."
+  ],
+  [
+   "Player",
+   null
+  ],
+  [
+   "Who is home",
+   "Sees which family phones are on the home Wi-Fi: at home or away, arrival and departure for rules. Needs its piece on the host."
+  ],
+  [
+   "ESP rescue",
+   "Hands the house Wi-Fi to an ESP device that lost it (it opens its own setup Wi-Fi), so nobody walks there with a phone."
+  ],
+  [
+   "Counts",
+   "Numbers for an outside status page (Homepage): devices online and offline, rules, events a minute. The house does not need it."
+  ],
+  [
+   "SwitchBot lock",
+   "A SwitchBot lock through a Bluetooth bridge on a computer near the door: lock, unlock, battery, door."
+  ],
+  [
+   "Thread",
+   null
+  ],
+  [
+   "Samsung TV",
+   "Samsung TVs (2016 and later) over the network: power by Wake-on-LAN, volume, inputs, apps."
+  ],
+  [
+   "Touch mouse",
+   "A phone or a wall panel as a touchpad and keyboard for a TV box or a computer of the house."
+  ],
+  [
+   "Voice",
+   "The house answers by voice: the wake word on the satellites (tablets, ReSpeaker), speech to text, the answer spoken back."
+  ],
+  [
+   "Watchdog",
+   "Checks the house every 45 s: puts right what is safe to (a ghost, a lost state), reports the rest, forgets gone devices after some days."
+  ],
+  [
+   "Weather",
+   "The weather now and the forecast for the house's place, from several sources: panels show it, rules and the voice use it."
+  ],
+  [
+   "Zigbee",
+   "The Zigbee network through zigbee2mqtt: the gateway, pairing and renaming sensors, switches and remotes."
+  ],
+  [
+   "Cameras",
+   "IP cameras on the dashboard and panels, shown through the house so a camera's password never reaches a browser."
+  ],
+  [
+   "LG TV",
+   "LG webOS TVs over the network: power, volume, inputs, apps."
+  ]
+ ]
+}

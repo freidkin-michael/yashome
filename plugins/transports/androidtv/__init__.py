@@ -18,7 +18,10 @@ from . import _atv as atv
 from .. import tv as tv_plugin         # the remote's keys, Add a TV (file requires: tv)
 from ..tv import tvbase
 
-PLUGIN = {"name": "Android TV", "version": "1.0.0", "icon": "tv", "menu_group": "devices"}
+PLUGIN = {"name": "Android TV", "version": "1.0.0", "icon": "tv", "menu_group": "devices",
+          "title": "Android TV",
+          "description": ("Android TV / Google TV over the network: power, volume, inputs, apps, the "
+                          "remote's keys")}
 TRANSPORT = "androidtv"
 STATE = core.plugin_state("androidtv")
 CERT, KEY = STATE / "client.pem", STATE / "client.key"

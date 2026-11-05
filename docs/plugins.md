@@ -87,9 +87,12 @@ come from the documentation ranges: `192.0.2.x`, `00:11:22:33:44:55`, `/home/som
 ```python
 import app as core
 
-PLUGIN = {"name": "Hello", "version": "1.0.0", "icon": "puzzle"}   # shown in Settings; icon: a name of the dashboard's set;
-                                                                   # "menu": False keeps its pages out of the Settings menu;
-                                                                   # "menu_group" is passed on in GET /api/plugins
+PLUGIN = {"name": "Hello", "version": "1.0.0", "icon": "puzzle",  # icon: a name of the dashboard's set
+          "title": "Hello", "description": "What it is, for the Plug-ins list",
+          "menu_title": "Hello", "menu_expl": "What its page manages",   # its own page in the Settings menu
+          "menu_group": "other", "menu_order": 10}                       # the group of ST_GROUPS and the place in it
+# menu_id names the page (default: the plug-in id); "menu": False keeps its pages out of the Settings menu.
+# Texts are English; their Russian goes into the plug-in's i18n.json (the list reads it also when the plug-in is off).
 ```
 
 | hook | what it does |

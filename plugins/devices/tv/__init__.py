@@ -18,7 +18,14 @@ import app as core
 
 from . import _probe
 
-PLUGIN = {"name": "TV", "version": "1.2.0", "icon": "tv"}
+PLUGIN = {"name": "TV", "version": "1.2.0", "icon": "tv",
+          "title": "TV cards",
+          "description": ("The face of every TV on the dashboard (power, volume, inputs) and the Appliances "
+                          "tab. The TV itself is driven by Samsung, LG, Android TV or IR."),
+          "menu_group": "devices",
+          "menu_order": 60,
+          "menu_title": "TVs",
+          "menu_expl": "Every TV: address, pairing, inputs, apps"}
 
 # the remote's keys, in the order of a remote; the names are the remote layout's (panels widgets.js irKey). No input key:
 # the inputs are the TV's input list, the same on every TV

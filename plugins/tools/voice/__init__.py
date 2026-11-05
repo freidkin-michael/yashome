@@ -20,7 +20,14 @@ from pydantic import Field, ValidationError, field_validator
 
 import app as core
 
-PLUGIN = {"name": "Voice", "version": "0.2.0", "icon": "mic", "menu_group": "devices"}
+PLUGIN = {"name": "Voice", "version": "0.2.0", "icon": "mic",
+          "title": "Voice",
+          "description": ("The house answers by voice: the wake word on the satellites (tablets, "
+                          "ReSpeaker), speech to text, the answer spoken back."),
+          "menu_group": "voice",
+          "menu_order": 10,
+          "menu_title": "Voice",
+          "menu_expl": "Wake word, answers, satellites"}
 TRANSPORT = "voice"
 ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,27}$")
 _cfg: dict = dict(core.cfg_section("voice", {}))

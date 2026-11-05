@@ -20,7 +20,14 @@ from fastapi import HTTPException, Request
 
 import app as core
 
-PLUGIN = {"name": "History", "version": "1.0.0", "icon": "clock"}
+PLUGIN = {"name": "History", "version": "1.0.0", "icon": "clock",
+          "title": "History",
+          "description": ("One timeline of everything that happened and who did it, kept on this computer. "
+                          "Answers why something switched."),
+          "menu_group": "auto",
+          "menu_order": 20,
+          "menu_title": "History",
+          "menu_expl": "Everything that happened in the house, and who did it"}
 
 CATS = {"state": "states", "online": "states", "offline": "states", "command": "commands", "rule": "rules", "watchdog": "rules", "issue": "errors", "solved": "errors", "error": "errors"}
 IGNORE = re.compile(r"^(g\d_.*|linkquality|rssi|wifi.*|uptime|energy|.*_energy|.*_distance|distance|update.*|last_.*|now|current|voltage|power_.*|ip|temperature_calibration)$")

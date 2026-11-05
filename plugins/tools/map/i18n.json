@@ -274,6 +274,8 @@
   "Repeater": "Ретранслятор",
   "Thread router": "Thread-роутер",
   "Thread border router": "Thread бордер-роутер",
-  "a phone and its owner: the room it is in": "телефон и его владелец: комната, где он сейчас"
+  "a phone and its owner: the room it is in": "телефон и его владелец: комната, где он сейчас",
+  "The floor plan with the rooms and every device in its place, live; the rooms of the dashboard come from it.": "План дома с комнатами и каждым устройством на своём месте, вживую; комнаты дашборда берутся из него.",
+  "The plan of the house; tap a room to rename it, pick its thermometer or delete it": "План дома; нажмите на комнату, чтобы переименовать её, выбрать термометр или удалить"
  }
 }

@@ -59,6 +59,7 @@
     "a Matter code: the 11 digits under the QR code, or the text of the QR code (MT:...)": "код Matter: 11 цифр под QR-кодом или текст QR-кода (MT:...)",
     "a commissioning runs already": "подключение уже идёт",
     "no such Matter node": "нет такого узла Matter",
-    "the controller did not remove it: {0}": "контроллер не удалил его: {0}"
+    "the controller did not remove it: {0}": "контроллер не удалил его: {0}",
+    "Matter devices: the controller, the nodes, pairing by code": "Устройства Matter: контроллер, узлы, подключение по коду"
   }
 }

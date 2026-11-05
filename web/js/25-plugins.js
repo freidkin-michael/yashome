@@ -2,7 +2,7 @@
 // A plug-in ships /plugins/<id>/ui.js (+ i18n.json). The dashboard loads every script before the
 // first render; a script registers what it adds. Helpers a plug-in may use are on `Home`.
 const HomePlugins = {
-  list: [], failed: [], off: [], tabs: [], addMenu: [], addFlow: [], cards: [], ruleActions: [], toolbar: [], onReload: [],
+  list: [], failed: [], off: [], about: {}, tabs: [], addMenu: [], addFlow: [], cards: [], ruleActions: [], toolbar: [], onReload: [],
   header: [], onState: [], cardFaces: [], modalSections: [], holds: [], hides: [], settings: [], help: [], ask: [], deviceSettings: [], windows: [],
   ruleTriggers: [], deviceIcons: [], deviceRoutes: [], deviceVia: [], deviceKinds: [], virtuals: [], foldSettings: [],
   register(m){
@@ -203,14 +203,19 @@ async function loadPlugins(){
   let r = {loaded: [], failed: []};
   try{ r = await api('/api/plugins'); }catch(e){ /* a core without plug-ins answers too */ }
   HomePlugins.list = r.loaded || []; HomePlugins.failed = r.failed || []; HomePlugins.off = r.off || [];
-  for(const p of HomePlugins.list){
-    for(const [lang, tbl] of Object.entries(p.i18n || {})){
+  HomePlugins.about = r.about && typeof r.about === 'object' ? r.about : {};
+  const words = d => {                                   // a plug-in's dictionary: words the core and an earlier plug-in have not
+    for(const [lang, tbl] of Object.entries(d || {})){
       if(!/^[a-z]{2}$/.test(lang) || !tbl || typeof tbl !== 'object') continue;
       const dst = I18N[lang] = I18N[lang] || {};
       for(const [k, v] of Object.entries(tbl))
         if(typeof v === 'string' && !(k in dst) && !CORE_WORDS.has(k)
            && !['__proto__', 'constructor', 'prototype'].includes(k)) dst[k] = v;
     }
+  };
+  for(const a of Object.values(HomePlugins.about)) words(a && a.i18n);     // the title of one that is off, in the Plug-ins list
+  for(const p of HomePlugins.list){
+    words(p.i18n);
     HomePlugins._cur = p;                                  // the plug-in whose script registers now
     if(p.ui) await new Promise(res => {
       const sc = document.createElement('script'); sc.src = p.ui + (p.ui_v ? '?v=' + p.ui_v : '');          // the build is in the address: a changed script is never taken from a cache

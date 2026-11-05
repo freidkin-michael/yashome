@@ -33,7 +33,14 @@ from starlette.concurrency import run_in_threadpool
 
 import app as core
 
-PLUGIN = {"name": "IR remotes", "version": "1.0.0", "icon": "ir"}
+PLUGIN = {"name": "IR remotes", "version": "1.0.0", "icon": "ir",
+          "title": "IR remotes",
+          "description": ("Learned infrared and radio remotes sent through ESP blasters: TVs, air "
+                          "conditioners, anything with a remote."),
+          "menu_group": "devices",
+          "menu_order": 50,
+          "menu_title": "IR",
+          "menu_expl": "Blasters, remotes, learning, IR appliances"}
 # what a guest key may read (route paths as written below) and, with no_locks, use (group 1 = a device id)
 GUEST_READ = ("/api/ir/remotes", "/api/ir/appliances")
 GUEST_USE = (r"^/api/ir/remotes/([^/]+)/buttons/[^/]+/send$",)

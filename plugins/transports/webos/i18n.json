@@ -40,6 +40,8 @@
     "{0} is unreadable: pairing is off": "{0} не читается: сопряжение отключено",
     "Fix or remove it, then restart": "Исправьте или удалите его, затем перезапустите",
     "{0}: not paired": "{0}: не сопряжён",
-    "Pair it on the TVs page": "Сопрягите его на странице «Телевизоры»"
+    "Pair it on the TVs page": "Сопрягите его на странице «Телевизоры»",
+    "LG TV": "Телевизор LG",
+    "LG webOS TVs over the network: power, volume, inputs, apps.": "Телевизоры LG webOS по сети: питание, громкость, входы, приложения."
   }
 }

@@ -2,6 +2,7 @@
 """Plug-in discovery and `requires` resolution: one implementation for the backend (app.py), the broker
 accounts (mkpasswd.py), the lint (check_plugins.py) and install/update (tools/envlib.sh runs
 `python3 tools/pluginlib.py dirs|all ...`). Standard library only."""
+import ast
 import re
 import sys
 from pathlib import Path
@@ -58,6 +59,20 @@ def read_after(q: Path) -> list:
         return read_requires(q, "after")
     except ValueError:
         return []
+
+
+def read_meta(q: Path) -> dict:
+    """The PLUGIN dict of q/__init__.py read without importing it (the Settings list names a plug-in that is off);
+    {} when there is none or it is not a plain literal."""
+    try:
+        tree = ast.parse((Path(q) / "__init__.py").read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "PLUGIN" for x in node.targets):
+                v = ast.literal_eval(node.value)
+                return v if isinstance(v, dict) else {}
+    except (OSError, SyntaxError, ValueError, TypeError, RecursionError, MemoryError):
+        pass
+    return {}
 
 
 def requirements(found: list) -> tuple:

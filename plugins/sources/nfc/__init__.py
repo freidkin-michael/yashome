@@ -25,7 +25,14 @@ import app as core
 
 from . import _ntag424, _sdm
 
-PLUGIN = {"name": "NFC", "version": "2.3.0", "icon": "nfc"}
+PLUGIN = {"name": "NFC", "version": "2.3.0", "icon": "nfc",
+          "title": "NFC tags",
+          "description": ("Tags and cards that start rules when a phone taps them (open the door, a scene); "
+                          "forged and used links are refused."),
+          "menu_group": "devices",
+          "menu_order": 80,
+          "menu_title": "NFC tags",
+          "menu_expl": "Tags and cards: what each one starts; add a new one, remove one"}
 
 def _max_counters(new: bytes, old: bytes) -> bytes:
     """Two copies of the counters: the higher one per card (anything unreadable stays as it was)."""

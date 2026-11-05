@@ -11,7 +11,10 @@ from pydantic import Field
 
 import app as core
 
-PLUGIN = {"name": "SwitchBot", "version": "1.0.0", "icon": "lock"}
+PLUGIN = {"name": "SwitchBot", "version": "1.0.0", "icon": "lock",
+          "title": "SwitchBot lock",
+          "description": ("A SwitchBot lock through a Bluetooth bridge on a computer near the door: lock, "
+                          "unlock, battery, door.")}
 
 MODELS = {"lock": "SwitchBot Lock", "lock_pro": "SwitchBot Lock Pro", "lock_ultra": "SwitchBot Lock Ultra"}
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")

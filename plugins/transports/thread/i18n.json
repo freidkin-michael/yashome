@@ -77,6 +77,7 @@
     "New name:": "Новое имя:",
     "TX power {0} dBm": "мощность {0} дБм",
     "the house does not reach its REST; its agent runs (the tunnel?)": "дом не достаёт до его REST; агент работает (туннель?)",
-    "the house cannot reach its REST (the tunnel)": "дом не достаёт до его REST (туннель)"
+    "the house cannot reach its REST (the tunnel)": "дом не достаёт до его REST (туннель)",
+    "The Thread network: border routers, nodes, pairing": "Сеть Thread: пограничные маршрутизаторы, узлы, сопряжение"
   }
 }

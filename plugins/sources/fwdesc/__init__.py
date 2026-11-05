@@ -16,7 +16,10 @@ from pydantic import Field
 
 import app as core
 
-PLUGIN = {"name": "Device descriptions", "version": "0.1.0", "icon": "info"}
+PLUGIN = {"name": "Device descriptions", "version": "0.1.0", "icon": "info",
+          "title": "Device descriptions",
+          "description": ("Reads what a yashGen device says of itself (its channels, its hardware) and "
+                          "checks that no secret is inside.")}
 # what a guest key may read (route paths as written below)
 GUEST_READ = ("/api/devices/{dev_id}/description",)
 

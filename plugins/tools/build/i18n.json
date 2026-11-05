@@ -4,6 +4,7 @@
     "not set": "не задан",
     "ESPHome {0}": "ESPHome {0}",
     "Only needed for ESP firmware": "Нужен только для прошивок ESP",
-    "Settings -> Computers and servers": "Настройки → Компьютеры и серверы"
+    "Settings -> Computers and servers": "Настройки → Компьютеры и серверы",
+    "Compiles the firmware of the house's ESP devices (panels, sensors, blasters) and the Android apps. Needed to make or update firmware.": "Собирает прошивки ESP-устройств дома (панели, датчики, бластеры) и Android-приложения. Нужен, чтобы сделать или обновить прошивку."
   }
 }

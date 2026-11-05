@@ -99,7 +99,7 @@
       btn = document.createElement('button');
       btn.className = 'dlg-btn'; btn.dataset.h = 'open'; btn.style.cssText = 'display:none'; btn.title = i18n('History'); btn.setAttribute('aria-label', i18n('History'));
       btn.innerHTML = '<span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><span class="btn-text">' + esc(i18n('History')) + '</span>';      // a phone: the clock alone
-      btn.onclick = openIt;
+      btn.onclick = () => openIt();       // never the click event as its box (into): that is the dialog
       box.appendChild(btn);
     }}],
     help: [

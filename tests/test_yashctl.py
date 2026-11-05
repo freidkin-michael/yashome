@@ -362,7 +362,7 @@ class AgainstTheRealApp(unittest.TestCase):
         self.assertEqual(self.cli("--json", "rules")[0], 0)
         self.assertEqual(self.cli("--json", "rooms")[0], 0)
         rc, out = self.cli("--json", "plugins")             # other tests leave broken plug-ins: rc may be 1
-        self.assertEqual(sorted(json.loads(out)), ["dirs", "failed", "loaded", "off"])
+        self.assertEqual(sorted(json.loads(out)), ["about", "dirs", "failed", "loaded", "off"])
 
     def test_unknown_device_and_channel(self):
         with self.assertRaises(yashctl.Fail) as e:

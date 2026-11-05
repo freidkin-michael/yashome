@@ -107,6 +107,8 @@
   "card step: check": "проверка",
   "card step: done": "готово",
   "the write was cancelled: the card is left as it was": "запись отменена: карта осталась как была",
-  "Remove the tag": "Убрать метку"
+  "Remove the tag": "Убрать метку",
+  "Tags and cards that start rules when a phone taps them (open the door, a scene); forged and used links are refused.": "Метки и карты, которые запускают правила при касании телефоном (открыть дверь, сценарий); поддельные и использованные ссылки отклоняются.",
+  "Tags and cards: what each one starts; add a new one, remove one": "Метки и карты: что запускает каждая; добавить новую, убрать"
  }
 }

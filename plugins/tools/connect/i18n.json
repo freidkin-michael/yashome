@@ -69,6 +69,8 @@
     "type the code the screen shows": "введите код, который показывает экран",
     "Wall screen": "Настенный экран",
     "This is \"{0}\", bound already to panel {1}. Bind it again?": "Это «{0}», уже привязан к панели {1}. Привязать заново?",
-    "Pairing may still be open: {0}": "Сопряжение может быть ещё открыто: {0}"
+    "Pairing may still be open: {0}": "Сопряжение может быть ещё открыто: {0}",
+    "Add a device": "Добавление устройств",
+    "The one Add window: Zigbee, ESP, tablets and codes found together in one live list, each bound in place.": "Единое окно «Добавить»: Zigbee, ESP, планшеты и коды находятся вместе в одном живом списке и сразу подключаются."
   }
 }

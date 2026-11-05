@@ -533,6 +533,8 @@
     "What this tablet shows: a new panel, or a panel the house has.": "Что показывает этот планшет: новую панель или панель, которая уже есть в доме.",
     "new tablets and screens are not found by themselves": "новые планшеты и экраны не находятся сами",
     "Restart the house; if it stays, the panel finder needs the computer's own network": "Перезапустите дом; если не помогло - поиску панелей нужна сеть самого компьютера",
-    "Not signed in: sign this browser in on the dashboard (Settings -> This screen -> Sign-in -> Another browser) and open the panel from Panels -> Open, or bind this tablet (Panels -> Connect a tablet).": "Нет входа: войди в этом браузере через дашборд (Настройки -> Этот экран -> Вход -> Другой браузер) и открой панель из Панели -> Открыть, или привяжи этот планшет (Панели -> Подключить планшет)."
+    "Not signed in: sign this browser in on the dashboard (Settings -> This screen -> Sign-in -> Another browser) and open the panel from Panels -> Open, or bind this tablet (Panels -> Connect a tablet).": "Нет входа: войди в этом браузере через дашборд (Настройки -> Этот экран -> Вход -> Другой браузер) и открой панель из Панели -> Открыть, или привяжи этот планшет (Панели -> Подключить планшет).",
+    "Tablets and ESP screens on the walls: the layout builder, pairing a tablet, its launcher app and its updates.": "Планшеты и ESP-экраны на стенах: конструктор раскладок, сопряжение планшета, приложение-лаунчер и его обновления.",
+    "Wall panels: layouts and the builder, binding, firmware": "Настенные панели: раскладки и конструктор, привязка, прошивка"
   }
 }

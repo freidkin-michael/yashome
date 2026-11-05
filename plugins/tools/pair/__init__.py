@@ -14,7 +14,10 @@ from fastapi import HTTPException, Request
 
 import app as core
 
-PLUGIN = {"name": "Device pairing", "version": "0.1.0", "icon": "link"}
+PLUGIN = {"name": "Device pairing", "version": "0.1.0", "icon": "link",
+          "title": "Device pairing",
+          "description": ("Gives a yashGen device its own broker account, the Wi-Fi and its update password "
+                          "when it is paired.")}
 
 NODE_RE = re.compile(r"[a-z][a-z0-9_-]{0,27}")          # "dev-" + node must fit the 32 characters of a broker user
 ACCOUNTS = core.plugin_state_file("pair", "mqtt_accounts.json")      # {user, password, topics, read}: what mkpasswd writes at a start

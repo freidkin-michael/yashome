@@ -97,6 +97,9 @@
     "Remove the Matter controller from {0}? Its devices stay paired to its network, kept there in /var/backups; a new controller cannot reach them until they are reset and paired again.": "Удалить контроллер Matter с {0}? Его устройства остаются в его сети, она сохранится там в /var/backups; новый контроллер не достанет их, пока их не сбросят и не подключат заново.",
     "one per house; install it from the computer's card": "один на дом; установите его с карточки компьютера",
     "the house uses the computer it is installed on: there is nothing to pick": "дом использует компьютер, на котором он установлен: выбирать нечего",
-    "one per house: it is on {0} already; remove it there first": "один на дом: он уже на {0}; сначала удалите его там"
+    "one per house: it is on {0} already; remove it there first": "один на дом: он уже на {0}; сначала удалите его там",
+    "Computers and servers": "Компьютеры и серверы",
+    "The house's computers on its network (it logs in to them with its key, sudo works) and the servers on them - build, speech, big model, yashGen: install, remove, use; which TV and HDMI input each one is.": "Компьютеры дома в его сети (дом заходит на них своим ключом, sudo работает) и серверы на них — сборка, речь, большая модель, yashGen: установить, убрать, использовать; какой телевизор и вход HDMI у каждого.",
+    "The computers of the house and its servers on them: build, speech, big model, yashGen; which TV each one is": "Компьютеры дома и серверы на них: сборка, речь, большая модель, yashGen; какой телевизор у каждого"
   }
 }

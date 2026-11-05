@@ -15,7 +15,10 @@ from . import _tv as tv
 from .. import tv as tv_plugin         # the remote's keys (file requires: tv)
 from ..tv import tvbase
 
-PLUGIN = {"name": "Samsung TV", "version": "1.0.0", "icon": "tv", "menu_group": "devices"}
+PLUGIN = {"name": "Samsung TV", "version": "1.0.0", "icon": "tv", "menu_group": "devices",
+          "title": "Samsung TV",
+          "description": ("Samsung TVs (2016 and later) over the network: power by Wake-on-LAN, volume, "
+                          "inputs, apps.")}
 # what a guest key may read (route paths as written below)
 GUEST_READ = ("/api/tizen/tvs/{dev_id}/apps",)
 TRANSPORT = "tizen"

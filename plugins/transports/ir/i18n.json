@@ -286,6 +286,9 @@
     "built into the blaster": "встроены в бластер",
     "learned through another blaster: {0}": "выучен через другой бластер: {0}",
     "offline: check that it has power and Wi-Fi": "не в сети: проверьте питание и Wi-Fi",
-    "The device found on the network that is the blaster; when none is found, the name from its firmware.": "Найденное в сети устройство, которое и есть бластер; если ничего не найдено - имя из его прошивки."
+    "The device found on the network that is the blaster; when none is found, the name from its firmware.": "Найденное в сети устройство, которое и есть бластер; если ничего не найдено - имя из его прошивки.",
+    "Learned infrared and radio remotes sent through ESP blasters: TVs, air conditioners, anything with a remote.": "Выученные ИК- и радиопульты, которые отправляются через ESP-бластеры: телевизоры, кондиционеры, всё, что управляется пультом.",
+    "IR": "ИК",
+    "Blasters, remotes, learning, IR appliances": "Бластеры, пульты, обучение, ИК-приборы"
   }
 }

@@ -22,7 +22,15 @@ from pydantic import ConfigDict, Field
 
 import app as core
 
-PLUGIN = {"name": "Home map", "version": "1.0.0", "icon": "map"}
+PLUGIN = {"name": "Home map", "version": "1.0.0", "icon": "map",
+          "title": "Home map",
+          "description": ("The floor plan with the rooms and every device in its place, live; the rooms of "
+                          "the dashboard come from it."),
+          "menu_id": "rooms",
+          "menu_group": "house",
+          "menu_order": 10,
+          "menu_title": "Home map",
+          "menu_expl": "The plan of the house; tap a room to rename it, pick its thermometer or delete it"}
 
 # The rest of this plug-in is split for reading into parts/NN_<name>.py: core.run_parts runs them here, in PARTS
 # order, in this one namespace (as app.py runs core/*.py), so they share every name and the routes keep their order.

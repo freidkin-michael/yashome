@@ -18,7 +18,10 @@ from starlette.background import BackgroundTask
 
 import app as core
 
-PLUGIN = {"name": "Cameras", "version": "1.0.0", "icon": "camera"}
+PLUGIN = {"name": "Cameras", "version": "1.0.0", "icon": "camera",
+          "title": "Cameras",
+          "description": ("IP cameras on the dashboard and panels, shown through the house so a camera's "
+                          "password never reaches a browser.")}
 
 SECTION = "cameras"
 _RAW = core.cfg_section(SECTION, [])

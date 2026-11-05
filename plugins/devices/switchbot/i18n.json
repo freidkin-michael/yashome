@@ -43,6 +43,7 @@
     "door closed": "дверь закрыта",
     "Found": "Найдено",
     "Is the ESP bridge {1} online and near the lock?": "Включён ли ESP-мост {1} и стоит ли он рядом с замком?",
-    "Delete the lock": "Удалить замок"
+    "Delete the lock": "Удалить замок",
+    "A SwitchBot lock through a Bluetooth bridge on a computer near the door: lock, unlock, battery, door.": "Замок SwitchBot через Bluetooth-мост на компьютере у двери: закрыть, открыть, батарея, дверь."
   }
 }

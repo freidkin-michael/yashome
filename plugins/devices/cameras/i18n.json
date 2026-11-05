@@ -10,6 +10,7 @@
     "The camera gives a black frame: the phone's screen is off or the lens is covered.": "Камера даёт чёрный кадр: экран телефона выключен или объектив закрыт.",
     "Every camera gives a black frame now: the phones' screens are off.": "Все камеры сейчас дают чёрный кадр: экраны телефонов выключены.",
     "Checking the camera…": "Проверяю камеру…",
-    "last frame": "последний кадр"
+    "last frame": "последний кадр",
+    "IP cameras on the dashboard and panels, shown through the house so a camera's password never reaches a browser.": "IP-камеры на дашборде и панелях; картинка идёт через дом, поэтому пароль камеры не попадает в браузер."
   }
 }

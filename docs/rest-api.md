@@ -170,7 +170,7 @@ another screen asks for the code; the new screen types it on its sign-in card.
 ## Plug-ins
 
 ```
-GET    /api/plugins                             {loaded: [{id, name, version, ui, ui_v, i18n, group, requires, icon, menu_group, menu, required_by}], failed: [{id, error}], off: [id], dirs}
+GET    /api/plugins                             {loaded: [{id, name, version, ui, ui_v, i18n, group, requires, icon, menu_group, menu, title?, description?, menu_id?, menu_title?, menu_expl?, menu_order?, required_by}], failed: [{id, error}], off: [id], dirs, about: {id: {title?, description?, i18n}} (off and failed ones)}
 GET    /plugins/{name}/ui.js                    the public files of a loaded plug-in, no token (GET and HEAD)
 GET    /plugins/{name}/i18n.json
 GET    /plugins/{name}/static/{file}            .js .mjs .css .json .png .svg

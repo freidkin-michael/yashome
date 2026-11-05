@@ -4,6 +4,7 @@ entry's control shows on some screen is checked live by tests/ui_sweep.py; the t
 import json
 import re
 from pathlib import Path
+from tools import pluginlib
 from tools.webpage import page as _dashboard_page   # index.html with web/app.css and web/js/*.js inline
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -53,9 +54,11 @@ def _plugin_help() -> dict:
 
 def _settings_titles() -> list:
     core = re.findall(r"\{id: '[a-z]+',[^\n]*?title: '([^']+)'", _block("const ST_SUBJECTS = [", "\n];"))       # the subjects of the menu
+    own = [m["menu_title"] for q in sorted(ROOT.glob("plugins/*/*")) if (q / "__init__.py").is_file()   # a plug-in's own page (PLUGIN)
+           for m in [pluginlib.read_meta(q)] if m.get("menu_title")]
     plug = [t for js in ROOT.glob("plugins/*/*/ui.js")                  # an entry naming no subject has a page of its own
             for b in re.finditer(r"settings: \[\{title: '([^']+)'", js.read_text(encoding="utf-8")) for t in [b.group(1)]]
-    return core + plug
+    return core + own + plug
 
 
 def test_the_ids_are_unique():

@@ -23,7 +23,14 @@ from pydantic import Field
 
 import app as core
 
-PLUGIN = {"name": "Zigbee", "version": "2.0.0", "icon": "network"}
+PLUGIN = {"name": "Zigbee", "version": "2.0.0", "icon": "network",
+          "title": "Zigbee",
+          "description": ("The Zigbee network through zigbee2mqtt: the gateway, pairing and renaming "
+                          "sensors, switches and remotes."),
+          "menu_group": "devices",
+          "menu_order": 20,
+          "menu_title": "Zigbee",
+          "menu_expl": "The gateway, its devices, pairing"}
 TRANSPORT = "z2m"
 NS = "zigbee2mqtt"
 log = core.log

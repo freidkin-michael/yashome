@@ -10,7 +10,10 @@ import time
 
 import app as core
 
-PLUGIN = {"name": "Presence", "version": "2.1.0", "icon": "person"}
+PLUGIN = {"name": "Presence", "version": "2.1.0", "icon": "person",
+          "title": "Who is home",
+          "description": ("Sees which family phones are on the home Wi-Fi: at home or away, arrival and "
+                          "departure for rules. Needs its piece on the host.")}
 
 DEVICE_ID = "presence"
 STALE_DAYS = 4

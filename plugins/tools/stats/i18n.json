@@ -1,5 +1,7 @@
 {
   "ru": {
-    "Stats": "Статистика"
+    "Stats": "Статистика",
+    "Counts": "Счётчики",
+    "Numbers for an outside status page (Homepage): devices online and offline, rules, events a minute. The house does not need it.": "Числа для внешней страницы статуса (Homepage): устройства онлайн и офлайн, правила, события в минуту. Самому дому не нужен."
   }
 }

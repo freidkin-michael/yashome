@@ -24,7 +24,10 @@ from starlette.concurrency import run_in_threadpool
 
 import app as core
 
-PLUGIN = {"name": "Build server", "version": "3.0.0", "icon": "hammer"}
+PLUGIN = {"name": "Build server", "version": "3.0.0", "icon": "hammer",
+          "title": "Build server",
+          "description": ("Compiles the firmware of the house's ESP devices (panels, sensors, blasters) and "
+                          "the Android apps. Needed to make or update firmware.")}
 
 TUNNEL_URL = "http://helper:8795"           # the helper's ssh tunnel to the computer in use (helper README)
 _cfg: dict = dict(core.cfg_section("build", {}))

@@ -248,6 +248,22 @@ class Isolation(unittest.TestCase):
         self.assertIs(app.TRANSPORTS["own1"], mine)
         self.assertIn("own2", app._PLUGIN_ERRORS)
 
+    def test_the_settings_keys_of_plugin_reach_the_dashboard_and_a_failed_one_keeps_its_title(self):
+        meta = ('PLUGIN = {"name": "Fish", "icon": "heart", "title": "Aquarium", "description": "The fish tank", "menu_id": "tank",\n'
+                '          "menu_title": "Tank", "menu_expl": "Water and light", "menu_group": "house", "menu_order": 35}\n')
+        self.assertEqual(self.load(fish=meta), ["fish"])
+        m = next(x for x in app.PLUGINS if x["id"] == "fish")
+        self.assertEqual({k: m.get(k) for k in ("title", "description", "menu_id", "menu_title", "menu_expl", "menu_group", "menu_order", "icon")},
+                         {"title": "Aquarium", "description": "The fish tank", "menu_id": "tank", "menu_title": "Tank",
+                          "menu_expl": "Water and light", "menu_group": "house", "menu_order": 35, "icon": "heart"})
+        d = tempfile.mkdtemp()
+        _pkg(d, "sickfish", meta + "raise RuntimeError('boom')\n",
+             **{"i18n.json": json.dumps({"de": {"Aquarium": "Aquarium (de)", "Tank": "Becken"}})})
+        self.assertEqual(app._load_plugins(pathlib.Path(d), top="t_sickfish"), [])
+        about = app.api_plugins()["about"]
+        self.assertEqual(about["sickfish"], {"title": "Aquarium", "description": "The fish tank", "i18n": {"de": {"Aquarium": "Aquarium (de)"}}})
+        self.assertNotIn("fish", about)                                  # a loaded one says it in its own entry
+
     def test_bad_i18n_is_a_load_error_not_a_crash(self):
         d = tempfile.mkdtemp()
         _pkg(d, "badi18n", "", **{"i18n.json": "[1, 2]"})

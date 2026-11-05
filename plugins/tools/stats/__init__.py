@@ -3,7 +3,10 @@ import time
 
 import app as core
 
-PLUGIN = {"name": "Stats", "version": "1.0.0", "icon": "chart"}
+PLUGIN = {"name": "Stats", "version": "1.0.0", "icon": "chart",
+          "title": "Counts",
+          "description": ("Numbers for an outside status page (Homepage): devices online and offline, "
+                          "rules, events a minute. The house does not need it.")}
 
 
 @core.app.get("/api/stats")

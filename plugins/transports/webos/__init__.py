@@ -15,7 +15,9 @@ from . import _ssap as webos
 from .. import tv as tv_plugin         # the remote's keys (file requires: tv)
 from ..tv import tvbase
 
-PLUGIN = {"name": "LG webOS TV", "version": "1.0.0", "icon": "tv", "menu_group": "devices"}
+PLUGIN = {"name": "LG webOS TV", "version": "1.0.0", "icon": "tv", "menu_group": "devices",
+          "title": "LG TV",
+          "description": "LG webOS TVs over the network: power, volume, inputs, apps."}
 # what a guest key may read (route paths as written below)
 GUEST_READ = ("/api/webos/tvs/{dev_id}/lists",)
 

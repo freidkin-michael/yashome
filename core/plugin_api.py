@@ -12,6 +12,7 @@ PLUGINS_DIR = ROOT / "plugins"
 PLUGINS_EXTRA = ROOT / "plugins-extra"
 PLUGIN_PATHS: dict = {}      # id -> the directory it loaded from (its public files are served from there)
 _PLUGIN_OFF: list = []       # present but not in PLUGINS: listed in Settings as off
+_PLUGIN_ABOUT: dict = {}     # id -> {title, description, i18n} of every plug-in found: one off or failed is named by it
 
 
 def _enabled_plugins() -> "set | None":

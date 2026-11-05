@@ -123,6 +123,8 @@
     "Carbon monoxide": "Угарный газ",
     "Rain": "Дождь",
     "The room the device goes to; with no name typed it is called after the room and what it is (\"Hallway motion sensor\").": "Комната, куда идёт устройство; если имя не введено, оно называется по комнате и тому, что это («Прихожая датчик движения»).",
-    "Pairing may still be open: {0}": "Сопряжение может быть ещё открыто: {0}"
+    "Pairing may still be open: {0}": "Сопряжение может быть ещё открыто: {0}",
+    "The Zigbee network through zigbee2mqtt: the gateway, pairing and renaming sensors, switches and remotes.": "Сеть Zigbee через zigbee2mqtt: шлюз, сопряжение и переименование датчиков, выключателей и пультов.",
+    "The gateway, its devices, pairing": "Шлюз, его устройства, сопряжение"
   }
 }

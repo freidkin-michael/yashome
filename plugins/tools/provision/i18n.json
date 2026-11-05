@@ -73,6 +73,8 @@
     "close": "близко",
     "not far": "недалеко",
     "far": "далеко",
-    "an open -setup AP: not one of the house's nodes": "открытая точка -setup: это не узел дома"
+    "an open -setup AP: not one of the house's nodes": "открытая точка -setup: это не узел дома",
+    "ESP rescue": "Восстановление ESP",
+    "Hands the house Wi-Fi to an ESP device that lost it (it opens its own setup Wi-Fi), so nobody walks there with a phone.": "Передаёт домашний Wi-Fi ESP-устройству, которое его потеряло (оно открывает свою точку настройки), чтобы не идти к нему с телефоном."
   }
 }

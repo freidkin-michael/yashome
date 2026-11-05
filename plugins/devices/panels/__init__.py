@@ -28,7 +28,14 @@ from pydantic import Field, model_validator
 
 import app as core
 
-PLUGIN = {"name": "Wall panels", "version": "2.1.0", "icon": "screen"}
+PLUGIN = {"name": "Wall panels", "version": "2.1.0", "icon": "screen",
+          "title": "Wall panels",
+          "description": ("Tablets and ESP screens on the walls: the layout builder, pairing a tablet, its "
+                          "launcher app and its updates."),
+          "menu_group": "devices",
+          "menu_order": 70,
+          "menu_title": "Panels",
+          "menu_expl": "Wall panels: layouts and the builder, binding, firmware"}
 
 # The rest of this plug-in is split for reading into parts/NN_<name>.py: core.run_parts runs them here, in PARTS
 # order, in this one namespace (as app.py runs core/*.py), so they share every name and the routes keep their order.

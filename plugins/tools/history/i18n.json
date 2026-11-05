@@ -61,6 +61,8 @@
   "Room": "\u041a\u043e\u043c\u043d\u0430\u0442\u0430",
   "Device": "\u0423\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u043e",
   "a rule": "\u043f\u0440\u0430\u0432\u0438\u043b\u043e",
-  "a rule: {0}": "\u043f\u0440\u0430\u0432\u0438\u043b\u043e: {0}"
+  "a rule: {0}": "\u043f\u0440\u0430\u0432\u0438\u043b\u043e: {0}",
+  "One timeline of everything that happened and who did it, kept on this computer. Answers why something switched.": "Единая лента всего, что произошло, и кто это сделал; хранится на этом компьютере. Отвечает на вопрос, почему что-то переключилось.",
+  "Everything that happened in the house, and who did it": "Всё, что случилось в доме, и кто это сделал"
  }
 }

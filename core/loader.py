@@ -26,6 +26,7 @@ def _load_plugins(pdir: "Path | None" = None, top: str = _PLUGIN_PKG) -> list:
         return []
     by_name, why, reqs = {q.name: q for q in found}, plan["why"], plan["reqs"]
     _PLUGIN_OFF.extend(sorted(n for n in by_name if n not in why))
+    _PLUGIN_ABOUT.update({n: _about(pluginlib.read_meta(q), q) for n, q in by_name.items()})
     _sys.modules.setdefault("app", _sys.modules[__name__])   # plug-ins do `import app as core`
     pkg = types.ModuleType(top)
     pkg.__path__ = [str(r) for r in roots]
@@ -71,12 +72,35 @@ def _load_plugins(pdir: "Path | None" = None, top: str = _PLUGIN_PKG) -> list:
                         "i18n": i18n,
                         "group": None if q.parent in dirs else q.parent.name, "requires": reqs[name],
                         "icon": str(meta.get("icon") or ""), "menu_group": str(meta.get("menu_group") or ""), "menu": meta.get("menu") is not False,
-                        "required_by": why.get(name)})
+                        **_meta_view(meta), "required_by": why.get(name)})
         PLUGIN_PATHS[name] = q
         PROVIDED.setdefault(name, mod)      # what it did not narrow with core.provide: its public names (core.use)
         loaded.append(name)
         log.info(f"[plugins] {name} loaded")
     return loaded
+
+
+_META_TEXT = ("title", "description", "menu_id", "menu_title", "menu_expl")    # what Settings shows of a plug-in (docs/plugins.md)
+
+
+def _meta_view(meta: dict) -> dict:
+    """The Settings keys of a PLUGIN dict: its texts (strings only) and menu_order (a number)."""
+    out = {k: meta[k] for k in _META_TEXT if isinstance(meta.get(k), str) and meta[k]}
+    o = meta.get("menu_order")
+    if isinstance(o, (int, float)) and not isinstance(o, bool):
+        out["menu_order"] = o
+    return out
+
+
+def _about(meta: dict, q: Path) -> dict:
+    """A plug-in's title and description with their translations from its i18n.json, read without importing it."""
+    out = {k: v for k, v in _meta_view(meta).items() if k in ("title", "description")}
+    try:
+        d = json.loads((q / "i18n.json").read_text(encoding="utf-8")) if out else {}
+    except (OSError, ValueError):
+        d = {}
+    tr = {lang: {k: v for k, v in t.items() if k in out.values()} for lang, t in (d if isinstance(d, dict) else {}).items() if isinstance(t, dict)}
+    return {**out, "i18n": {lang: t for lang, t in tr.items() if t}}
 
 
 _I18N_SEEN: dict = {}        # plug-in -> (mtime of its i18n.json, the dictionary read then)
@@ -111,10 +135,13 @@ def api_plugins():
         f = PLUGIN_PATHS.get(m["id"], PLUGINS_DIR / m["id"]) / "ui.js"
         m = {**m, "i18n": _plugin_i18n(m)}
         return {**m, "ui_v": int(f.stat().st_mtime)} if m.get("ui") and f.is_file() else m
+    def about(ids):                                  # the title and description of one that is not loaded (the Plug-ins list)
+        return {i: _PLUGIN_ABOUT[i] for i in sorted(ids) if i in _PLUGIN_ABOUT}
     if RESTRICTED:                                    # the public demo tells no paths and no error texts
-        return {"loaded": [ui_v(m) for m in PLUGINS], "failed": [{"id": k} for k in sorted(_PLUGIN_ERRORS)], "off": [], "dirs": []}
+        return {"loaded": [ui_v(m) for m in PLUGINS], "failed": [{"id": k} for k in sorted(_PLUGIN_ERRORS)], "off": [], "dirs": [],
+                "about": about(_PLUGIN_ERRORS)}
     return {"loaded": [ui_v(m) for m in PLUGINS], "failed": [{"id": k, "error": v} for k, v in sorted(_PLUGIN_ERRORS.items())],
-            "off": sorted(_PLUGIN_OFF), "dirs": [str(PLUGINS_DIR), str(PLUGINS_EXTRA)]}
+            "off": sorted(_PLUGIN_OFF), "dirs": [str(PLUGINS_DIR), str(PLUGINS_EXTRA)], "about": about(set(_PLUGIN_OFF) | set(_PLUGIN_ERRORS))}
 
 
 def plugin_asset(name: str, path: str):

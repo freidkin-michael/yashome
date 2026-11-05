@@ -15,7 +15,11 @@ from fastapi import HTTPException, Request
 
 import app as core
 
-PLUGIN = {"name": "Matter", "version": "1.0.0", "icon": "network"}
+PLUGIN = {"name": "Matter", "version": "1.0.0", "icon": "network",
+          "menu_group": "devices",
+          "menu_order": 40,
+          "menu_title": "Matter",
+          "menu_expl": "Matter devices: the controller, the nodes, pairing by code"}
 
 ROLE = "matter"
 TRANSPORT = "matter"

@@ -44,6 +44,7 @@
     "A found device": "Найденное устройство",
     "Its setup network, who hears it and how loud, its MAC (red: not an Espressif one, maybe a fake network). A tap puts its name into Setup network.": "Его сеть настройки, кто его слышит и насколько громко, его MAC (красный: не Espressif, возможно, поддельная сеть). Нажатие подставляет имя в «Сеть настройки».",
     "A found device is paired by the loudest relay that heard it (the house computer last), a typed one by the house computer: its setup network, the Wi-Fi, its own account and an update password; about a minute.": "Найденное устройство привязывает самый громкий ретранслятор, который его слышал (компьютер дома последним), введённое вручную - компьютер дома: сеть настройки, Wi-Fi, своя учётка и пароль обновления; около минуты.",
-    "open the pairing window first": "сначала откройте окно привязки"
+    "open the pairing window first": "сначала откройте окно привязки",
+    "Gives a yashGen device its own broker account, the Wi-Fi and its update password when it is paired.": "Выдаёт устройству yashGen при сопряжении его собственный аккаунт брокера, Wi-Fi и пароль обновления."
   }
 }

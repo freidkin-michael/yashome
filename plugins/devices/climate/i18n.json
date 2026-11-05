@@ -27,6 +27,8 @@
     "The room's thermometer: {0}": "Термометр комнаты: {0}",
     "the AC is in no room": "кондиционер не в комнате",
     "no reading now": "нет показаний",
-    "no sensor in {0}": "в комнате «{0}» нет датчика"
+    "no sensor in {0}": "в комнате «{0}» нет датчика",
+    "Air conditioners": "Кондиционеры",
+    "The card and the remote of an air conditioner: power, temperature, mode, fan; it can show the room's thermometer.": "Карточка и пульт кондиционера: питание, температура, режим, вентилятор; может показывать термометр комнаты."
   }
 }

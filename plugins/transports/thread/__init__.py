@@ -19,7 +19,11 @@ from pydantic import Field
 
 import app as core
 
-PLUGIN = {"name": "Thread", "version": "1.0.0", "icon": "network"}
+PLUGIN = {"name": "Thread", "version": "1.0.0", "icon": "network",
+          "menu_group": "devices",
+          "menu_order": 30,
+          "menu_title": "Thread",
+          "menu_expl": "The Thread network: border routers, nodes, pairing"}
 
 ROLE = "thread"
 REST_HOST = "helper"               # the helper's tunnels: helper:<SLOT_PORT + slot> -> that router's 127.0.0.1:8081

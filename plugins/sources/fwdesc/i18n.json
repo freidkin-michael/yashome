@@ -10,6 +10,7 @@
     "Device descriptions": "Описания устройств",
     "secret check on the nodes' secrets file": "проверка подписи по файлу секретов узлов",
     "the nodes' secrets file is not readable: {0}": "файл секретов узлов не читается: {0}",
-    "Point ESPHOME_SECRETS in .env at that file": "Укажите этот файл в ESPHOME_SECRETS в .env"
+    "Point ESPHOME_SECRETS in .env at that file": "Укажите этот файл в ESPHOME_SECRETS в .env",
+    "Reads what a yashGen device says of itself (its channels, its hardware) and checks that no secret is inside.": "Читает, что устройство yashGen сообщает о себе (каналы, железо), и проверяет, что в этом нет секретов."
   }
 }
