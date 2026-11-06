@@ -167,6 +167,11 @@ device by the host name (`POST /api/esphome/add`, the name asked), then it is ma
 device's name and opens its card, where a Thread section gives its role and links. A house device that is a Thread
 router gets a "T" mark on the home map (`window.MapMarks`, `GET /api/thread/marks`).
 
+The last list is kept in `plugin-state/thread/nodes.json`. After a restart of the house it stands in, stale, until the first
+fresh read: the home map gets its bare routers from it (`core.MAP_THINGS`, no online state), the Nodes page shows it with a
+line saying so. The first check (20 s after the start) reads the list. A main router that restarted too holds only itself
+until its first device collection: such a list replaces a longer kept one only when the next collection is due.
+
 ## Pairing
 
 Add -> Thread (or Settings -> Devices -> Thread -> Pairing; owner only), one button: hold the device's button 5 s (it

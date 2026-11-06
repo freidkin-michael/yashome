@@ -1211,6 +1211,95 @@ def test_after_a_restart_the_kept_node_list_names_the_routers_at_once_as_stale(m
     assert "stale" not in me._view()["nodes"][0] and me._kept_nodes()[0]["ext"] == "aaaabbbbccccdddd"
 
 
+def _restarted(net, monkeypatch, tmp_path):
+    """A house just started on the two up routers, its last list on disk: the main router, a bare relay and the kitchen."""
+    monkeypatch.setattr(me, "NODES_FILE", tmp_path / "nodes.json")
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    net.otbrs[2].dataset, net.otbrs[2].state = NET_A, "router"
+    row = {"name": None, "router": True, "border_router": False, "device": None, "role": "router"}
+    me._keep_nodes([dict(row, ext=EXT_DELL, border_router=True), dict(row, ext=EXT_BENCH), dict(row, ext=EXT_KITCHEN)])
+    monkeypatch.setattr(me, "_nodes", {"list": [], "ts": None, "asked": 0.0, "kept": me._kept_nodes()})
+    return [f"thread:{EXT_DELL}", f"thread:{EXT_BENCH}", f"thread:{EXT_KITCHEN}"]
+
+
+def test_the_startup_task_reads_the_node_list_at_its_first_check_not_a_collection_later(net, monkeypatch, tmp_path):
+    """A house restart alone: the router still has its collection, so the first check (20 s after the start) ends the stale list."""
+    _restarted(net, monkeypatch, tmp_path)
+    net.otbrs[1].devices = [_dev(EXT_DELL, "threadBorderRouter", state="leader"), _dev(EXT_BENCH)]
+    slept = []
+
+    class Stop(BaseException):
+        pass
+
+    def sleep(s):
+        slept.append(s)
+        if len(slept) == 2:
+            raise Stop
+
+    monkeypatch.setattr(me.time, "sleep", sleep)
+    assert me._loop in core.STARTUP_TASKS
+    with pytest.raises(Stop):
+        me._loop()
+    assert slept == [20, me.CHECK_S]
+    assert sorted(r["id"] for r in me._map_things()) == [f"thread:{EXT_DELL}", f"thread:{EXT_BENCH}"] and me._map_things()[0]["online"] is True
+    assert sorted(n["ext"] for n in me._kept_nodes()) == [EXT_DELL, EXT_BENCH]
+
+
+def test_a_main_router_that_holds_only_itself_after_its_start_leaves_the_kept_list_standing(net, monkeypatch, tmp_path):
+    """The computer restarted with its router: until the first collection it answers only itself, which is no read of the
+    network. The map keeps the routers (stale), the file keeps them for a next restart, the collection is asked at once."""
+    ids = _restarted(net, monkeypatch, tmp_path)
+    me.tick()
+    assert me._nodes["ts"] is None and me._nodes["asked"] > 0
+    assert any(c[:2] == ("POST", "/api/actions") and "updateDeviceCollectionTask" in c[3] for c in net.otbrs[1].calls)
+    assert sorted(r["id"] for r in me._map_things()) == ids and all(r["online"] is None for r in me._map_things())
+    assert len(me._kept_nodes()) == 3 and all(n["stale"] for n in me._view()["nodes"])
+    net.otbrs[1].devices = [_dev(EXT_DELL, "threadBorderRouter", state="leader"), _dev(EXT_BENCH), _dev(EXT_KITCHEN)]     # the collection came
+    me.tick()
+    assert me._nodes["ts"] and sorted(r["id"] for r in me._map_things()) == ids and me._map_things()[0]["online"] is True
+    assert not any(n.get("stale") for n in me._view()["nodes"])
+
+
+def test_a_network_that_really_is_one_router_ends_the_stale_list_when_the_next_collection_is_due(net, monkeypatch, tmp_path):
+    """The kept routers are gone for good: the list of one is taken after one whole collection time, never held for ever."""
+    _restarted(net, monkeypatch, tmp_path)
+    me.tick()
+    assert me._nodes["ts"] is None
+    me._nodes["asked"] -= me.NODES_S - 30                        # still inside that time
+    me.tick()
+    assert me._nodes["ts"] is None
+    me._nodes["asked"] -= 30
+    me.tick()
+    assert me._nodes["ts"] and [n["ext"] for n in me._kept_nodes()] == [EXT_DELL]
+
+
+def test_a_house_with_a_kept_list_of_one_takes_the_first_read_at_once(net, monkeypatch, tmp_path):
+    """Nothing to lose: one router kept, one router read."""
+    _restarted(net, monkeypatch, tmp_path)
+    me._nodes["kept"] = me._nodes["kept"][:1]
+    me.tick()
+    assert me._nodes["ts"]
+
+
+def test_after_the_first_fresh_read_the_list_follows_the_router_even_down_to_itself(net, monkeypatch, tmp_path):
+    """The hold is for the time after a start only: once the house has read the network, a shorter list is what it reads."""
+    _restarted(net, monkeypatch, tmp_path)
+    net.otbrs[1].devices = [_dev(EXT_DELL, "threadBorderRouter", state="leader"), _dev(EXT_BENCH)]
+    me.tick()
+    assert len(me._nodes["list"]) == 2
+    net.otbrs[1].devices = [_dev(EXT_DELL, "threadBorderRouter", state="leader")]
+    me.tick()
+    assert [n["ext"] for n in me._nodes["list"]] == [EXT_DELL] and [n["ext"] for n in me._kept_nodes()] == [EXT_DELL]
+
+
+def test_the_nodes_page_says_a_kept_list_is_not_a_fresh_read_in_both_languages():
+    """_view marks each kept node stale; the page tells it once, above the list."""
+    text = "The list from before the restart: the house has not read the nodes yet."
+    ui = (Path(me.__file__).parent / "ui.js").read_text(encoding="utf-8")
+    assert re.search(r"v\.nodes\.some\(n => n\.stale\) \? `<div class=\"bindcaption\">\$\{esc\(i18n\('" + re.escape(text), ui) and "stale + v.nodes.map(row)" in ui
+    assert json.loads((Path(me.__file__).parent / "i18n.json").read_text(encoding="utf-8"))["ru"][text]
+
+
 
 # ---- each router's settings: what its installer is given, nothing left to the image ----
 DELL_RADIO = "usb-Nordic_Semiconductor_ASA_Yashome_Thread_RCP_B96B1655B5A14C86-if00"

@@ -689,13 +689,19 @@ def _ask_diagnostics(slot: int, devs: list, main_ext: str) -> None:
         _rest(slot, "POST", "/api/actions", {"data": tasks}, ctype=JSONAPI, accept=JSONAPI)
 
 
+def _only_itself(devs: list, now: float) -> bool:
+    """A router that just started holds only itself until its first device collection: no read of the network. Before the
+    first fresh read the kept list stands then, until the next collection is due (a network that really is one router)."""
+    return len(devs) == 1 and not _nodes["ts"] and len(_nodes.get("kept") or []) > 1 and now - (_nodes["asked"] or now) < NODES_S
+
+
 def _read_nodes(main: dict, now: float) -> None:
     """Every check: the node list from what the main router has; every NODES_S a new device collection, the check after
     it the diagnostics of the routers it found."""
     slot = main["slot"]
     devs = nodes_from(_json(slot, "/api/devices", JSONAPI), _json(slot, "/api/diagnostics", JSONAPI), _srp_names(), _router_names())
     with _lock:
-        if devs:
+        if devs and not _only_itself(devs, now):
             _nodes.update(list=devs, ts=now)
             _keep_nodes(devs)
         stage = _nodes.get("stage")

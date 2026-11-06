@@ -175,7 +175,8 @@
           <div>${title} <span class="bindcaption">${esc(nodeInfo(n))}</span>${d ? ` <span data-st="${esc(d.id)}"></span>` : ''}</div>${links ? `<div class="bindcaption">${esc(links)}</div>` : ''}</div>
           ${act ? `<div style="flex:none">${act}</div>` : ''}</div>`;
       };
-      box.innerHTML = v.nodes.length ? v.nodes.map(row).join('')
+      const stale = v.nodes.some(n => n.stale) ? `<div class="bindcaption">${esc(i18n('The list from before the restart: the house has not read the nodes yet.'))}</div>` : '';
+      box.innerHTML = v.nodes.length ? stale + v.nodes.map(row).join('')
         : `<div class="bindcaption">${esc(i18n('No Thread nodes seen yet (the list is read every 5 minutes).'))}</div>`;
       box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => Home.openDevice(b.dataset.open));
       box.querySelectorAll('[data-ren]').forEach(b => b.onclick = async () => {        // a bare router's own name: the map shows it too
