@@ -2,9 +2,11 @@
 screens bind by their code, builds go through safe mode before the upload."""
 import json
 import os
+import pathlib
 import re
 import sys
 import time
+import types
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,6 +18,10 @@ esp = sys.modules["yashome_plugins.panels._esp"]
 PORT = esp._port
 HOUSE = {"Authorization": "Bearer " + os.environ["DASHBOARD_TOKEN"]}
 _REAL_BROKER = esp._broker
+
+
+SIZES = ["RAM:   [===       ]  35.0% (used 119455 bytes from 341760 bytes)",
+         "Flash: [==        ]  20.0% (used 1627731 bytes from 8126464 bytes)"]     # as a real compile prints them
 
 
 class FakeBuild:
@@ -35,7 +41,7 @@ class FakeBuild:
     def job(self, jid):
         n = self.calls[jid] = self.calls.get(jid, 0) + 1
         if jid not in self.released:
-            return {"state": "compiling" if n == 1 else "ready", "progress": 50, "log": []}
+            return {"state": "compiling" if n == 1 else "ready", "progress": 50, "log": SIZES}
         return {"state": self.end, "progress": 100, "log": []}
 
     def release(self, jid, abort=False):
@@ -257,6 +263,35 @@ def test_missing_secrets_are_named(house, monkeypatch):
 def test_the_hardware_list_comes_from_the_profiles():
     hw = {h["hw"]: h for h in TestClient(core.app).get("/api/panels/hw", headers=HOUSE).json()}
     assert {"waveshare7", "onx35"} <= set(hw) and (hw["onx35"]["w"], hw["onx35"]["h"]) == (480, 320)
+    assert hw["onx35"]["pages_max"] == 3 and hw["waveshare7"]["pages_max"] == hw["knob128"]["pages_max"] == 1     # no key = 1
+
+
+@pytest.mark.parametrize("text,want", [("", 1), ("pages_max: 3\n", 3), ("pages_max: 0\n", None), ("pages_max: x\n", None),
+                                       ("pages_max: true\n", None)])
+def test_a_profile_may_raise_its_page_limit(monkeypatch, tmp_path, text, want):
+    src = (me._esp.gen.PROFILES_DIR / "onx35.yaml").read_text(encoding="utf-8").replace("pages_max: 3\n", "")
+    (tmp_path / "onx35.yaml").write_text(text + src, encoding="utf-8")
+    monkeypatch.setattr(me._esp.gen, "PROFILES_DIR", tmp_path)
+    if want is None:
+        with pytest.raises(ValueError, match="pages_max"):
+            me._esp.gen.load_profile("onx35")
+    else:
+        assert me._esp.gen.profiles()["onx35"]["pages_max"] == want
+
+
+def test_one_page_changes_neither_what_a_screen_gets_nor_its_firmware(monkeypatch):
+    sent = []
+    monkeypatch.setattr(me, "_layouts", {})
+    monkeypatch.setattr(me, "_publish", lambda name: sent.append(json.dumps(me._layouts[name], sort_keys=True)))
+    monkeypatch.setattr(me, "_save_layouts", lambda: None)
+    w = {"id": "c", "type": "clock", "x": 0, "y": 0, "w": 90, "h": 40}
+    c = TestClient(core.app)
+    base = {"hw": "onx35", "w": 480, "h": 320}
+    assert c.put("/api/panels/one/layout", json={**base, "widgets": [w]}, headers=HOUSE).status_code == 200
+    plain = me._esp.gen.generate("one", json.loads(sent[-1]))
+    assert c.put("/api/panels/one/layout", json={**base, "widgets": [{**w, "page": "a"}], "pages": [{"id": "a", "name": "Home"}]},
+                 headers=HOUSE).status_code == 200
+    assert sent[0] == sent[-1] and me._esp.gen.generate("one", json.loads(sent[-1])) == plain
 
 
 
@@ -465,7 +500,7 @@ class _Builder:
         self.states, self.released = list(states), []
 
     def job(self, jid):
-        return {"state": self.states.pop(0) if len(self.states) > 1 else self.states[0]}
+        return {"state": self.states.pop(0) if len(self.states) > 1 else self.states[0], "log": SIZES}
 
     def release(self, jid, abort=False):
         self.released.append((jid, abort))
@@ -644,3 +679,191 @@ def test_the_house_sends_the_screens_words_in_its_language_once_per_change(house
     monkeypatch.setitem(core._house, "lang", "ru")
     esp.words_tick()
     assert len(cli.sent) == 2 and json.loads(cli.sent[1][1])["net_wifi"] != "No Wi-Fi"                # the language changed
+
+
+def _pages_yaml(hw="onx35", rotation=None):
+    """A panel of three pages with a dimmer on the second and nothing on the third, parsed the way esphome reads it (tags kept out)."""
+    lay = {"hw": hw, "w": 480, "h": 320, "pages": [{"id": "a", "name": "Home"}, {"id": "b", "name": "\u041a\u0443\u0445\u043d\u044f"}, {"id": "c", "name": "Empty"}],   # i18n: a Russian page name
+           "widgets": [{"id": "one", "type": "label", "text": "One", "x": 10, "y": 50, "w": 200, "h": 60, "page": "a"},
+                       {"id": "plain", "type": "label", "text": "No page", "x": 10, "y": 120, "w": 200, "h": 60},
+                       {"id": "dim", "type": "dimmer", "x": 10, "y": 50, "w": 200, "h": 60, "page": "b",
+                        "cmd_topic": "panel/pg/lamp/set", "dim_topic": "panel/pg/lamp/level", "state_topic": "panel/pg/lamp/state"}]}
+    if rotation is not None:
+        lay["rotation"] = rotation
+    return me._esp.gen.generate("pg", lay)["main.yaml"].decode()
+
+
+def test_each_page_is_an_lvgl_page_and_the_status_is_over_them_all():
+    y = _pages_yaml()
+    top, pages = y[y.index("  top_layer:"):y.index("  pages:")], y[y.index("  pages:"):y.index("- id: ota_page")]
+    assert re.findall(r"- id: (\w+)\n", pages) == ["main_page", "page_2", "page_3"]
+    first, second, third = re.split(r"- id: \w+\n", pages)[1:]
+    assert "id: w_one" in first and "id: w_plain" in first and "id: w_dim" in second and "widgets:" not in third
+    for wid in ("st_wifi", "st_link", "w_motion_dot", "brand_ic", "pg_b1", "pg_b2", "pg_b3"):
+        assert f"id: {wid}\n" in top and f"id: {wid}\n" not in pages
+    assert top.index("id: pg_b3") < top.index("id: net_ban")               # the no-link banner stays on top
+    glyphs = json.loads(re.search(r"id: f_pg, .*glyphs: (\[.*\]) }", y)[1])
+    assert set("Home\u041a\u0443\u0445\u043d\u044fEmpty. ") == set(glyphs)            # a name's letters, and the dots of a long one   # i18n: a Russian page name
+
+
+def test_a_tap_opens_a_page_and_the_idle_comes_back_to_the_first():
+    y = _pages_yaml()
+    for n, pid in ((1, "main_page"), (2, "page_2"), (3, "page_3")):
+        click = y[y.index(f"id: pg_b{n}\n"):]
+        click = click[click.index("on_click:"):click.index("widgets:")]
+        assert f"lvgl.page.show: {pid}" in click and f"id(g_page) = {n};" in click and "script.execute: page_mark" in click
+    assert "id(g_page) != 1 && millis() - id(g_touch_t) > 120000" in y and "id(g_touch_t) = millis();" in y
+
+
+def test_a_dimmer_takes_touches_only_on_its_page():
+    assert "if (id(g_page) == 2 && tx >= 10 &&" in _pages_yaml() and "if (id(g_page) == 2 && tx >= 10 &&" in _pages_yaml(rotation=180)
+
+
+def test_an_ota_is_left_alone_by_the_names_and_the_idle():
+    y = _pages_yaml()
+    begin = y[y.index("on_begin:"):y.index("on_progress:")]
+    assert all(f"lvgl.widget.hide: pg_b{n}" in begin for n in (1, 2, 3)) and "id(g_page) = 1;" in begin
+
+
+def test_names_stay_between_the_brand_zone_and_the_status():
+    gen = me._esp.gen
+    y = _pages_yaml()
+    xs = [int(x) for x in re.findall(r"id: pg_b\d\n\s+x: (\d+)", y)]
+    ws = [int(x) for x in re.findall(r"id: pg_b\d\n\s+x: \d+\n\s+y: 3\n\s+width: (\d+)", y)]
+    assert xs[0] >= gen.RESET_BTN[2] and xs[-1] + ws[-1] <= 480 - gen.STATUS_W and xs == sorted(xs)
+
+
+def test_a_one_page_panel_has_no_page_machinery_and_the_dots_follow_the_wifi_text():
+    y = me._esp.gen.generate("one", {"hw": "onx35", "w": 480, "h": 320, "widgets": [
+        {"id": "d", "type": "dimmer", "x": 10, "y": 50, "w": 200, "h": 60, "cmd_topic": "panel/one/lamp/set"}]})["main.yaml"].decode()
+    assert not re.search(r"g_page|pg_b|page_2|f_pg|g_touch_t", y)
+    pages = y[y.index("  pages:"):y.index("- id: ota_page")]
+    assert "id: st_wifi" in pages and "width: SIZE_CONTENT" in pages and "width: 118" not in pages
+    assert "lv_obj_align_to(id(st_link), id(st_wifi)" in y and "lv_obj_align_to(id(w_motion_dot), id(st_link)" in y
+
+
+def test_a_widget_on_a_page_the_layout_has_not_is_no_firmware():
+    with pytest.raises(ValueError, match="page"):
+        me._esp.gen.generate("x", {"hw": "onx35", "w": 480, "h": 320, "pages": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}],
+                                   "widgets": [{"id": "l", "type": "label", "text": "x", "x": 0, "y": 50, "w": 90, "h": 40, "page": "z"}]})
+
+
+def test_pages_saved_through_the_server_reach_the_firmware(monkeypatch):
+    monkeypatch.setattr(me, "_layouts", {})
+    monkeypatch.setattr(me, "_publish", lambda name: None)
+    monkeypatch.setattr(me, "_save_layouts", lambda: None)
+    w = {"id": "c", "type": "label", "text": "x", "x": 0, "y": 50, "w": 90, "h": 40, "page": "b"}
+    r = TestClient(core.app).put("/api/panels/wall/layout", headers=HOUSE, json={"hw": "onx35", "w": 480, "h": 320, "widgets": [w],
+                                 "pages": [{"id": "a", "name": "One"}, {"id": "b", "name": "Two"}]})
+    assert r.status_code == 200
+    y = me._esp.gen.generate("wall", me._layouts["wall"])["main.yaml"].decode()
+    assert "id: page_2" in y and "id: w_c" in y[y.index("id: page_2"):y.index("id: ota_page")]
+
+
+@pytest.mark.parametrize("hw,code", [("onx35", 400), ("android", 200)])
+def test_a_dollar_in_a_page_name_is_refused_where_esphome_would_read_it(monkeypatch, hw, code):
+    monkeypatch.setattr(me, "_layouts", {"wall": {"hw": hw, "w": 480, "h": 320, "widgets": []}})
+    monkeypatch.setattr(me, "_publish", lambda name: None)
+    monkeypatch.setattr(me, "_save_layouts", lambda: None)
+    r = TestClient(core.app).put("/api/panels/wall/layout", headers=HOUSE, json={"w": 480, "h": 320, "widgets": [],
+                                 "pages": [{"id": "a", "name": "$name"}, {"id": "b", "name": "Two"}]})
+    assert r.status_code == code
+    assert code == 200 or r.json()["detail"] == "page name: no $ on an ESP screen"
+
+
+@pytest.mark.parametrize("name,code", [("Кухня", 200), ("Café №1", 200), ("שלום", 400), ("\U0001f600", 400)])     # i18n
+def test_a_page_name_holds_only_letters_of_the_screens_font(monkeypatch, name, code):
+    monkeypatch.setattr(me, "_layouts", {"wall": {"hw": "onx35", "w": 480, "h": 320, "widgets": []}})
+    monkeypatch.setattr(me, "_publish", lambda n: None)
+    monkeypatch.setattr(me, "_save_layouts", lambda: None)
+    r = TestClient(core.app).put("/api/panels/wall/layout", headers=HOUSE, json={"w": 480, "h": 320, "widgets": [],
+                                 "pages": [{"id": "a", "name": name}, {"id": "b", "name": "Two"}]})
+    assert r.status_code == code
+    assert code == 200 or "font" in r.json()["detail"]
+
+
+def test_the_builder_and_the_server_agree_on_the_letters():
+    html = (pathlib.Path(esp.HERE) / "static" / "builder.html").read_text()
+    js = re.compile(re.search(r"const PAGE_LETTERS=/\^(.+?)\$/;", html)[1])
+    assert all(bool(js.fullmatch(chr(c))) == bool(esp.gen.PAGE_NAME_LETTERS.fullmatch(chr(c))) for c in range(0x3000))
+
+
+def test_the_server_names_the_page_names_that_will_not_fit(monkeypatch):
+    monkeypatch.setattr(me, "_layouts", {"wall": {"hw": "onx35", "w": 320, "h": 480, "widgets": []}})
+    monkeypatch.setattr(me, "_publish", lambda n: None)
+    monkeypatch.setattr(me, "_save_layouts", lambda: None)
+    pages = [{"id": "a", "name": "Abc"}, {"id": "b", "name": "Abcd"}, {"id": "c", "name": "Гостиная комната"}]     # i18n
+    r = TestClient(core.app).put("/api/panels/wall/layout", headers=HOUSE, json={"w": 320, "h": 480, "widgets": [], "pages": pages})
+    assert r.json()["names_cut"] == ["Abcd", "Гостиная комната"]       # 3 names at 320 wide: 34 px each     # i18n
+    r = TestClient(core.app).put("/api/panels/wall/layout", headers=HOUSE, json={"w": 480, "h": 320, "widgets": [], "pages": pages})
+    assert r.json()["names_cut"] == ["Гостиная комната"]               # at 480: 88 px each     # i18n
+
+
+@pytest.mark.parametrize("log,word", [(SIZES, None), ([], "does not say"), (SIZES[:1], "does not say"),
+                                      ([SIZES[0], "Flash: (used 8000000 bytes from 8126464 bytes)"], "partition"),
+                                      (["RAM: (used 300000 bytes from 341760 bytes)", SIZES[1]], "static RAM")])
+def test_a_firmware_flashes_only_when_its_size_is_known_and_fits(log, word):
+    why = esp._too_big(log)
+    assert why is None if word is None else word in why
+
+
+def test_a_firmware_too_big_never_restarts_the_screen(monkeypatch):
+    monkeypatch.setattr(esp, "_save_jobs", lambda: None)
+    rec = {"id": "j1", "phase": "compiling"}
+    monkeypatch.setitem(esp._jobs, "p8", rec)
+    monkeypatch.setattr(esp, "_port", lambda *a: pytest.fail("the screen was touched"))
+    b = _Builder(["ready"])
+    b.job = lambda jid: {"state": "ready", "log": ["RAM: (used 300000 bytes from 341760 bytes)", SIZES[1]]}
+    cli = Cli()
+    monkeypatch.setattr(core, "mqtt_client", cli)
+    esp._watch("p8", rec, "192.0.2.9", b, "panel/p8/safe_mode/command")
+    assert rec["phase"] == "error" and "static RAM" in rec["error"] and b.released == [("j1", True)] and cli.sent == []
+
+
+def test_low_memory_reaches_health_only_when_it_lasts_and_is_fresh(monkeypatch):
+    monkeypatch.setattr(me, "_layouts", {"wall": {"hw": "onx35", "widgets": []}})
+    monkeypatch.setattr(esp, "_heap", {})
+    monkeypatch.setattr(esp, "_arp", lambda: {"x": 1})
+    now = [1000.0]
+    monkeypatch.setattr(esp.time, "time", lambda: now[0])
+    rows = lambda: [r for r in esp._health() if r["id"].startswith("panel-heap")]      # noqa: E731
+    esp._on_mqtt(["panel", "wall", "heap_free"], b"20000.00", True)
+    assert esp._heap == {}                                             # a retained value says nothing about now
+    esp._on_mqtt(["panel", "wall", "heap_free"], b"20000.00", False)
+    esp._on_mqtt(["panel", "wall", "heap_block"], b"50000.00", False)
+    assert rows() == []
+    now[0] += esp.HEAP_LOW_S
+    esp._on_mqtt(["panel", "wall", "heap_free"], b"20000.00", False)
+    assert len(rows()) == 1
+    now[0] += esp.HEAP_FRESH_S
+    assert rows() == []                                                # it went quiet
+    esp._on_mqtt(["panel", "wall", "heap_free"], b"90000.00", False)
+    assert esp._heap["wall"]["low"] is None and rows() == []
+    for bad in (b"nonsense", b"nan", b"inf"):
+        esp._on_mqtt(["panel", "wall", "heap_block"], bad, False)
+        assert esp._heap["wall"]["heap_block"] == 50000.0
+
+
+def test_low_memory_waits_for_both_readings(monkeypatch):
+    monkeypatch.setattr(me, "_layouts", {"wall": {"hw": "onx35", "widgets": []}})
+    monkeypatch.setattr(esp, "_heap", {})
+    monkeypatch.setattr(esp, "_arp", lambda: {"x": 1})
+    now = [1000.0]
+    monkeypatch.setattr(esp.time, "time", lambda: now[0])
+    esp._on_mqtt(["panel", "wall", "heap_free"], b"20000.00", False)
+    now[0] += esp.HEAP_LOW_S
+    esp._on_mqtt(["panel", "wall", "heap_free"], b"20000.00", False)
+    assert not [r for r in esp._health() if r["id"].startswith("panel-heap")]        # no "largest block 0 KB"
+    esp._on_mqtt(["panel", "wall", "heap_block"], b"50000.00", False)
+    assert [r["args"][2] for r in esp._health() if r["id"].startswith("panel-heap")] == ["49"]
+
+
+def test_a_deleted_panel_takes_its_paired_account_along(house, monkeypatch):
+    me._layouts["p9"] = {"hw": "onx35", "w": 480, "h": 320, "widgets": []}
+    asked = []
+    real = core.use
+    monkeypatch.setattr(core, "use", lambda n: types.SimpleNamespace(revoke_panel=asked.append) if n == "pair" else real(n))
+    assert TestClient(core.app).delete("/api/panels/p9", headers=HOUSE).status_code == 200 and asked == ["p9"]
+    monkeypatch.setattr(core, "use", lambda n: None if n == "pair" else real(n))
+    me._layouts["p9"] = {"hw": "onx35", "w": 480, "h": 320, "widgets": []}
+    assert TestClient(core.app).delete("/api/panels/p9", headers=HOUSE).status_code == 200      # the pair plug-in may be off

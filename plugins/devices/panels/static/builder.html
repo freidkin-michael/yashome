@@ -37,6 +37,14 @@
   .palette .ttl, .props .ttl { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); margin:4px 0; }
   .palette button { text-align:left; }
   .stagewrap { flex:none; }
+  #pageTabs { display:flex; align-items:center; gap:4px; margin-bottom:6px; }
+  #pageTabs[hidden] { display:none; }
+  #pageTabs button, #pageTabs input { height:34px; box-sizing:border-box; }
+  .ptab { flex:0 1 auto; min-width:0; max-width:190px; padding:0 12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+          background:var(--tile); color:var(--fg); border:1px solid var(--line); border-radius:6px; cursor:pointer; user-select:none; touch-action:none; }
+  .ptab.on { background:var(--acc); border-color:var(--acc2); }
+  .ptab.drag { position:relative; z-index:2; opacity:.75; }
+  #pageTabs input { width:150px; min-width:0; }
   #limitNote { padding:8px 16px; background:var(--panel, #1b2130); color:var(--mut); font-size:13px; }
   #narrow { position:fixed; left:0; top:0; z-index:50; background:var(--bg); display:flex; flex-direction:column; align-items:center;
             justify-content:center; gap:12px; padding:24px; text-align:center; }
@@ -145,12 +153,13 @@
     <div class="muted"><span id="canvasHint"></span><br><span id="paletteTips"></span></div>
   </div>
 
-  <div class="stagewrap"><div id="stage"></div><div id="rowList" class="rowlist" hidden></div></div>
+  <div class="stagewrap"><div id="pageTabs" hidden></div><div id="stage"></div><div id="rowList" class="rowlist" hidden></div></div>
 
   <div class="props hidden" id="props">
     <div class="ttl" data-t>Properties</div>
     <div class="sect">
     <div class="fld"><label title="Changing the type keeps position, size and binding" data-t>Type</label><select id="ptype"></select></div>
+    <div class="fld" id="ppageRow"><label title="Moves the widget to another page of this panel" data-t>Page</label><select id="ppage"></select></div>
     <div class="fld" id="prcvRow"><label title="The computer or player this touchpad controls" data-t>Touchmouse</label><select id="prcv"></select></div>
     <div class="fld" id="pwmodeRow"><label title="What to show: auto by the tile size" data-t>Weather</label>
       <select id="pwmode"><option value="auto" data-t>auto by size</option><option value="now" data-t>now only</option><option value="hours" data-t>now + hours</option><option value="days" data-t>now + days</option><option value="both" data-t>now + hours + days</option></select></div>
@@ -256,7 +265,8 @@ function fitStage(){
   const side = (pal ? pal.offsetWidth : 140) + (props && props.offsetWidth ? props.offsetWidth : 330) + 2 * 18;
   let availW = innerWidth - 28 - 4 - side - 24;                       // 24: a scrollbar and rounding: never a sideways scroll
   if(availW < 320) availW = innerWidth - 28 - 4;                       // the panes wrap: the canvas gets a row of its own
-  const availH = Math.max(240, innerHeight - (head ? head.offsetHeight : 120) - 28 - 4);
+  const tabs = document.getElementById('pageTabs');
+  const availH = Math.max(240, innerHeight - (head ? head.offsetHeight : 120) - 28 - 4 - (tabs.offsetHeight ? tabs.offsetHeight + 6 : 0));
   SCALE = Math.max(0.25, Math.min(availW / curW, availH / curH, 1.5));
   stage.style.width = (curW*SCALE)+'px'; stage.style.height = (curH*SCALE)+'px';
   document.getElementById('panelW').value = curW;
@@ -328,8 +338,8 @@ const uid = t => t+'_'+Math.random().toString(36).slice(2,7);
 // AFTER a change and compared with the previous one, so empty actions do not enter
 // the history. Property fields are caught by delegation on #props: input -> delayed
 // (typing and colour dragging become one step), change -> at once.
-let undoStack=[], redoStack=[], histBase='[]', histTimer=null, dirty=false;
-const serialize = () => JSON.stringify(layout);
+let undoStack=[], redoStack=[], histBase='{"w":[],"p":[]}', histTimer=null, dirty=false;
+const serialize = () => JSON.stringify({w:layout, p:pages});
 function setDirty(v){
   dirty=v;
   const b=document.getElementById('save'); if(b) b.classList.toggle('dirty',v);
@@ -355,13 +365,133 @@ function stepHistory(from,to){
   clearTimeout(histTimer); histTimer=null;
   to.push(histBase);
   histBase=from.pop();
-  layout=JSON.parse(histBase);
-  if(!layout.some(w=>w.id===sel)) sel=null;  // the selected widget's creation was undone
-  setDirty(true); render(); selectWidget(sel); updateHistButtons();
+  const before=layout, snap=JSON.parse(histBase);
+  layout=snap.w; pages=snap.p;
+  if(!pages.some(p=>p.id===curPage)) curPage=pages.length ? pages[0].id : null;
+  const changed=layout.find(w=>JSON.stringify(w)!==JSON.stringify(before.find(o=>o.id===w.id)));
+  if(changed && changed.page) curPage=changed.page;   // the step is seen on its own page
+  if(!shown().some(w=>w.id===sel)) sel=null;  // the selected widget's creation was undone
+  setDirty(true); renderTabs(); render(); selectWidget(sel); updateHistButtons();
 }
 const undo = ()=> stepHistory(undoStack, redoStack);
 const redo = ()=> stepHistory(redoStack, undoStack);
 window.addEventListener('beforeunload', e=>{ if(dirty){ e.preventDefault(); e.returnValue=''; } });
+
+// ---- Pages -----------------------------------------------------------------
+// pages is empty on a one-page panel, as stored. With 2+ every widget carries its page, so reordering moves no widget
+// (a widget without one would be on whichever page is first). The tabs have their own redraw: render() runs every 30 s
+// from refreshLive and must not take a rename field or a dragged tab away.
+let pages = [], curPage = null, panelPagesMax = {}, pageDelArm = 0;
+const onPage = w => !pages.length || w.page === curPage;
+const shown = () => layout.filter(onPage);
+function pagesMax(){ const n = panelPagesMax[curPanel]; return n != null ? n : (hwEntry(panelHw[curPanel]) || {}).pages_max || 1; }
+function usePages(list){
+  pages = list && list.length > 1 ? list : [];
+  curPage = pages.length ? pages[0].id : null;
+  for(const w of layout) if(pages.length && !w.page) w.page = pages[0].id;
+  renderTabs();
+}
+function showPage(id){
+  curPage = id;
+  if(!shown().some(w=>w.id===sel)) selectWidget(null);
+  renderTabs(); render();
+}
+function pageName(n){ while(pages.some(p=>p.name.toLowerCase()===T('Page {0}', n).toLowerCase())) n++; return T('Page {0}', n); }
+function addPage(){
+  if(pages.length >= pagesMax()) return;
+  if(!pages.length){
+    pages = [{id:uid('p'), name:T('Page {0}', 1)}];
+    layout.forEach(w=>{ w.page = pages[0].id; });
+  }
+  const p = {id:uid('p'), name:pageName(pages.length + 1)};
+  pages.push(p); showPage(p.id); commit();
+}
+function deletePage(){
+  const i = pages.findIndex(p=>p.id===curPage), gone = pages[i], n = shown().length;
+  layout = layout.filter(w=>w.page!==gone.id);
+  pages.splice(i, 1);
+  if(pages.length < 2){ pages = []; layout.forEach(w=>{ delete w.page; }); }
+  showPage(pages.length ? pages[Math.max(0, i - 1)].id : null); commit();
+  setStatus(T('Page "{0}" deleted with {1} widgets; Undo brings them back', gone.name, n));
+}
+const PAGE_LETTERS=/^[ -~\u00a0-\u017f\u0391-\u03a1\u03a3-\u03ce\u0400-\u0486\u0488-\u0513\u2013\u2014\u2018-\u201e\u2022\u2026\u20ac\u2116]*$/;   // i18n: gen.py PAGE_NAME_LETTERS
+function pageNameFault(v){     // an ESP screen: ESPHome reads $ as a variable, and its font has only these letters
+  if(panelHw[curPanel]==='android') return '';
+  if(v.includes('$')) return T('A page name on this screen cannot hold $');
+  return PAGE_LETTERS.test(v) ? '' : T('This screen has no such letter: use Latin or Cyrillic');
+}
+function renamePage(tab, p){
+  const f = document.createElement('input'), wide = tab.offsetWidth + 'px'; let done = false;
+  f.maxLength = 16; f.value = p.name; f.style.width = wide;
+  const finish = keep=>{
+    if(done) return; done = true;
+    const v = f.value.trim();
+    if(keep && v && v !== p.name){
+      const fault = pageNameFault(v);
+      if(fault) setStatus(fault, true);
+      else if(pages.some(o=>o!==p && o.name.toLowerCase()===v.toLowerCase())) setStatus(T('A page with this name is already here'), true);
+      else p.name = v;
+    }
+    // the other tabs stay, and in their places for a moment: a press that closed the field goes on to its tap
+    tab.textContent = p.name; tab.style.width = wide; f.replaceWith(tab); commit();
+    setTimeout(()=>{ tab.style.width = ''; }, 500);
+  };
+  f.onkeydown = e=>{ if(e.key==='Enter') finish(true); else if(e.key==='Escape') finish(false); };
+  f.onblur = ()=>finish(true);
+  tab.replaceWith(f); f.focus(); f.select();
+}
+// One press: a short one opens the page, or renames the open one; dragged sideways it moves the tab
+function pressTab(e, tab, p){
+  const x0 = e.clientX; let moved = false;
+  tab.setPointerCapture(e.pointerId);
+  tab.onpointermove = m=>{
+    if(!moved && Math.abs(m.clientX - x0) < 8) return;
+    moved = true; tab.classList.add('drag'); tab.style.transform = `translateX(${m.clientX - x0}px)`;
+  };
+  tab.onpointercancel = ()=>renderTabs();
+  tab.onpointerup = ()=>{
+    tab.onpointermove = tab.onpointerup = tab.onpointercancel = null;
+    if(!moved){ p.id===curPage ? renamePage(tab, p) : showPage(p.id); return; }
+    const mid = b=>b.left + b.width / 2, at = mid(tab.getBoundingClientRect());
+    const to = [...tab.parentElement.querySelectorAll('.ptab')].filter(t=>t!==tab && mid(t.getBoundingClientRect()) < at).length;
+    pages.splice(pages.indexOf(p), 1); pages.splice(to, 0, p);
+    renderTabs(); commit();
+  };
+}
+function renderTabs(){
+  const box = document.getElementById('pageTabs'), was = box.offsetHeight;
+  box.innerHTML = ''; box.hidden = !pages.length && pagesMax() < 2;
+  if(!box.hidden){
+    for(const p of pages.length ? pages : [{id:null, name:T('Page {0}', 1)}]){
+      const t = document.createElement('button');
+      t.className = 'ptab' + (p.id===curPage ? ' on' : ''); t.textContent = p.name; t.dataset.id = p.id || '';
+      if(pages.length){ t.title = T('Tap to open, tap again to rename, drag to reorder'); t.onpointerdown = e=>pressTab(e, t, p); }
+      box.appendChild(t);
+    }
+    if(pages.length < pagesMax()){
+      const a = document.createElement('button');
+      a.id = 'pageAdd'; a.className = 'ghost'; a.textContent = '+'; a.title = T('Add a page'); a.onclick = addPage;
+      box.appendChild(a);
+    }
+    if(pages.length){
+      const d = document.createElement('button'), p = pages.find(o=>o.id===curPage), idle = '\u{1F5D1}';
+      d.id = 'pageDel'; d.className = 'ghost danger'; d.textContent = idle; d.title = T('Delete this page and its widgets');
+      pageDelArm = 0;
+      d.onclick = ()=>{                          // two clicks in 5 s, as a panel's delete
+        if(Date.now() > pageDelArm){
+          pageDelArm = Date.now() + 5000;
+          d.textContent = T('Delete?');           // the whole question is in the status line: a phone has no room for it here
+          setStatus(T('Really delete "{0}" and its {1} widgets?', p.name, shown().length), true);
+          setTimeout(()=>{ if(pageDelArm && Date.now() >= pageDelArm){ d.textContent = idle; setStatus(''); } }, 5100);
+          return;
+        }
+        deletePage();
+      };
+      box.appendChild(d);
+    }
+  }
+  if(box.offsetHeight !== was){ fitStage(); render(); }
+}
 
 // ---- Actions on the selected widget ----------------------------------------
 function duplicateWidget(){
@@ -575,7 +705,7 @@ function curTitle(){ const v=(document.getElementById('panelTitle').value||'').t
 function curRotation(){ const v=document.getElementById('panelRot').value; return v===''?undefined:+v; }
 function layoutBody(){
   if(isKnob()) layout.forEach((w,i)=>{ w.x=0; w.y=34+44*i; w.w=240; w.h=40; });
-  const o={w:curW,h:curH,widgets:layout,title:curTitle()};
+  const o={w:curW,h:curH,widgets:layout,pages,title:curTitle()};
   if(pendingHw[curPanel]) o.hw=pendingHw[curPanel]; const r=curRotation(); if(r!==undefined) o.rotation=r;
   if(panelHw[curPanel]==='android'){ const v=document.getElementById('barTm').value; o.bar = v ? [{type:'touchmouse', receiver:v}] : []; }
   return o; }
@@ -601,6 +731,7 @@ async function loadPanels(){
   panelHw = Object.fromEntries(panels.map(p=>[p.name, p.hw||'waveshare7']));
   panelCaps = Object.fromEntries(panels.map(p=>[p.name, p.caps||{}]));
   panelCan = Object.fromEntries(panels.map(p=>[p.name, p.can||[]]));
+  panelPagesMax = Object.fromEntries(panels.map(p=>[p.name, p.pages_max]));
   sel.innerHTML = panels.map(p=>`<option value="${escapeHtml(p.name)}">${escapeHtml(panelOptText(p.name))}</option>`).join('');
   const want = new URLSearchParams(location.search).get('panel');
   // opened over the dashboard's settings (?embed=1): its own way back to the list of panels
@@ -609,12 +740,12 @@ async function loadPanels(){
     back.hidden = false;
     back.onclick = () => parent.postMessage({type: 'panel-builder-close'}, location.origin);
   }
-  if(want && !panels.some(p=>p.name===want)){ curPanel=null; sel.value=''; layout=[]; render(); setStatus(T('Unknown panel: {0}', want), true); }
+  if(want && !panels.some(p=>p.name===want)){ curPanel=null; sel.value=''; layout=[]; usePages([]); render(); setStatus(T('Unknown panel: {0}', want), true); }
   else if(panels.length){ curPanel = want || panels[0].name; sel.value=curPanel; await loadLayout().catch(e=> setStatus(T('Layout did not load: {0}', e.message), true)); }
-  else { curPanel=null; layout=[]; render(); }
+  else { curPanel=null; layout=[]; usePages([]); render(); }
 }
 async function loadLayout(){
-  if(!curPanel){ layout=[]; render(); return; }
+  if(!curPanel){ layout=[]; usePages([]); render(); return; }
   const o = await api('GET','/api/panels/'+encodeURIComponent(curPanel)+'/layout');
   curW = o.w||800; curH = o.h||480; layout = o.widgets||[];
   document.getElementById('panelTitle').value = o.title || curPanel;
@@ -632,7 +763,7 @@ async function loadLayout(){
     else if(w.font==='btn'){ w.font='text'; if(w.size==null) w.size=26; if(w.fit==null) w.fit=false; }
     else if(w.font==='clock' && w.fit==null){ w.fit=true; }
   }
-  applyHwProfile();
+  applyHwProfile(); usePages(o.pages);
   sel=null; fitStage(); render(); selectWidget(null);
   resetHistory();
   refreshLive();
@@ -723,6 +854,7 @@ function addWidget(type){
   d.w = Math.min(d.w, curW); d.h = Math.min(d.h, curH - statusTop());
   const [x, y] = freeSpot(d.w, d.h);
   const w = Object.assign({id:uid(type),type,x,y}, d);
+  if(curPage) w.page = curPage;
   layout.push(w); render(); selectWidget(w.id); commit();
 }
 // The first grid spot, one step in from the edges and below the status bar, where a new
@@ -731,10 +863,10 @@ function addWidget(type){
 const brandCorner = () => Math.round(Math.max(14, curH / 26) * 1.6) + 4;   // the view's icon and its margin
 function freeSpot(ww, hh){
   const st = gridStep(), C = statusTop();
-  const hit = (x,y)=> layout.some(o=> x<o.x+o.w && o.x<x+ww && y<o.y+o.h && o.y<y+hh);
+  const here = shown(), hit = (x,y)=> here.some(o=> x<o.x+o.w && o.x<x+ww && y<o.y+o.h && o.y<y+hh);
   for(let y=Math.ceil(C/st)*st; y+hh<=curH; y+=st) for(let x=st; x+ww<=curW; x+=st) if(!hit(x,y)) return [x,y];
   let x=st, y=C;
-  while(layout.some(o=> o.x===x && o.y===y) && x+20+ww<=curW && y+20+hh<=curH){ x+=20; y+=20; }
+  while(here.some(o=> o.x===x && o.y===y) && x+20+ww<=curW && y+20+hh<=curH){ x+=20; y+=20; }
   return [Math.max(0, Math.min(curW-ww, x)), Math.max(C, Math.min(curH-hh, y))];
 }
 
@@ -827,7 +959,7 @@ function moveRow(i,dir){
 function render(){
   if(isKnob()){ renderRows(); return; }
   stage.querySelectorAll('.w').forEach(n=>n.remove());
-  for(const w of layout){
+  for(const w of shown()){
     const el=document.createElement('div'); el.className='w'+(w.id===sel?' sel':''); el.dataset.id=w.id;
     el.style.left=(w.x*SCALE)+'px'; el.style.top=(w.y*SCALE)+'px';
     el.style.width=(w.w*SCALE)+'px'; el.style.height=(w.h*SCALE)+'px';
@@ -1007,6 +1139,9 @@ function syncProps(){
       `<option value="${escapeHtml(w.type)}">${escapeHtml(T('{0} (as is)', w.type))}</option>`);
   }
   document.getElementById('ptype').value=w.type;
+  document.getElementById('ppageRow').style.display = pages.length ? '' : 'none';
+  document.getElementById('ppage').innerHTML = pages.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+  if(pages.length) document.getElementById('ppage').value = w.page;
   pfit.checked=widgetFit(w); psize.value=w.size||''; psize.disabled=widgetFit(w);
   ppad.value=(w.pad!=null?w.pad:8);
   pbg.value=w.bg||'#232a36'; pfg.value=w.fg||'#ffffff'; paccent.value=w.accent||'#177a75';
@@ -1426,6 +1561,7 @@ document.addEventListener('keydown',e=>{
   pr.addEventListener('change', commit);
   pr.addEventListener('click', e=>{ if(e.target.closest('button')) commit(); });
 }
+document.getElementById('ppage').onchange=e=>{ const w=cur(); if(!w) return; w.page=e.target.value; showPage(w.page); selectWidget(w.id); };   // the widget stays in view; #props commits
 document.getElementById('undo').onclick=undo;
 document.getElementById('redo').onclick=redo;
 document.getElementById('dup').onclick=duplicateWidget;
@@ -1443,7 +1579,11 @@ document.getElementById('save').onclick=async()=>{
   try{
     setStatus(T('Saving')+'\u2026');
     const r=await api('PUT','/api/panels/'+encodeURIComponent(curPanel)+'/layout',layoutBody());
-    setStatus('\u2713 '+T('Saved: {0} widgets, {1}', r.widgets, r.w+'\u00D7'+r.h));
+    const under=layout.filter(w=>w.y<statusTop()).length;   // the status row, and with pages the names, lie over them
+    const cut=(r.names_cut||[]).length;                     // the server counts them: it knows the screen's room
+    setStatus('\u2713 '+T('Saved: {0} widgets, {1}', r.widgets, r.w+'\u00D7'+r.h)
+      +(under?' \u00B7 '+T('{0} under the status row: move them down', under):'')
+      +(cut?' \u00B7 '+T('Page names that will end in dots on this screen: {0}', cut):''), !!(under||cut));
     setDirty(false); delete pendingHw[curPanel];
     panelTitles[curPanel]=curTitle();
     const o=[...document.getElementById('panelSel').options].find(o=>o.value===curPanel); if(o) o.textContent=panelOptText(curPanel);

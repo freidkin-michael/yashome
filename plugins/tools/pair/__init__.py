@@ -684,6 +684,13 @@ def pair_list(request: Request):
             "moved": [{"node": n, "ts": r.get("ts"), "device": r.get("device") or _device_for(n)} for n, r in sorted((_load(MOVED) or {}).items())]}
 
 
+def revoke_panel(node: str) -> bool:
+    """A deleted panel's account dev-<node> goes with it: nothing would ever use it again. A device of the same name stays."""
+    if any(a.get("user") == f"dev-{node}" and a.get("kind") == "panel" for a in _load(ACCOUNTS) or []):
+        return revoke(node, unpair=False)         # the panels plug-in clears its retained topics itself
+    return False
+
+
 @core.app.delete("/api/pair/{node}")
 def pair_revoke(node: str, request: Request):
     core.house_token_only(request)

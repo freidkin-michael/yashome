@@ -417,6 +417,10 @@
     "It needs the host's network": "Ему нужна сеть хоста",
     "no heartbeat for over 10 min": "нет сигнала больше 10 мин",
     "Is the tablet on, with the panel launcher running?": "Включён ли планшет и запущен ли лаунчер панели?",
+    "another app is in front of the panel": "поверх панели открыто другое приложение",
+    "The launcher brings itself back after 5 minutes; if it stays, look at the tablet": "Лаунчер вернётся сам через 5 минут; если этого не случилось, посмотрите на планшет",
+    "free memory is low: {1} KB, largest block {2} KB": "мало свободной памяти: {1} КБ, наибольший блок {2} КБ",
+    "Take widgets or a page off this panel and flash it": "Уберите с панели виджеты или страницу и прошейте её",
     "Build the app": "Собрать приложение",
     "not built yet": "ещё не собрано",
     "building": "собирается",
@@ -536,6 +540,20 @@
     "Restart the house; if it stays, the panel finder needs the computer's own network": "Перезапустите дом; если не помогло - поиску панелей нужна сеть самого компьютера",
     "Not signed in: sign this browser in on the dashboard (Settings -> This screen -> Sign-in -> Another browser) and open the panel from Panels -> Open, or bind this tablet (Panels -> Connect a tablet).": "Нет входа: войди в этом браузере через дашборд (Настройки -> Этот экран -> Вход -> Другой браузер) и открой панель из Панели -> Открыть, или привяжи этот планшет (Панели -> Подключить планшет).",
     "Tablets and ESP screens on the walls: the layout builder, pairing a tablet, its launcher app and its updates.": "Планшеты и ESP-экраны на стенах: конструктор раскладок, сопряжение планшета, приложение-лаунчер и его обновления.",
-    "Wall panels: layouts and the builder, binding, firmware": "Настенные панели: раскладки и конструктор, привязка, прошивка"
+    "Wall panels: layouts and the builder, binding, firmware": "Настенные панели: раскладки и конструктор, привязка, прошивка",
+    "Page": "Страница",
+    "Page {0}": "Страница {0}",
+    "Moves the widget to another page of this panel": "Переносит виджет на другую страницу этой панели",
+    "Page \"{0}\" deleted with {1} widgets; Undo brings them back": "Страница \"{0}\" удалена, виджетов на ней: {1}. Кнопка «Отменить» вернёт всё обратно",
+    "A page with this name is already here": "Страница с таким именем уже есть",
+    "Tap to open, tap again to rename, drag to reorder": "Нажмите, чтобы открыть, ещё раз, чтобы переименовать, перетащите, чтобы поменять порядок",
+    "Delete?": "Удалить?",
+    "{0} under the status row: move them down": "Под строкой статуса виджетов: {0}. Сдвиньте их вниз",
+    "Page names that will end in dots on this screen: {0}": "Имён страниц, которые на этом экране оборвутся многоточием: {0}",
+    "A page name on this screen cannot hold $": "В имени страницы на этом экране нельзя использовать $",
+    "This screen has no such letter: use Latin or Cyrillic": "На этом экране нет такой буквы: используйте латиницу или кириллицу",
+    "Add a page": "Добавить страницу",
+    "Delete this page and its widgets": "Удалить страницу и её виджеты",
+    "Really delete \"{0}\" and its {1} widgets?": "Точно удалить \"{0}\"? Виджетов на ней: {1}"
   }
 }

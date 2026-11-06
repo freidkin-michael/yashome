@@ -19,7 +19,7 @@ core.OPEN_PATHS.update({"/panel-view", "/panel-view.html", "/panel-builder"})
 
 from . import _apkinfo  # noqa: E402
 from . import _esp  # noqa: E402  the ESP side needs everything above
-_HW.update({k: {**{key: v[key] for key in ("label", "kind", "chip", "w", "h", "can")}, "firmware": True}
+_HW.update({k: {**{key: v[key] for key in ("label", "kind", "chip", "w", "h", "can", "pages_max")}, "firmware": True}
             for k, v in _esp.gen.profiles().items()})
 
 

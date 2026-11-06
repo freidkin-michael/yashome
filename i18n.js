@@ -885,6 +885,8 @@ const I18N = {
     "check the family-bridge container and Firebase": "проверь контейнер family-bridge и Firebase",
     "the helper that finds new panels on the network": "помощник, который находит новые панели в сети",
     "make update restarts it": "make update перезапустит его",
+    "a panel sends its free memory every 10 seconds": "панель сообщает о свободной памяти каждые 10 секунд",
+    "the launcher keeps the panel in front of other apps": "лаунчер держит панель поверх других приложений",
     "this panel reports every few minutes while it is on": "эта панель отчитывается раз в несколько минут, пока включена",
     "is the tablet on, with the panel app running?": "включён ли планшет и запущено ли приложение панели?",
     "the host piece that watches the phones on the Wi-Fi": "часть на хосте, которая следит за телефонами в Wi-Fi",

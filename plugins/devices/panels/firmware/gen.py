@@ -160,6 +160,12 @@ for _t in STRINGS.values():
 
 RESET_BTN = (0, 0, 36, 36)      # hold the brand icon RESET_HOLD_S s -> factory reset
 RESET_HOLD_S = 10
+PAGE_IDLE_MS = 120000           # 2+ pages: this long without a touch brings the first page back
+PAGE_NAMES_X = RESET_BTN[2] + 4     # the names start right of the brand icon's hold zone...
+STATUS_W = 140                  # ...and end left of Wi-Fi at 100 %, the link dot and the motion dot
+PAGE_CHAR_PX = 11               # Roboto 500 at 20 px: Latin and Cyrillic words measured 9.7-11.1 px a letter
+PAGE_NAME_LETTERS = re.compile("[ -~\u00a0-\u017f\u0391-\u03a1\u03a3-\u03ce\u0400-\u0486\u0488-\u0513"     # i18n
+                               "\u2013\u2014\u2018-\u201e\u2022\u2026\u20ac\u2116]*")     # i18n: all in Roboto, read from its cmap
 BRAND_PX = 30
 RESET_ZONE = (RESET_BTN[0], RESET_BTN[0] + RESET_BTN[2],
               RESET_BTN[1], RESET_BTN[1] + RESET_BTN[3])
@@ -915,7 +921,7 @@ GEN_KEYS = {"substitutions", "esphome", "logger", "button", "script", "ota", "wi
             "safe_mode", "globals", "debug", "sensor", "mqtt", "text_sensor", "time", "font", "image",
             "i2c", "binary_sensor", "lvgl", "interval", "touchscreen", "api"}
 LIST_KEYS = ("i2c", "sensor", "binary_sensor", "interval")
-PROFILE_KEYS = {"label", "kind", "chip", "native", "rotation", "console", "lvgl_buffer", "can",
+PROFILE_KEYS = {"label", "kind", "chip", "native", "rotation", "console", "lvgl_buffer", "can", "pages_max",
                 "yaml", "lists", "touch", "options"}
 
 
@@ -941,6 +947,9 @@ def load_profile(hw):
     unknown = set(prof) - PROFILE_KEYS
     if unknown:
         raise ValueError(f"profile {hw}: unknown keys {sorted(unknown)}")
+    pm = prof.get("pages_max", 1)
+    if isinstance(pm, bool) or not isinstance(pm, int) or pm < 1:
+        raise ValueError(f"profile {hw}: pages_max must be an int of at least 1")
     if prof["kind"] != "canvas":
         raise ValueError(f"profile {hw}: kind {prof['kind']!r} is not supported by this generator (needs canvas)")
     nat = prof["native"]
@@ -969,7 +978,7 @@ def _knob():
 
 
 def profiles():
-    """{hw: {label, kind, chip, w, h, can}} for every profile; w/h at the default rotation."""
+    """{hw: {label, kind, chip, w, h, can, pages_max}} for every profile; w/h at the default rotation, no pages_max = 1."""
     out = {}
     for hw in list_profiles():
         prof = load_profile(hw)
@@ -977,7 +986,7 @@ def profiles():
         if int(prof.get("rotation") or 0) % 180 == 90:
             nw, nh = nh, nw
         out[hw] = {"label": prof["label"], "kind": prof["kind"], "chip": prof.get("chip"), "w": nw, "h": nh,
-                   "can": list(prof.get("can") or [])}
+                   "can": list(prof.get("can") or []), "pages_max": prof.get("pages_max", 1)}
     return out
 
 
@@ -1115,6 +1124,17 @@ class _Ctx:
     def of(self, wtype):
         return [w for w in self.widgets if w["type"] == wtype]
 
+    def page_no(self, w):
+        """Which page a widget is on, from 1; a widget without one is on the first."""
+        return 1 + [p["id"] for p in self.pages].index(w.get("page", self.pages[0]["id"]))
+
+    def screens(self):
+        """[(LVGL page id, its widgets)]: the first page is main_page on any panel."""
+        if not self.pages:
+            return [("main_page", self.widgets)]
+        return [("main_page" if n == 1 else f"page_{n}", [w for w in self.widgets if self.page_no(w) == n])
+                for n in range(1, len(self.pages) + 1)]
+
 
 def _gen(name, layout, prof, hw, starter, service_key=None):
     g = _Ctx(name, layout, prof, hw, starter, service_key)
@@ -1131,6 +1151,11 @@ def _prepare(g):
     # camera/voice are Android-panel widgets: LVGL has no camera or microphone
     g.widgets = [] if g.starter else [w for w in layout.get("widgets", []) if w.get("type") not in ("camera", "voice")]
     check_topics(g.name, g.widgets)
+    g.pages = [] if g.starter or len(layout.get("pages") or []) < 2 else layout["pages"]
+    ids = [p["id"] for p in g.pages]
+    for w in g.widgets if g.pages else ():
+        if w.get("page", ids[0]) not in ids:
+            raise ValueError(f"widget {w.get('id')}: page {w.get('page')!r} is not on this panel")
     nat_w, nat_h = prof["native"]["w"], prof["native"]["h"]
     rot = layout.get("rotation", prof.get("rotation", 0))
     try:
@@ -1236,6 +1261,13 @@ def _scripts(g):
     A("      - light.turn_on: backlight")
     A("      - delay: %dms" % (RESET_HOLD_S * 1000 - 2300))
     A("      - button.press: btn_factory_reset")
+    if g.pages:
+        A("  - id: page_mark")
+        A("    then:")
+        A("      - lambda: |-")
+        for n in range(1, len(g.pages) + 1):
+            A(f"          lv_obj_set_style_bg_opa(id(pg_b{n}), id(g_page) == {n} ? LV_OPA_COVER : LV_OPA_TRANSP, 0);")
+            A(f"          lv_obj_set_style_text_color(id(pg_l{n}), lv_color_hex(id(g_page) == {n} ? 0xE6EAF0 : 0x8A93A3), 0);")
 
 
 def _ota_wifi(g):
@@ -1248,6 +1280,10 @@ def _ota_wifi(g):
     # Flash writes block the main loop, so LVGL never redraws on its own: show the
     # OTA page and force each redraw. MQTT is dropped, it only competes for buffers.
     A("        - lvgl.page.show: ota_page")
+    for n in range(1, len(g.pages) + 1):                # the names are over every page: a tap must not leave this one
+        A(f"        - lvgl.widget.hide: pg_b{n}")
+    if g.pages:
+        A("        - lambda: 'id(g_page) = 1;'")       # 1: nothing to come back from
     A("        - light.turn_on: backlight")
     A("        - lambda: 'lv_refr_now(NULL);'")
     A("        - mqtt.disable:")
@@ -1310,6 +1346,9 @@ def _globals(g):
                   "  - { id: g_dim_wl%d, type: int, restore_value: no, initial_value: '0' }" % i,
                   "  - { id: g_dim_wo%d, type: bool, restore_value: no, initial_value: 'true' }" % i,
                   "  - { id: g_dim_off%d, type: bool, restore_value: no, initial_value: 'false' }" % i]
+    if g.pages:
+        lines += ["  - { id: g_page, type: int, restore_value: no, initial_value: '1' }",
+                  "  - { id: g_touch_t, type: uint32_t, restore_value: no, initial_value: '0' }"]
     lines += word_globals(SCREEN_WORDS)
     if g.wx:
         lines.append("  - { id: g_wx, type: 'std::map<int, std::string>', restore_value: no }")
@@ -1349,6 +1388,8 @@ sensor:
             lv_label_set_text(id(st_wifi), buf);
             uint32_t c = q >= 60 ? 0x3CC2B8 : (q >= 35 ? 0xFFC34D : 0xFF6B6B);
             lv_obj_set_style_text_color(id(st_wifi), lv_color_hex(c), 0);
+            lv_obj_align_to(id(st_link), id(st_wifi), LV_ALIGN_OUT_LEFT_MID, -6, 0);
+            lv_obj_align_to(id(w_motion_dot), id(st_link), LV_ALIGN_OUT_LEFT_MID, -6, 0);
   - platform: uptime
     name: "${name} uptime"
     update_interval: 30s
@@ -1598,6 +1639,9 @@ def _fonts(g):
             A(f'  - {{ file: "gfonts://Roboto@500", id: {fid}, size: {px}, bpp: 4, glyphsets: {glyphsets}, glyphs: ["{DEG}"] }}')
     A('  - { file: "gfonts://Roboto@500", id: f_ota, size: 64, bpp: 4, glyphs: %s }' % js(sorted(set(" .%0123456789AEOT"))))
     A(f'  - {{ file: "gfonts://Roboto@500", id: f_net, size: 28, bpp: 4, glyphsets: {glyphsets} }}')     # the house's words
+    if g.pages:                                          # only the names' letters: a new name needs a flash
+        A('  - { file: "gfonts://Roboto@500", id: f_pg, size: 20, bpp: 4, glyphs: %s }'
+          % js(sorted(set("".join(p["name"] for p in g.pages) + ". "))))
     A("")
 
 
@@ -1749,6 +1793,90 @@ _LVGL = {**dict.fromkeys(("clock", "date", "temp", "label", "sensor"), _lv_text)
          "remote": lambda g, w, wid, fid, fg, align, px: rm_emit(g.A, w, fg)}
 
 
+def _status_row(g, pad):
+    """Wi-Fi, the link dot, the motion dot and the brand icon: on the only page, or over all of them. The label is as wide as its
+    text, so it grows from "--" to "100%": the dots follow it where the rssi is written (align_to runs once)."""
+    for ln in ("- label:",
+               "    id: st_wifi",
+               "    align: TOP_RIGHT",
+               "    x: -12",
+               "    y: 6",
+               f'    text: "{WIFI_GLYPH} --"',
+               "    width: SIZE_CONTENT",
+               "    text_font: montserrat_20",
+               "    text_color: 0x8A93A3",
+               "    clickable: false",
+               "- led:",
+               "    id: st_link",
+               "    align_to: { id: st_wifi, align: OUT_LEFT_MID, x: -6 }",
+               "    width: 10",
+               "    height: 10",
+               "    color: 0xFF6B6B",
+               "    brightness: 100%",
+               "- obj:",
+               "    id: w_motion_dot",
+               "    align_to: { id: st_link, align: OUT_LEFT_MID, x: -6 }",
+               "    width: 16",
+               "    height: 16",
+               "    radius: 8",
+               "    bg_color: 0xE5484D",
+               "    bg_opa: COVER",
+               "    border_width: 0",
+               "    shadow_width: 0",
+               "    hidden: true",
+               "- image:",
+               "    id: brand_ic",
+               "    src: ic_brand",
+               "    x: 3",
+               "    y: 3"):
+        g.A(pad + ln)
+
+
+def page_step(w, n):
+    """The width one of n page names has on a screen w wide; its label is 12 narrower."""
+    return (w - STATUS_W - PAGE_NAMES_X) // n
+
+
+def page_names_cut(w, names):
+    """The names that would end in dots on a screen w wide (by the average letter: a guess, the screen decides)."""
+    room = page_step(w, len(names)) - 12
+    return [n for n in names if len(n) * PAGE_CHAR_PX > room]
+
+
+def _page_names(g, pad):
+    """The names between the brand icon and the status; a tap opens that page. Equal widths, a long name ends in dots."""
+    n = len(g.pages)
+    step = page_step(g.W, n)
+    for i, (p, (pid, _)) in enumerate(zip(g.pages, g.screens()), 1):
+        for ln in ("- button:",
+                   f"    id: pg_b{i}",
+                   f"    x: {PAGE_NAMES_X + (i - 1) * step}",
+                   "    y: 3",
+                   f"    width: {step - 4}",
+                   "    height: 30",
+                   "    radius: 8",
+                   "    pad_all: 0",
+                   "    bg_color: 0x232A36",
+                   f"    bg_opa: {'COVER' if i == 1 else 'TRANSP'}",
+                   "    border_width: 0",
+                   "    shadow_width: 0",
+                   "    on_click:",
+                   f"      - lvgl.page.show: {pid}",
+                   f"      - lambda: 'id(g_page) = {i};'",
+                   "      - script.execute: page_mark",
+                   "    widgets:",
+                   "      - label:",
+                   f"          id: pg_l{i}",
+                   "          align: CENTER",
+                   f"          width: {step - 12}",
+                   "          long_mode: DOT",
+                   "          text_align: CENTER",
+                   f"          text: {js(p['name'])}",
+                   "          text_font: f_pg",
+                   f"          text_color: {'0xE6EAF0' if i == 1 else '0x8A93A3'}"):
+            g.A(pad + ln)
+
+
 def _lvgl(g):
     A, T = g.A, g.T
     A("lvgl:")
@@ -1764,6 +1892,9 @@ def _lvgl(g):
     A("      checked: { bg_color: 0x177A75, text_color: 0xFFFFFF, border_color: 0x3CC2B8, border_width: 2 }")
     A("  top_layer:")
     A("    widgets:")
+    if g.pages:                                          # first: the no-link banner stays above them
+        _status_row(g, "      ")
+        _page_names(g, "      ")
     A("      - obj:")
     A("          id: net_ban")
     A("          align: TOP_MID")
@@ -1802,51 +1933,20 @@ def _lvgl(g):
         A("            - label: { id: new_code, align: CENTER, y: 0, text: \"\", text_font: f_ota, text_color: 0x3CC2B8 }")
         A(f"            - label: {{ id: new_hint, align: CENTER, y: 70, text: {js(T('starter_hint'))}, text_font: f_net, text_color: 0x8A93A3 }}")
     A("  pages:")
-    A("    - id: main_page")
-    A("      bg_color: 0x0E1116")
-    A("      widgets:")
-    A("        - obj:")
-    A("            id: w_motion_dot")
-    A(f"            x: {g.W - 26}")
-    A("            y: 10")
-    A("            width: 16")
-    A("            height: 16")
-    A("            radius: 8")
-    A("            bg_color: 0xE5484D")
-    A("            bg_opa: COVER")
-    A("            border_width: 0")
-    A("            shadow_width: 0")
-    A("            hidden: true")
-    for w in g.widgets:
-        px = fit_px(w) if w["type"] not in ("weather", "ac", "remote") else 0
-        fid = font_id(fam(w), px) if px else ""
-        align = {"left": "LEFT_MID", "right": "RIGHT_MID"}.get(w.get("align"), "CENTER")
-        emit = _LVGL.get(w["type"])
-        if emit:
-            emit(g, w, "w_" + w["id"], fid, hexcol(w.get("fg"), "0xFFFFFF"), align, px)
-    A("        - label:")
-    A("            id: st_wifi")
-    A("            align: TOP_RIGHT")
-    A("            x: -12")
-    A("            y: 6")
-    A(f'            text: "{WIFI_GLYPH} --"')
-    A("            width: 118")
-    A("            text_align: RIGHT")
-    A("            text_font: montserrat_20")
-    A("            text_color: 0x8A93A3")
-    A("            clickable: false")
-    A("        - led:")
-    A("            id: st_link")
-    A("            align_to: { id: st_wifi, align: OUT_LEFT_MID, x: -6 }")
-    A("            width: 10")
-    A("            height: 10")
-    A("            color: 0xFF6B6B")
-    A("            brightness: 100%")
-    A("        - image:")
-    A("            id: brand_ic")
-    A("            src: ic_brand")
-    A("            x: 3")
-    A("            y: 3")
+    for pid, widgets in g.screens():
+        A(f"    - id: {pid}")
+        A("      bg_color: 0x0E1116")
+        if widgets or not g.pages:
+            A("      widgets:")
+        for w in widgets:
+            px = fit_px(w) if w["type"] not in ("weather", "ac", "remote") else 0
+            fid = font_id(fam(w), px) if px else ""
+            align = {"left": "LEFT_MID", "right": "RIGHT_MID"}.get(w.get("align"), "CENTER")
+            emit = _LVGL.get(w["type"])
+            if emit:
+                emit(g, w, "w_" + w["id"], fid, hexcol(w.get("fg"), "0xFFFFFF"), align, px)
+    if not g.pages:
+        _status_row(g, "        ")
     A("")
     A("    - id: ota_page")
     A("      bg_color: 0x0E1116")
@@ -1870,8 +1970,18 @@ def _lvgl(g):
     A("            bg_color: 0x232A36")
     A("            indicator: { bg_color: 0x3CC2B8 }")
     A("")
-    if g.dimmers or g.plists.get("interval"):
+    if g.dimmers or g.plists.get("interval") or g.pages:
         A("interval:")
+    if g.pages:
+        A("  - interval: 1s")
+        A("    then:")
+        A("      - if:")
+        A("          condition:")
+        A(f"            lambda: 'return id(g_page) != 1 && millis() - id(g_touch_t) > {PAGE_IDLE_MS};'")
+        A("          then:")
+        A("            - lvgl.page.show: main_page")
+        A("            - lambda: 'id(g_page) = 1;'")
+        A("            - script.execute: page_mark")
     if g.dimmers:
         A("  - interval: 250ms")
         A("    then:")
@@ -1883,7 +1993,7 @@ def _lvgl(g):
               f" lv_obj_set_style_bg_opa(id(w_{w['id']}), LV_OPA_COVER, LV_PART_INDICATOR); }}")
     if g.plists.get("interval"):
         A(indent(g.plists["interval"], 2))
-    if g.dimmers or g.plists.get("interval"):
+    if g.dimmers or g.plists.get("interval") or g.pages:
         A("")
 
 
@@ -1899,7 +2009,8 @@ def _touch_dimmer(g, w):
     ww = max(1, w["w"])
     cmd = js(w["cmd_topic"]) if w.get("cmd_topic") else ""
     dim = js(w["dim_topic"]) if w.get("dim_topic") else ""
-    A("          if (tx >= %d && tx <= %d && ty >= %d && ty <= %d) {" % (x0, x1, y0, y1))
+    here = "id(g_page) == %d && " % g.page_no(w) if g.pages else ""          # the zones are raw touches: only on its own page
+    A("          if (%stx >= %d && tx <= %d && ty >= %d && ty <= %d) {" % (here, x0, x1, y0, y1))
     A("            if (id(g_dim_off%d)) return;" % idx)
     A("            bool wt = id(g_dim_t%d) != 0;" % idx)
     A("            int cur = wt ? id(g_dim_wl%d) : id(g_dim_lvl%d);" % (idx, idx))   # the level, not the bar
@@ -1944,6 +2055,8 @@ def _touch(g):
     A("      - script.stop: reset_hold")
     A("    on_touch:")
     A("      - lambda: |-")
+    if g.pages:
+        A("          id(g_touch_t) = millis();")
     if g.rot:
         A("          int rx = %s, ry = %s;" % g.rot_xy)
         A("          if (rx >= %d && rx <= %d && ry >= %d && ry <= %d) {" % RESET_ZONE)

@@ -54,6 +54,136 @@ PROBE = """(async () => {
 LAST = """(() => { const w = layout[layout.length - 1], el = document.querySelector('#stage [data-id="' + w.id + '"]') || [...document.querySelectorAll('#stage > *')].pop();
   const b = el.getBoundingClientRect(); return JSON.stringify({n: layout.length, id: w.id, x: w.x, y: w.y, at: [b.x + 10, b.y + 10]}); })()"""
 
+PAGE_STATE = """(() => { const c = el => { if(!el) return null; const b = el.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  return JSON.stringify({pages: pages.map(p => p.name), cur: (pages.find(p => p.id === curPage) || {}).name || null, ids: pages.map(p => p.id),
+    of: Object.fromEntries(layout.map(w => [w.id, w.page ?? null])), n: layout.length, drawn: stage.querySelectorAll('.w').length,
+    tabs: [...document.querySelectorAll('.ptab')].map(c), add: c(document.getElementById('pageAdd')), del: c(document.getElementById('pageDel')),
+    hidden: document.getElementById('pageTabs').hidden, field: !!document.querySelector('#pageTabs input'),
+    fits: stage.getBoundingClientRect().bottom <= innerHeight + 1, sent: layoutBody().pages}); })()"""
+PAGE_RENAME = """(() => { render(); const f = document.querySelector('#pageTabs input'); if(!f) return '{"left": false}';
+  f.value = '  Kitchen  '; f.blur(); return '{"left": true}'; })()"""
+
+
+async def _pages(ev, press, swipe):
+    """Tabs by touch on the panel that is open: the limit comes from the page, a reorder moves no widget, undo brings a page back."""
+    async def tap(x, y):                                                      # on a desktop page Chrome's click comes late
+        await press(x, y)
+        await asyncio.sleep(0.7)
+
+    st = lambda: ev(PAGE_STATE)                                               # noqa: E731
+    await ev("(() => { panelPagesMax[curPanel] = 1; renderTabs(); return '{}'; })()")
+    r = {"at_limit_1": await st()}
+    await asyncio.sleep(2.5)                                                  # no click for a tap right after a swipe
+    await ev("(() => { panelPagesMax[curPanel] = 3; renderTabs(); return '{}'; })()")
+    one = await st()
+    await tap(*one["add"])
+    two = await st()
+    r["two"] = {**two, "first_of": two["of"], "one": one["n"]}
+    await ev("(() => { addWidget('label'); return '{}'; })()")
+    mine = await st()
+    r["new_page_of"] = [mine["of"][k] for k in mine["of"] if k not in two["of"]] == [two["ids"][1]] and mine["drawn"] == 1
+    await tap(*mine["add"])
+    three = await st()
+    r["three"] = three
+    x, y = three["tabs"][2]
+    await swipe(x, y, three["tabs"][0][0] - x - 30, 0)
+    await asyncio.sleep(2.5)
+    moved = await st()
+    r["moved"] = {"pages": moved["pages"], "same_widgets": moved["of"] == three["of"], "sent": [p["name"] for p in moved["sent"]]}
+    await tap(*moved["tabs"][1])
+    r["opened"] = (await st())["cur"]
+    await tap(*(await st())["tabs"][1])
+    r["field"] = (await st())["field"]
+    r["rename_kept_by_render"] = (await ev(PAGE_RENAME))["left"]
+    r["renamed"] = (await st())["pages"]
+    kept = await st()
+    await tap(*kept["tabs"][1])                                               # a press on another tab with the field open opens it
+    await tap(*kept["tabs"][0])
+    through = await st()
+    r["tab_through_field"] = {"cur": through["cur"], "field": through["field"]}
+    await tap(*kept["tabs"][1])
+    await tap(*kept["tabs"][1])                                               # and the bin answers too: this tap arms it
+    await tap(*kept["del"])
+    r["bin_through_field"] = (await st())["field"]
+    r["one_tap_keeps"] = (await st())["pages"] == kept["pages"]
+    await tap(*(await st())["del"])
+    gone = await st()
+    r["deleted"] = {"pages": gone["pages"], "n": kept["n"] - gone["n"]}
+    await ev("(() => { undo(); return '{}'; })()")
+    back = await st()
+    r["undone"] = {"pages": back["pages"], "n": back["n"] - kept["n"], "cur": back["cur"]}
+    for _ in range(2):                                                        # down to one page: stored as no pages, no `page` left
+        s = await st()
+        await tap(*s["del"])
+        await tap(*(await st())["del"])
+    r["last"] = await st()
+    r["next_name_free"] = await ev("""(() => { const was = pages, low = T('Page {0}', 2).toLowerCase(); pages = [{name: low}];
+      const n = pageName(2); pages = was; return JSON.stringify({free: n.toLowerCase() !== low}); })()""")
+    r["body"] = await ev("(() => JSON.stringify(layoutBody()))()")
+    return r
+
+
+VIEW_SAVE = """(async () => { const u = '/api/panels/' + encodeURIComponent(curPanel) + '/layout', o = await api('GET', u);
+  sessionStorage.setItem('kept', JSON.stringify({u, o}));
+  const l = (id, page, x) => ({id, type: 'label', text: id, x, y: 100, w: 300, h: 80, page});
+  const pages = [{id: 'a', name: 'Home'}, {id: 'b', name: 'Watch'}, {id: 'c', name: 'A very long name'}];
+  const widgets = [l('one', 'a', 20), l('two', 'b', 20), {id: 'cam', type: 'camera', cam_id: 'sim', x: 400, y: 100, w: 300, h: 200, page: 'b'},
+                   {id: 'mic', type: 'voice', x: 20, y: 300, w: 200, h: 100, page: 'b'}, l('three', 'c', 20)];
+  const r = await api('PUT', u, {w: o.w, h: o.h, widgets, pages});
+  return JSON.stringify({ok: r.ok, url: '/panel-view?panel=' + encodeURIComponent(curPanel)}); })()"""
+VIEW_STATE = """(() => { const c = el => { const b = el.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const names = [...document.querySelectorAll('#stPages i')];
+  return JSON.stringify({names: names.map(n => n.textContent), on: (names.find(n => n.className === 'on') || {}).textContent, at: names.map(c),
+    left: names.length ? Math.min(...names.map(n => n.getBoundingClientRect().left)) : null, dpr: devicePixelRatio,
+    inside: names.every(n => n.getBoundingClientRect().right <= innerWidth + 1),
+    labels: [...document.querySelectorAll('#stage .lbl')].map(l => l.textContent).filter(t => /one|two|three/.test(t)),
+    cams: Object.keys(camNodes), stopped: window.__stopped || 0}); })()"""
+VIEW_MIC = """(() => { let busy = false, base = window.Panel || {};
+  window.Panel = Object.assign({}, base, {voiceStart() { busy = true; }, voiceBusy() { return busy; },
+                                          voiceStop() { busy = false; window.__stopped = (window.__stopped || 0) + 1; }});
+  voiceTap(layout.find(w => w.id === 'mic')); return JSON.stringify({busy}); })()"""
+VIEW_RENAME = """(async () => { const u = JSON.parse(sessionStorage.getItem('kept')).u, h = {Authorization: 'Bearer ' + localStorage.getItem('hs_token')};
+  const o = await (await fetch(u, {headers: h})).json();
+  const r = await fetch(u, {method: 'PUT', headers: Object.assign({'content-type': 'application/json'}, h), body: JSON.stringify(
+    {w: o.w, h: o.h, widgets: o.widgets, pages: o.pages.map(p => p.id === 'a' ? {id: 'a', name: 'Renamed'} : p)})});
+  await refreshLayout(); return JSON.stringify({status: r.status}); })()"""
+VIEW_RESTORE = """(async () => { const {u, o} = JSON.parse(sessionStorage.getItem('kept'));
+  const r = await fetch(u, {method: 'PUT', headers: {'content-type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('hs_token')},
+                            body: JSON.stringify({w: o.w, h: o.h, widgets: o.widgets, pages: []})});
+  return JSON.stringify({status: r.status}); })()"""
+
+
+async def _view(ev, press, nav):
+    """The real path: pages saved through the server, then the page a tablet opens: one page at a time, a tap on a name, what stops on a
+    hidden page, the way back by itself."""
+    async def tap(x, y):
+        await press(x, y)
+        await asyncio.sleep(0.7)
+
+    st = lambda: ev(VIEW_STATE)                                               # noqa: E731
+    saved = await ev(VIEW_SAVE)
+    await nav(saved["url"])
+    await asyncio.sleep(2.5)
+    r = {"saved": saved["ok"], "first": await st()}
+    await tap(*r["first"]["at"][1])
+    r["second"] = await st()
+    r["mic"] = await ev(VIEW_MIC)
+    await tap(*r["second"]["at"][2])
+    r["third"] = await st()
+    await tap(*r["third"]["at"][1])
+    await ev("(() => { lastTouch -= 121000; return '{}'; })()")
+    await asyncio.sleep(1.5)
+    r["idle"] = await st()
+    await ev(VIEW_RENAME)                                                     # a kiosk picks up a page's new name by itself
+    r["renamed"] = await st()
+    r["restored"] = await ev(VIEW_RESTORE)
+    await nav(saved["url"])
+    await asyncio.sleep(2)
+    r["one_page"] = await st()
+    r["no_names"] = await ev("(() => JSON.stringify({v: !document.getElementById('stPages') && document.getElementById('st').style.left === ''}))()")
+    return r
+
+
 STATUS = """(() => { const o = panelHw[curPanel], top = hw => { panelHw[curPanel] = hw; return statusTop(); }, H = curH;
   const r = {height: curH, top: statusTop(), band: document.getElementById('statusBand').offsetHeight, scale: SCALE, esp: top('waveshare7'), knob: top('knob128')};
   curH = 1440; r.android1440 = top('android'); curH = 600; r.android600 = top('android'); curH = H; panelHw[curPanel] = o;
@@ -122,6 +252,9 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             await swipe(*b["at"], 0, -500)                                    # up, past the top of the panel
             c = await ev(LAST)
             out[f"status{width}"] = {"added": a["y"], "dragged": c["y"], **await ev(STATUS)}
+            out[f"pages{width}"] = await _pages(ev, tap, swipe)
+            await ev("(() => { dirty = false; return '{}'; })()")
+            out[f"view{width}"] = await _view(ev, tap, lambda path: call("Page.navigate", url=url.split("?")[0].rstrip("/") + path))
     return out
 
 
@@ -144,3 +277,30 @@ def test_touch_adds_and_drags_and_a_phone_hears_it_is_cramped(monkeypatch):
         assert s["alignT"] == s["top"] and s["alignB"][0] == s["top"] and sum(s["alignB"]) == s["height"], r
         assert s["dup"] == s["nudge"] == s["typed"] == s["top"] and s["kept"] == 1, r
         assert s["tall"][0] >= s["tall"][2] and s["tall"][0] + s["tall"][1] <= 200, r
+        p = r[f"pages{width}"]
+        assert p["at_limit_1"]["hidden"] and p["at_limit_1"]["sent"] == [] and not p["at_limit_1"]["tabs"], p   # one page: nothing shows
+        assert len(p["two"]["pages"]) == 2 and p["two"]["drawn"] == 0 and p["two"]["n"] == p["two"]["one"], p
+        assert set(p["two"]["first_of"].values()) == {p["two"]["ids"][0]}, p   # every widget now says its page
+        assert p["new_page_of"] is True, p
+        assert len(p["three"]["pages"]) == 3 and p["three"]["add"] is None, p  # the limit: no + left
+        names = p["three"]["pages"]
+        assert p["moved"]["pages"] == [names[2], names[0], names[1]] == p["moved"]["sent"] and p["moved"]["same_widgets"], p
+        assert p["opened"] == names[0] and p["field"] and p["rename_kept_by_render"] is True, p
+        assert p["renamed"] == [names[2], "Kitchen", names[1]], p
+        assert p["one_tap_keeps"] is True, p
+        assert p["tab_through_field"] == {"cur": names[2], "field": False} and p["bin_through_field"] is False, p
+        assert p["next_name_free"]["free"] is True, p
+        assert p["deleted"]["pages"] == [names[2], names[1]] and p["deleted"]["n"] > 0, p
+        assert p["undone"] == {"pages": [names[2], "Kitchen", names[1]], "n": 0, "cur": "Kitchen"}, p
+        assert p["last"]["pages"] == [] and p["last"]["sent"] == [] and not any(p["last"]["of"].values()), p
+        assert p["body"]["pages"] == [] and not any("page" in w for w in p["body"]["widgets"]), p
+        v = r[f"view{width}"]
+        assert v["saved"] is True and v["first"]["names"] == ["Home", "Watch", "A very long name"], v
+        assert v["first"]["on"] == "Home" and v["first"]["labels"] == ["one"] and v["first"]["cams"] == [], v
+        assert v["first"]["inside"] and v["first"]["left"] >= 240 / v["first"]["dpr"] - 1, v          # clear of the launcher's corner
+        assert v["second"]["on"] == "Watch" and v["second"]["labels"] == ["two"] and v["second"]["cams"] == ["cam"], v
+        assert v["mic"]["busy"] is True, v
+        assert v["third"]["labels"] == ["three"] and v["third"]["cams"] == [] and v["third"]["stopped"] == 1, v
+        assert v["idle"]["on"] == "Home" and v["idle"]["labels"] == ["one"], v
+        assert v["renamed"]["names"][0] == "Renamed", v
+        assert v["restored"]["status"] == 200 and v["no_names"]["v"] is True and v["one_page"]["names"] == [], v

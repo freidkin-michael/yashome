@@ -7,6 +7,7 @@ import hmac
 import importlib.util
 import ipaddress
 import json
+import math
 import os
 import queue
 import re
@@ -32,6 +33,9 @@ OTA_PORT = 3232
 SAFE_MODE_WAIT_S = 90                 # a screen restarting into safe mode, and coming back there, before a flash
 RESTART_WAIT_S = 30
 HOLD_LIMIT_S = 900
+FLASH_MAX_PCT, RAM_MAX_PCT = 95, 60   # of the app partition, of static RAM: 3 pages on the 3.5 in screen use 20 and 35
+HEAP_LOW_B, BLOCK_LOW_B = 32768, 16384    # the tightest panel idles at 98 KB free, 52 KB in one block (05.11)
+HEAP_LOW_S, HEAP_FRESH_S = 120, 120   # low this long before Health says so; older than this a reading says nothing
 JOBS = core.plugin_state_file("panels", "jobs.json")
 _STATE_KEYS = {"state_topic", "onoff_topic", "temp_state", "mode_state", "fan_state", "room_state", "power_state"}
 ESP_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,22}[a-z0-9])?")
@@ -39,6 +43,7 @@ _ON, _OFF = {"true", "1", "on"}, {"false", "0", "off"}
 _lock = threading.Lock()
 _new: dict = {}
 _ips: dict = {}
+_heap: dict = {}
 
 
 def _load_jobs() -> dict:
@@ -71,6 +76,23 @@ def _ip_ok(v) -> Optional[str]:
         return None
 
 
+def _heap_reading(name: str, key: str, payload: bytes):
+    """A panel's free memory: `low` is when it went under the margin, None while it is above."""
+    try:
+        v = float(payload)
+    except (TypeError, ValueError):
+        return
+    if not math.isfinite(v):
+        return
+    with _lock:
+        h = _heap.setdefault(name, {"low": None})
+        h[key], h["seen"] = v, time.time()
+        if h.get("heap_free", HEAP_LOW_B) >= HEAP_LOW_B and h.get("heap_block", BLOCK_LOW_B) >= BLOCK_LOW_B:
+            h["low"] = None
+        elif h["low"] is None:
+            h["low"] = h["seen"]
+
+
 def _on_mqtt(parts, payload, retain):
     """panel/_new/<mac> (a starter's announce), panel/<name>/ip, panel/<name>/cmd/<device>/<code>."""
     if len(parts) == 3 and parts[1] == "_new":
@@ -97,6 +119,8 @@ def _on_mqtt(parts, payload, retain):
                 _ips[parts[1]] = ip
             else:
                 _ips.pop(parts[1], None)
+    elif len(parts) == 3 and parts[2] in ("heap_free", "heap_block") and parts[1] in P._layouts and not retain:
+        _heap_reading(parts[1], parts[2], payload)
     elif len(parts) == 5 and parts[2] == "cmd" and not retain:
         name, dev, code = parts[1], parts[3], parts[4]
         if (dev, code) not in allowed_commands(name):
@@ -105,7 +129,7 @@ def _on_mqtt(parts, payload, retain):
         core.mqtt_command(dev, code, payload, "/".join(parts))
 
 
-core.MQTT_SUBSCRIPTIONS.extend(["panel/_new/+", "panel/+/ip", "panel/+/cmd/+/+"])
+core.MQTT_SUBSCRIPTIONS.extend(["panel/_new/+", "panel/+/ip", "panel/+/cmd/+/+", "panel/+/heap_free", "panel/+/heap_block"])
 # its handler is the panels plug-in's one for panel/ (__init__._voice_cmd), which passes these topics on
 
 
@@ -498,6 +522,22 @@ def _set(name: str, rec: dict = None, **kw):
     _save_jobs()
 
 
+def _too_big(log: list) -> Optional[str]:
+    """Why a compiled firmware must not be flashed, from the size lines of its log; None when it fits."""
+    used = {}
+    for line in log or []:
+        m = re.search(r"(RAM|Flash):.*\(used (\d+) bytes from (\d+) bytes\)", str(line))
+        if m:
+            used[m[1]] = 100 * int(m[2]) / max(int(m[3]), 1)
+    if len(used) < 2:
+        return "the build log does not say the firmware's size: not flashing"
+    if used["Flash"] > FLASH_MAX_PCT:
+        return f"the firmware takes {used['Flash']:.0f} % of its partition, the limit is {FLASH_MAX_PCT}: not flashing"
+    if used["RAM"] > RAM_MAX_PCT:
+        return f"the firmware takes {used['RAM']:.0f} % of static RAM, the limit is {RAM_MAX_PCT}: not flashing"
+    return None
+
+
 def _watch(name: str, rec: dict, ip: str, b, press: str, done=None, mac: str = "", payload: str = "PRESS"):
     """A held job: once compiled, the screen restarts into safe mode (no display: the flash write is not
     starved by the screen's DMA). The normal firmware listens on the OTA port too, so the restart is seen
@@ -511,6 +551,9 @@ def _watch(name: str, rec: dict, ip: str, b, press: str, done=None, mac: str = "
             if st.get("state") in ("done", "error"):
                 return _set(name, rec, phase=st["state"], error=st.get("error"))
             time.sleep(2)
+        if why := _too_big(st.get("log")):
+            b.release(rec["id"], abort=True)
+            return _set(name, rec, phase="error", error=why)
         _set(name, rec, phase="safe_mode")
         cli = core.mqtt_client
         if cli is not None:
@@ -735,6 +778,12 @@ def _health():
         elif (live.get("caps") or {}).get("front") is False:     # the launcher says another app is in front of it
             rows.append(core.health_row(f"panel-front:{name}", "warn", "Panel {0}", "another app is in front of the panel",
                                         "The launcher brings itself back after 5 minutes; if it stays, look at the tablet", (name,)))
+    now = time.time()
+    for name, h in list(_heap.items()):
+        if name in P._layouts and "heap_free" in h and "heap_block" in h and h["low"] and now - h["seen"] < HEAP_FRESH_S and now - h["low"] >= HEAP_LOW_S:
+            rows.append(core.health_row(f"panel-heap:{name}", "warn", "Panel {0}", "free memory is low: {1} KB, largest block {2} KB",
+                                        "Take widgets or a page off this panel and flash it",
+                                        (name, round(h.get("heap_free", 0) / 1024), round(h.get("heap_block", 0) / 1024))))
     return rows
 
 

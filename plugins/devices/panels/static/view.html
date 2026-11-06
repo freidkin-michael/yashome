@@ -34,6 +34,11 @@
   #st > span { display:flex; align-items:center; white-space:nowrap; margin-left:.6em; }
   #st svg { height:1.3em; width:auto; display:block; margin-right:.25em; }
   #st b { font-weight:500; }
+  /* page names, with 2+ pages only: like the mouse button they take a tap, the rest of the line does not */
+  #st > #stPages { pointer-events:auto; flex:0 1 auto; min-width:0; margin:-.3em 0 -.3em 0; }
+  #stPages i { flex:0 1 auto; min-width:2.4em; overflow:hidden; text-overflow:ellipsis; font-style:normal; padding:.3em .55em;
+               margin-right:.2em; border-radius:.5em; cursor:pointer; }
+  #stPages i.on { flex-shrink:0; max-width:60%; color:var(--fg); background:var(--tile); }   /* the open page's name reads whole */
   /* brand icon at the top left; a long press there is caught by the launcher (pairing) */
   #brand { position:absolute; z-index:20; left:4px; top:2px; width:auto; pointer-events:none; border-radius:22%; }
   #stDot { display:block; width:.7em; height:.7em; border-radius:50%; background:#FF6B6B; margin-right:.22em; }
@@ -340,6 +345,40 @@ function devStatus() {
   try { DEV = (window.Panel && Panel.status) ? JSON.parse(Panel.status()) : null; } catch (e) { DEV = null; }
   return DEV;
 }
+// ---- pages: the panel shows one page at a time and comes back to the first by itself. One page or none: nothing here shows.
+const PAGE_IDLE_MS = 120000, CORNER_PX = 240;   // CORNER_PX: the launcher's TapCorner, real pixels: a name there would never get its tap
+let PAGES = [], curPage = null, lastTouch = Date.now();
+function setPages(o) {
+  PAGES = o.pages && o.pages.length > 1 ? o.pages : [];
+  if (!PAGES.some(p => p.id === curPage)) curPage = PAGES.length ? PAGES[0].id : null;
+}
+const shown = () => PAGES.length ? layout.filter(w => (w.page || PAGES[0].id) === curPage) : layout;
+function showPage(id) {
+  if (id === curPage) return;
+  curPage = id;
+  if (window.Panel && Panel.voiceBusy && Panel.voiceBusy()) Panel.voiceStop();   // a microphone does not listen for a page out of sight
+  voiceUntil = 0;
+  render(); camPump(); soon(0);
+}
+for (const n of ['pointerdown', 'touchstart', 'keydown']) document.addEventListener(n, () => { lastTouch = Date.now(); }, true);
+function backToFirst() {
+  if (!PAGES.length || curPage === PAGES[0].id || Date.now() - lastTouch < PAGE_IDLE_MS) return;
+  showPage(PAGES[0].id);
+}
+function drawPages(el) {
+  const s = Math.min(innerWidth / W, innerHeight / H), left = (innerWidth - W * s) / 2;
+  el.style.left = Math.max(12, (CORNER_PX / (window.devicePixelRatio || 1) - left) / s) + 'px';
+  el.style.justifyContent = 'flex-end';
+  let pg = document.getElementById('stPages');
+  if (!pg) { pg = document.createElement('span'); pg.id = 'stPages'; el.insertBefore(pg, el.firstChild); }
+  pg.style.fontSize = Math.max(14, Math.round(Math.min(W, H) / 26)) + 'px';   // a portrait screen's height would make them too wide
+  pg.textContent = '';
+  for (const p of PAGES) {
+    const n = document.createElement('i');
+    n.textContent = p.name; n.className = p.id === curPage ? 'on' : ''; n.onclick = () => showPage(p.id);
+    pg.appendChild(n);
+  }
+}
 function drawStatus() {
   let el = document.getElementById('st');
   if (!el) {
@@ -353,6 +392,7 @@ function drawStatus() {
   }
   el.style.right = '12px'; el.style.top = '6px';
   el.style.fontSize = Math.max(14, Math.round(H / 26)) + 'px';
+  if (PAGES.length && !document.getElementById('stPages')) drawPages(el);
   const br = document.getElementById('brand');
   if (br) br.style.height = Math.round(Math.max(14, H / 26) * 1.6) + 'px';   // twice the ESP size: phone screens are small
   const age = lastOk ? (Date.now() - lastOk) / 1000 : 1e9;
@@ -569,7 +609,7 @@ function camStart(w, c) {
 function camPump() {
   if (document.hidden) return;
   const live = {};
-  for (const w of layout) {
+  for (const w of shown()) {                   // a camera of a page out of sight stops like a removed one
     if (w.type !== 'camera') continue;
     live[w.id] = true;
     const c = camNodes[w.id];
@@ -704,7 +744,7 @@ function rmNode(w) {
 function render() {
   for (const n of Array.from(stage.children)) if (!n.classList.contains('keep')) n.remove();
   const liveWx = {};
-  for (const w of layout) {
+  for (const w of shown()) {
     if (w.type === 'weather') {
       liveWx[w.id] = true;
       const b = wxNode(w); if (b.parentNode !== stage) stage.appendChild(b);
@@ -780,6 +820,10 @@ function render() {
   for (const id of Object.keys(wxNodes)) if (!liveWx[id]) { wxNodes[id].box.remove(); delete wxNodes[id]; }
   for (const id of Object.keys(acNodes)) if (!liveWx[id]) { acNodes[id].box.remove(); delete acNodes[id]; }
   for (const id of Object.keys(rmNodes)) if (!liveWx[id]) { rmNodes[id].box.remove(); delete rmNodes[id]; }
+  for (const id of Object.keys(tmwNodes)) if (!liveWx[id]) {                 // `keep`: only this takes it off the screen
+    if (tmwOn === id) tmMode(false);
+    tmwNodes[id].box.remove(); delete tmwNodes[id];
+  }
   fitLabels(stage);
   drawStatus();
   const em = document.getElementById('empty');
@@ -839,7 +883,7 @@ async function poll() {
 }
 async function pollOnce() {
   const ids = new Set();
-  for (const w of layout) { const r = refOf(w); if (r) ids.add(r.id); }
+  for (const w of shown()) { const r = refOf(w); if (r) ids.add(r.id); }   // showPage polls at once for the next page
   let ok = 0, bad = 0;
   await Promise.all([...ids].map(async id => {
     try { LIVE[id] = await api('/api/devices/' + encodeURIComponent(id) + '/status'); ok++; }
@@ -855,11 +899,12 @@ async function pollOnce() {
   // a layout without any bound widget (only a clock) is not a lost link
   if (ok || !ids.size) lastOk = Date.now();
   checkAnswers();
-  const sig = JSON.stringify(LIVE) + layoutSig + (Date.now() < voiceUntil);  // a redraw rebuilds every widget: only on a change
+  const sig = JSON.stringify(LIVE) + layoutSig + curPage + (Date.now() < voiceUntil);  // a redraw rebuilds every widget: only on a change
   if (sig !== drawn) { drawn = sig; render(); } else drawStatus();
   if (Object.keys(SENT).length) soon(500);       // a command waits: look again soon
 }
 let ticks = 0, layoutSig = '', loaded = false;
+const sigOf = o => JSON.stringify([o.w, o.h, o.widgets, o.bar, o.pages]);
 // The page code changed on the server (plug-in update): reload once the stamp
 // differs from the first one seen.
 let uiStamp = null;
@@ -879,11 +924,11 @@ async function checkUi() {
 async function refreshLayout() {
   try {
     const o = await api('/api/panels/' + encodeURIComponent(PANEL) + '/layout');
-    const sig = JSON.stringify([o.w, o.h, o.widgets, o.bar]);
+    const sig = sigOf(o);
     if (sig === layoutSig) { if (!TM) await refreshTm(o); return; }   // receivers may load later
     layoutSig = sig;
     await refreshTm(o);
-    layout = o.widgets || []; loaded = true;
+    layout = o.widgets || []; loaded = true; setPages(o);
     W = o.w || 800; H = o.h || 480; HW = o.hw || ''; PANEL_DEV = o.device || PANEL_DEV; setLite(o);
     if (!WX && layout.some(w => w.type === 'weather')) await refreshWeather();
     fit(); render();
@@ -895,9 +940,9 @@ async function boot() {
     devices = await api('/api/devices');
     if (!Array.isArray(devices)) devices = devices.devices || [];
     const o = await api('/api/panels/' + encodeURIComponent(PANEL) + '/layout');
-    layout = o.widgets || []; loaded = true;
+    layout = o.widgets || []; loaded = true; setPages(o);
     W = o.w || 800; H = o.h || 480; HW = o.hw || ''; PANEL_DEV = o.device || ''; setLite(o);
-    layoutSig = JSON.stringify([o.w, o.h, o.widgets, o.bar]);
+    layoutSig = sigOf(o);
     await refreshTm(o);
     if (layout.some(w => w.type === 'weather')) await refreshWeather();
     fit(); lastOk = Date.now(); await poll();
@@ -911,6 +956,7 @@ async function boot() {
   }
 }
 addEventListener('resize', fit);
+addEventListener('resize', () => { if (PAGES.length) render(); });   // the names keep clear of the launcher's corner
 loadI18n().then(() => {
   boot();
   setInterval(poll, POLL_MS);
@@ -926,6 +972,7 @@ function tick() {
     const l = stage.querySelector('.lbl[data-wid="' + w.id + '"]');
     if (l) { const t = textOf(w); if (l.textContent !== t) l.textContent = t; }
   }
+  backToFirst();
 }
 setInterval(tick, 1000);
 // Low memory = weak chip: no weather animations. The 3 GB limit separates fast

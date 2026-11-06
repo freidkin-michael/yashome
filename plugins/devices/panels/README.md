@@ -266,6 +266,29 @@ countdown to its factory reset. Its firmware is `firmware/gen_knob.py` with `pro
 (`kind: list`; display, SPI, backlight, encoder and button pins); everything else - building, flashing
 through safe mode, binding a new knob by its code, the broker rules - is the same as for the screens.
 
+## Pages
+
+A layout may hold `pages: [{id, name}]`, and a widget `page: <id>`; a widget without `page` is on the first page. One page or
+none is stored as no `pages` at all, so such a panel's layout and firmware stay as they were. A widget on a page the layout does
+not have is refused: the server never drops or moves a widget, a page goes with its widgets only when the request says so. A save
+without `pages` on a panel that has them is refused too ("reload the builder"): it comes from a tab older than pages, which would
+put every widget on the first page. The builder always sends `pages`. Where the limit is above 1 it shows tabs over the canvas: a
+tap opens a page, a tap on the open one renames it, a drag reorders, + adds, the bin deletes the page with its widgets (a second
+tap within 5 s confirms; Undo brings them back), the widget's Page field moves it. With 2+ pages every widget carries its `page`,
+so a reorder moves none. The
+limit is `pages_max`: an ESP board's profile (none = 1), `_ANDROID_PAGES_MAX` for Android. It stays 1 until that panel's renderer
+draws pages, because a renderer that does not know them shows every widget on one screen: Android and the 3.5 in screen take 3, the 7 in
+screen 1 until the 3.5 in has proved them on the wall, the knob 1.
+On Android `view.html` draws the open page only. With 2+ pages their names are in the status line, right of the launcher's corner, and a
+tap opens one; 2 minutes without a touch bring the first page back. On a page out of sight a camera stops and the microphone is
+told to stop, a touch-mouse widget is taken down, and its devices are not polled. The panel's card on the dashboard shows the first page.
+On an ESP screen each page is an LVGL page and all of them are in memory from boot. With 2+ pages the status row moves to the top layer, over
+every page, with the names between the brand icon and Wi-Fi, in equal widths (a long name ends in dots); a tap opens a page, 2 minutes
+without a touch bring the first one back, and a dimmer's touch zone works only on its own page. The names and their letters are in the
+firmware: a new or renamed page needs a flash, and a name there holds no `$` (ESPHome reads it as a variable) and only letters of the screen's Roboto (no Hebrew, no emoji): the builder and the server refuse the rest. A name too long for its place still saves; Save says how many will end in dots, by the average letter. The Wi-Fi label is as wide as its text and the link and motion dots follow it.
+
+Before a flash the house reads the size lines of the build log: over 95 % of the app partition, over 60 % of static RAM, or no such lines at all, and the screen is not touched; the job ends in an error that says why. A build for USB is not checked. A panel sends its free internal memory every 10 s; under 32 KB free or 16 KB in one block for 2 minutes, Health warns. PSRAM, where LVGL puts its objects first, is not watched.
+
 ## On the dashboard
 
 The plug-in's `ui.js` also loads `static/widgets.js` (`window.PW`, the panels' widget drawing) into

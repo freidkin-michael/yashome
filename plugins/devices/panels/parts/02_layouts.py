@@ -22,6 +22,8 @@ _KNOB_HWS = {k for k, v in _HW.items() if v["kind"] == "list"}
 _KNOB_WIDGETS = {"toggle", "dimmer", "climate"}
 _KNOB_ONLY = {"climate"}
 _KNOB_MAX_ROWS = 4
+_ANDROID_PAGES_MAX = 3       # an ESP board's limit is its profile's pages_max; each rises only with the renderer of its pages
+_PAGE_NAME_MAX = 16
 _WIDGET_TYPES = {"clock", "date", "temp", "label", "toggle", "dimmer", "button", "sensor",
                  "camera", "voice", "climate", "weather", "ac", "remote", "touchmouse"}
 _ANDROID_ONLY = {"camera", "voice", "touchmouse"}
@@ -72,6 +74,7 @@ def list_panels():
                  "caps": _live(p.get("device"), live.get(p.get("device")) or {}).get("caps") or p.get("caps") or {},
                  "seen": _live(p.get("device"), live.get(p.get("device")) or {}).get("beat"),
                  "can": p.get("can") or list(_HW.get(p.get("hw", "waveshare7"), {}).get("can") or []),
+                 "pages_max": _pages_max(p.get("hw", "waveshare7")),
                  "mac": p.get("mac"),
                  "candidate": None if p.get("mac") or p.get("hw") not in _esp.gen.profiles() else _esp.candidate(n),
                  "widgets": len(p.get("widgets", []))} for n, p in _layouts.items()]
@@ -110,6 +113,46 @@ class LayoutBody(core.Body):
     title: Optional[str] = None
     rotation: Optional[int] = None
     bar: Optional[List[BarItem]] = Field(None, max_length=4)
+    pages: Optional[list] = None       # one page or none is no pages at all; None on a panel with pages: an old builder tab, refused
+
+
+def _pages_max(hw: str) -> int:
+    return _ANDROID_PAGES_MAX if hw == "android" else _HW.get(hw, {}).get("pages_max", 1)
+
+
+def _clean_pages(pages: list, hw: str) -> list:
+    """The [{id, name}] of a request, checked, names trimmed."""
+    most = _pages_max(hw)
+    if len(pages) > most:
+        raise HTTPException(400, f"this panel takes at most {most} page(s)")
+    out = []
+    for p in pages:
+        pid, pname = (p.get("id"), p.get("name")) if isinstance(p, dict) else (None, None)
+        if not (isinstance(pid, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,16}", pid)):
+            raise HTTPException(400, "page id: 1-16 latin letters, digits, - or _")
+        pname = pname.strip() if isinstance(pname, str) else ""
+        if not 0 < len(pname) <= _PAGE_NAME_MAX or not pname.isprintable():
+            raise HTTPException(400, f"page name: 1-{_PAGE_NAME_MAX} printable characters")
+        if "$" in pname and hw != "android":          # ESPHome would put its own value there, it has no way to escape one
+            raise HTTPException(400, "page name: no $ on an ESP screen")
+        if hw != "android" and not _esp.gen.PAGE_NAME_LETTERS.fullmatch(pname):     # the font has no such letter: the build fails
+            raise HTTPException(400, "page name: a letter the ESP screen's font does not have")
+        out.append({"id": pid, "name": pname})
+    if len({p["id"] for p in out}) != len(out) or len({p["name"].casefold() for p in out}) != len(out):
+        raise HTTPException(400, "page id or name duplicated")
+    return out
+
+
+def _on_pages(widgets: list, pages: list) -> list:
+    """Every widget's `page` is one of pages (none = the first page), or a 400: a widget is never dropped or moved here.
+    Fewer than 2 pages are stored as no pages, so such a panel's layout and firmware stay what they were: `page` goes."""
+    ids = {p["id"] for p in pages}
+    for w in widgets:
+        if "page" in w and not (isinstance(w["page"], str) and w["page"] in ids):
+            raise HTTPException(400, f"widget {w.get('id')}: page is not on this panel")
+    if len(pages) > 1:
+        return widgets
+    return [{k: v for k, v in w.items() if k != "page"} for w in widgets]
 
 
 def _check_widget(w, hw: str, allowed_cmd: set):
@@ -209,16 +252,20 @@ def put_layout(name: str, body: LayoutBody):
             raise HTTPException(400, f"the knob takes at most {_KNOB_MAX_ROWS} rows")
         if not all(isinstance(w, dict) for w in body.widgets):
             raise HTTPException(400, "widget must be an object")
-        ids = [w.get("id") for w in body.widgets]
+        if body.pages is None and saved.get("pages"):     # such a tab would put every widget on the first page
+            raise HTTPException(400, "this panel has pages: reload the builder")
+        pages = _clean_pages(body.pages or [], hw)
+        widgets = _on_pages(body.widgets, pages)
+        ids = [w.get("id") for w in widgets]
         if any(not i or not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
             raise HTTPException(400, "widget id missing or duplicated")
-        for w in body.widgets:
+        for w in widgets:
             _check_widget(w, hw, allowed_cmd)
         if hw in _esp.gen.profiles():         # a new or changed widget of an ESP panel must map to the house bus
             old = {w.get("id"): w for w in saved.get("widgets") or [] if isinstance(w, dict)}
-            _esp.bus_layout(name, {"widgets": [w for w in body.widgets if old.get(w.get("id")) != w]})
+            _esp.bus_layout(name, {"widgets": [w for w in widgets if old.get(w.get("id")) != w]})
         # merge, never rebuild: an entry keeps keys the builder does not know
-        upd = {"w": body.w, "h": body.h, "widgets": body.widgets}
+        upd = {"w": body.w, "h": body.h, "widgets": widgets}
         if not saved.get("hw"):
             upd["hw"] = hw
         if body.title is not None:
@@ -231,9 +278,14 @@ def put_layout(name: str, body: LayoutBody):
         if body.bar is not None:
             upd["bar"] = [b.model_dump() for b in body.bar]
         _layouts.setdefault(name, {}).update(upd)
+        if len(pages) > 1:
+            _layouts[name]["pages"] = pages
+        else:
+            _layouts[name].pop("pages", None)
         _save_layouts()
         _publish(name)
-    return {"ok": True, "name": name, "w": body.w, "h": body.h, "widgets": len(body.widgets)}
+    cut = _esp.gen.page_names_cut(body.w, [p["name"] for p in pages]) if len(pages) > 1 and hw != "android" else []
+    return {"ok": True, "name": name, "w": body.w, "h": body.h, "widgets": len(widgets), "names_cut": cut}
 
 
 @core.app.delete("/api/panels/{name}")
@@ -254,6 +306,9 @@ def delete_panel(name: str, request: Request):
     if _esp._jobs.pop(name, None) is not None:
         _esp._save_jobs()
     _esp._drop_account(name)
+    pm = core.use("pair")
+    if pm is not None:
+        pm.revoke_panel(name)
     keys = _esp._keys()
     if keys.pop(name, None) is not None:
         _esp._save_keys(keys)

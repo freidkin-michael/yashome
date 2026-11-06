@@ -366,3 +366,12 @@ def test_a_remove_or_delete_of_something_gone_counts_as_done(monkeypatch, errors
     monkeypatch.setattr(_FakeBrokerClient, "ERRORS", errors)
     cmd = next(iter(errors))
     assert me._broker([{"command": cmd, "rolename": "devices"}], wait=1.0) is ok
+
+
+def test_a_deleted_panel_loses_its_account_but_a_device_of_that_name_keeps_its_own(pr):
+    sent, pub = pr
+    me._save(me.ACCOUNTS, [{"user": "dev-wall", "kind": "panel"}, {"user": "dev-lamp", "kind": "device"}])
+    assert me.revoke_panel("lamp") is False and me.revoke_panel("gone") is False
+    assert me.revoke_panel("wall") is True
+    assert [a["user"] for a in me._load(me.ACCOUNTS)] == ["dev-lamp"]
+    assert {"command": "deleteClient", "username": "dev-wall"} in sent[0] and pub == []      # nothing told to a panel that is going

@@ -2,6 +2,8 @@
 needs; layouts are checked (topics, hardware, widgets) and merged; rename, delete and device renames."""
 import json
 import os
+import pathlib
+import re
 import sys
 import time
 
@@ -1051,3 +1053,127 @@ def test_a_part_runs_in_the_plugin_and_a_traceback_names_its_own_file_and_line()
     assert last.filename == os.path.join(parts, "01_auth.py")
     with open(last.filename, encoding="utf-8") as f:
         assert "tok.encode()" in f.read().splitlines()[last.lineno - 1]
+
+
+# pages: the rule is in place, the limit stays 1 until a renderer draws them
+
+def _pw(wid, **kw):
+    return {"id": wid, "type": "label", "x": 0, "y": 0, "w": 10, "h": 10, **kw}
+
+
+def _put(name, c=None, **body):
+    me._layouts.setdefault(name, {"hw": "android", "w": 800, "h": 480, "widgets": []})     # an Android panel comes from its bind
+    return (c or TestClient(core.app)).put(f"/api/panels/{name}/layout", json={"w": 800, "h": 480, **body}, headers=HOUSE)
+
+
+TWO = [{"id": "a", "name": "Home"}, {"id": "b", "name": "Lights"}]
+
+
+@pytest.fixture
+def three(monkeypatch):
+    monkeypatch.setattr(me, "_ANDROID_PAGES_MAX", 3)
+
+
+def test_a_screen_without_a_page_renderer_proved_takes_one():
+    me._layouts["p"] = {"hw": "waveshare7", "w": 800, "h": 480, "widgets": []}
+    r = _put("p", widgets=[], pages=TWO)
+    assert r.status_code == 400 and "at most 1" in r.text
+    assert "pages" not in me._layouts["p"]
+    assert _put("q", widgets=[], pages=TWO).status_code == 200
+    hw = {h["hw"]: h for h in TestClient(core.app).get("/api/panels/hw", headers=HOUSE).json()}
+    assert {k: h["pages_max"] for k, h in hw.items()} == {"knob128": 1, "onx35": 3, "waveshare7": 1} and me._pages_max("android") == 3
+
+
+def test_view_html_stays_in_what_the_oldest_tablet_webview_runs():
+    import re
+    src = open(os.path.join(os.path.dirname(me.__file__), "static", "view.html"), encoding="utf-8").read()
+    assert not re.search(r"\?\.[A-Za-z_(\[]|\?\?|\.replaceAll\(|\.at\(|Object\.fromEntries", src)
+
+
+def test_the_panel_list_says_the_limit():
+    assert _put("p", widgets=[]).status_code == 200
+    assert TestClient(core.app).get("/api/panels", headers=HOUSE).json()[0]["pages_max"] == 3
+
+
+def test_no_pages_stores_what_it_stored():
+    assert _put("p", widgets=[_pw("x")]).status_code == 200
+    assert "pages" not in me._layouts["p"] and me._layouts["p"]["widgets"] == [_pw("x")]
+
+
+def test_one_page_is_no_pages():
+    assert _put("q", widgets=[_pw("x")]).status_code == 200
+    plain = json.dumps(me._layouts["q"], sort_keys=True)
+    assert _put("q", widgets=[_pw("x", page="a")], pages=TWO[:1]).status_code == 200
+    assert json.dumps(me._layouts["q"], sort_keys=True) == plain
+
+
+def test_a_widget_on_a_page_that_is_not_there_is_refused():
+    assert _put("p", widgets=[_pw("x", page="a")]).status_code == 400            # no pages at all
+    assert _put("p", widgets=[_pw("x", page="a")], pages=[]).status_code == 400
+    assert _put("p", widgets=[_pw("x", page="z")], pages=TWO[:1]).status_code == 400
+    assert _put("p", widgets=[_pw("x", page=None)]).status_code == 400
+    assert _put("p", widgets=[_pw("x", page=["a"])]).status_code == 400
+    assert me._layouts["p"]["widgets"] == []
+
+
+@pytest.mark.parametrize("pages", [
+    [{"id": "a b", "name": "x"}], [{"id": "", "name": "x"}], [{"id": "a" * 17, "name": "x"}], [{"id": 1, "name": "x"}],
+    [{"id": "a", "name": ""}], [{"id": "a", "name": "  "}], [{"id": "a", "name": "x" * 17}], [{"id": "a", "name": "x\ny"}],
+    [{"id": "a"}], ["a"], [{"id": "a", "name": "x"}, {"id": "a", "name": "y"}], [{"id": "a", "name": "Xy"}, {"id": "b", "name": "xY"}],
+])
+def test_bad_pages_are_refused(three, pages):
+    assert _put("p", widgets=[], pages=pages).status_code == 400
+
+
+def test_pages_up_to_the_limit_are_kept_with_their_widgets(three):
+    assert _put("p", widgets=[_pw("x", page="b"), _pw("y")], pages=TWO).status_code == 200
+    assert me._layouts["p"]["pages"] == TWO
+    assert [w.get("page") for w in me._layouts["p"]["widgets"]] == ["b", None]
+    four = [{"id": str(i), "name": str(i)} for i in range(4)]
+    r = _put("p", widgets=[], pages=four)
+    assert r.status_code == 400 and "at most 3" in r.text and me._layouts["p"]["pages"] == TWO
+
+
+def test_a_tab_older_than_pages_is_told_to_reload(three):
+    assert _put("p", widgets=[_pw("x", page="b")], pages=TWO).status_code == 200
+    r = _put("p", widgets=[_pw("x")])                 # it knows no `page`: every widget would land on the first page
+    assert r.status_code == 400 and "reload" in r.text
+    assert me._layouts["p"]["pages"] == TWO and me._layouts["p"]["widgets"][0]["page"] == "b"
+    assert _put("p", widgets=[_pw("x", page="a")], pages=TWO).status_code == 200
+
+
+def test_a_save_without_pages_stays_fine_on_a_panel_without_them(three):
+    assert _put("p", widgets=[_pw("x")]).status_code == 200
+    assert _put("p", widgets=[_pw("x")]).status_code == 200 and "pages" not in me._layouts["p"]
+    assert _put("p", widgets=[_pw("x", page="a")]).status_code == 400
+
+
+def test_a_page_goes_only_when_its_widgets_go_with_it(three):
+    assert _put("p", widgets=[_pw("x", page="b"), _pw("y", page="a")], pages=TWO).status_code == 200
+    assert _put("p", widgets=[_pw("x", page="b"), _pw("y", page="a")], pages=TWO[:1]).status_code == 400
+    assert _put("p", widgets=[_pw("x", page="b"), _pw("y", page="a")], pages=[]).status_code == 400
+    assert len(me._layouts["p"]["widgets"]) == 2 and me._layouts["p"]["pages"] == TWO
+    assert _put("p", widgets=[_pw("y", page="a")], pages=TWO[:1]).status_code == 200
+    assert "pages" not in me._layouts["p"] and me._layouts["p"]["widgets"] == [_pw("y")]
+
+
+def test_a_rename_takes_the_pages_along(three):
+    c = TestClient(core.app)
+    assert _put("p", c, widgets=[_pw("x", page="b")], pages=TWO).status_code == 200
+    assert c.post("/api/panels/p/rename", json={"to": "q"}, headers=HOUSE).status_code == 200
+    assert me._layouts["q"]["pages"] == TWO
+
+
+@pytest.mark.parametrize("rid,key", [("panel-front:t", "panel-front"), ("panel-heap:t", "panel-heap"), ("panel:t", "panel")])
+def test_a_health_row_of_a_panel_takes_its_own_help(rid, key):
+    js = (pathlib.Path(core.__file__).parent / "web" / "js" / "35-settings.js").read_text()
+    table = js[js.index("const HEALTH_HELP = {"):js.index("const HEALTH_ACT")]
+    keys = re.findall(r"^  '?([\w-]+)'?: \[", table, re.M)
+    assert next(k for k in keys if rid == k or rid.startswith((k + ":", k + "-"))) == key      # as healthHelp() finds it
+
+
+def test_the_words_of_a_panel_s_health_rows_have_russian():
+    here = pathlib.Path(sys.modules["yashome_plugins.panels._esp"].HERE)
+    words = json.loads((here / "i18n.json").read_text())["ru"]
+    said = re.findall(r'f"panel(?:-front|-heap)?:\{name\}", "warn", "Panel \{0\}", "([^"]+)",\s+"([^"]+)"', (here / "_esp.py").read_text())
+    assert len(said) == 3 and all(w in words for row in said for w in row), said

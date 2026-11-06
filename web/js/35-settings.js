@@ -593,6 +593,8 @@ const HEALTH_HELP = {
   build: ['the server that builds the firmware of panels and the apps', 'Check the build server on its page.', 'computers'],
   family: ['the link to the Yash! phones: messages and who is home', 'Restart the house. If it stays red, check the Family page.', 'restart', 'docker compose logs family-bridge'],
   'panels-discover': ['the helper that finds new panels on the network', 'Restart the house.', 'restart'],
+  'panel-front': ['the launcher keeps the panel in front of other apps'],      // these two rows say what to do themselves
+  'panel-heap': ['a panel sends its free memory every 10 seconds'],
   panel: ['this panel reports every few minutes while it is on', 'Check that the tablet is on and the panel app is open.'],
   presence: ['the helper on the computer that sees the phones on the Wi-Fi', 'Restart the house\'s computer. If it stays red, the helper there needs a look.', '', 'systemctl status phone-presence'],
   provision: ['rescue of ESP devices that lost the Wi-Fi', 'Nothing to do unless you want it: it is optional.'],
