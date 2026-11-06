@@ -83,7 +83,7 @@ async def _run_startup_tasks():
     page and started again (5 s, doubling up to 5 min); one that returns stays ended."""
     for task in STARTUP_TASKS:
         name = getattr(task, "__qualname__", repr(task))
-        if asyncio.iscoroutinefunction(task):
+        if inspect.iscoroutinefunction(task):
             async def guarded(fn=task, name=name):
                 pause = TASK_RESTART_S
                 while True:                                # a task that dies starts again, later each time
