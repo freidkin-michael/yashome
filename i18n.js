@@ -1105,7 +1105,11 @@ const I18N_PLURALS = {
   }
 };
 const LANG = (() => {
-  if (window.RESTRICTED) { Object.keys(I18N).forEach(k => delete I18N[k]); return 'en'; }   // the public demo is English only
+  if (window.RESTRICTED) {                                  // the public demo: English, and what its plug-in opened
+    const open = window.RESTRICTED_LANGS || [];
+    Object.keys(I18N).forEach(k => { if (!open.includes(k)) delete I18N[k]; });
+    if (!open.length) return 'en';
+  }
   const q = new URLSearchParams(location.search).get('lang');
   if (q) localStorage.setItem('lang', q);
   const l = localStorage.getItem('lang') || window.HOUSE_LANG || navigator.language || 'en';   // HOUSE_LANG: led in by the server
@@ -1161,7 +1165,7 @@ function translateDom(root) {
     }
   }
   if (document.title && table[document.title] !== undefined) document.title = table[document.title];
-  const b = document.getElementById('langbtn'); if (b) { b.textContent = LANG === 'ru' ? 'EN' : 'RU'; b.hidden = !!window.RESTRICTED; }
+  const b = document.getElementById('langbtn'); if (b) { b.textContent = LANG === 'ru' ? 'EN' : 'RU'; b.hidden = !!window.RESTRICTED && !(window.RESTRICTED_LANGS || []).length; }
 }
 function toggleLang() { localStorage.setItem('lang', LANG === 'ru' ? 'en' : 'ru'); location.reload(); }
 function setLang(l) { if (l) localStorage.setItem('lang', l); else localStorage.removeItem('lang'); location.reload(); }   // '' = as the house

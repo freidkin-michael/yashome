@@ -252,7 +252,7 @@ function stRenderBody(cur, box, tab, quiet){
 }
 function stRenderCore(cur, box, tab, quiet){
   const own = localStorage.getItem('lang');
-  const langs = `<button class="dlg-btn ${own ? '' : 'primary'}" onclick="setLang('')">${i18n('As the house')}</button> ` + Object.entries(I18N_NAMES || {en: 'English'}).filter(([k]) => k === 'en' || (I18N[k] && !window.RESTRICTED)).map(([k, v]) =>
+  const langs = `<button class="dlg-btn ${own ? '' : 'primary'}" onclick="setLang('')">${i18n('As the house')}</button> ` + Object.entries(I18N_NAMES || {en: 'English'}).filter(([k]) => k === 'en' || (I18N[k] && (!window.RESTRICTED || (window.RESTRICTED_LANGS || []).includes(k)))).map(([k, v]) =>
     `<button class="dlg-btn ${own === k ? 'primary' : ''}" onclick="setLang('${k}')">${escapeHtml(v)}</button>`).join(' ');
   const bodies = {
     device: `<section>

@@ -59,6 +59,7 @@ PROVIDED: dict = {}                # plug-in id -> what it offers other plug-ins
 RESTRICTED_ALLOW: dict = {}        # (method, route path) -> "view" (anyone signed in) | "control" (the guest in control); method WS for a WebSocket
 RESTRICTED_ROLE: list = []         # fn(token, method, path) -> "view" | "control" | None: the demo session behind a token
 RESTRICTED_CHECKS: list = []       # fn(method, route path, path params, body bytes) -> why it is refused | None: limits on what a guest stores
+RESTRICTED_LANGS: list = []        # what a restricted house speaks besides English (the plug-in that turns the mode on fills it): none = English only
 RESTRICTED_REFUSED = "Not available here"
 RESTRICTED_BODY_MAX = 64 * 1024
 RESTRICTED_WS_MAX = 3              # WebSockets one demo session may hold at once

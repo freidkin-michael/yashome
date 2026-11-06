@@ -2,9 +2,11 @@
 a session counts as the house token, the house is English only. The demo plug-in's own sweep is in
 tests/plugins/test_demo.py."""
 import atexit
+import json
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -174,3 +176,47 @@ class DemoMode(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+NODE = shutil.which("node")
+
+
+@unittest.skipUnless(NODE, "no node here")
+class Languages(unittest.TestCase):
+    """English only unless the plug-in that turns the mode on opens a language; a screen's own language then counts."""
+
+    def lang(self, lang_query="", restricted=True, open_langs=None, stored=None):
+        head = f"const window={{RESTRICTED:{json.dumps(restricted)},RESTRICTED_LANGS:{json.dumps(open_langs)},HOUSE_LANG:'en'}};"
+        head += f"const location={{search:{json.dumps(lang_query)}}};const navigator={{language:'ru'}};"
+        head += f"const store={{lang:{json.dumps(stored)}}};const localStorage={{getItem:k=>store[k],setItem:(k,v)=>{{store[k]=v}}}};"
+        tail = "\nconsole.log(JSON.stringify({lang:LANG,have:Object.keys(I18N).sort(),stored:store.lang||null}));"
+        src = head + (pathlib.Path(app.__file__).parent / "i18n.js").read_text(encoding="utf-8") + tail
+        return json.loads(subprocess.run([NODE, "-e", src], capture_output=True, text=True, check=True, timeout=20).stdout)
+
+    def test_no_language_opened_is_english_with_no_dictionary_as_before(self):
+        self.assertEqual(self.lang("?lang=ru", open_langs=[]), {"lang": "en", "have": [], "stored": None})     # ?lang is not even kept
+        self.assertEqual(self.lang("?lang=ru", open_langs=None), {"lang": "en", "have": [], "stored": None})
+
+    def test_an_opened_language_is_kept_and_a_screen_may_take_it(self):
+        self.assertEqual(self.lang("?lang=ru", open_langs=["ru"])["lang"], "ru")
+        self.assertEqual(self.lang("", open_langs=["ru"], stored="ru")["have"], ["ru"])
+
+    def test_a_language_not_opened_falls_back_to_english(self):
+        self.assertEqual(self.lang("?lang=fr", open_langs=["ru"])["lang"], "en")
+
+    def test_a_house_not_restricted_is_as_it_was(self):
+        self.assertEqual(self.lang("?lang=ru", restricted=False)["lang"], "ru")
+
+
+class LanguagesServed(unittest.TestCase):
+    def test_the_page_is_told_what_is_open_only_in_restricted_mode(self):
+        was, langs, root = app.RESTRICTED, list(app.RESTRICTED_LANGS), app.ROOT
+        try:
+            app.RESTRICTED, app.ROOT = True, pathlib.Path(app.__file__).parent       # the harness's ROOT has no i18n.js
+            app.RESTRICTED_LANGS[:] = ["ru"]
+            self.assertIn('window.RESTRICTED_LANGS = ["ru"];', app.i18n_js().body.decode())
+            app.RESTRICTED = False
+            self.assertNotIn("RESTRICTED_LANGS =", app.i18n_js().body.decode().split("const ")[0])
+        finally:
+            app.RESTRICTED, app.ROOT = was, root
+            app.RESTRICTED_LANGS[:] = langs
