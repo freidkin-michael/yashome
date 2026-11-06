@@ -285,7 +285,7 @@ told to stop, a touch-mouse widget is taken down, and its devices are not polled
 On an ESP screen each page is an LVGL page and all of them are in memory from boot. With 2+ pages the status row moves to the top layer, over
 every page, with the names between the brand icon and Wi-Fi, in equal widths (a long name ends in dots); a tap opens a page, 2 minutes
 without a touch bring the first one back, and a dimmer's touch zone works only on its own page. The names and their letters are in the
-firmware: a new or renamed page needs a flash, and a name there holds no `$` (ESPHome reads it as a variable) and only letters of the screen's Roboto (no Hebrew, no emoji): the builder and the server refuse the rest. A name too long for its place still saves; Save says how many will end in dots, by the average letter. The Wi-Fi label is as wide as its text and the link and motion dots follow it.
+firmware: a new or renamed page needs a flash, and a name there, like any text of a widget on an ESP screen, holds no `$` (ESPHome reads it as a variable) and only letters of the screen's Roboto (no Hebrew, no emoji): the builder and the server refuse the rest. A name too long for its place still saves; Save says how many will end in dots, by the average letter. The Wi-Fi label is as wide as its text and the link and motion dots follow it.
 
 Before a flash the house reads the size lines of the build log: over 95 % of the app partition, over 60 % of static RAM, or no such lines at all, and the screen is not touched; the job ends in an error that says why. A build for USB is not checked. A panel sends its free internal memory every 10 s; under 32 KB free or 16 KB in one block for 2 minutes, Health warns. PSRAM, where LVGL puts its objects first, is not watched.
 

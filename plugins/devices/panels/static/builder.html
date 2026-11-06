@@ -1576,6 +1576,7 @@ stage.addEventListener('pointerdown',e=>{ if(e.target===stage) selectWidget(null
 
 document.getElementById('save').onclick=async()=>{
   if(!curPanel){ setStatus(T('Pick or create a panel first'),true); return; }
+  if(panelHw[curPanel]!=='android' && JSON.stringify(layout).includes('$')){ setStatus(T('A text on this screen cannot hold $'),true); return; }
   try{
     setStatus(T('Saving')+'\u2026');
     const r=await api('PUT','/api/panels/'+encodeURIComponent(curPanel)+'/layout',layoutBody());

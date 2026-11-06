@@ -155,6 +155,18 @@ def _on_pages(widgets: list, pages: list) -> list:
     return [{k: v for k, v in w.items() if k != "page"} for w in widgets]
 
 
+def _strings(v):
+    """Every string in a widget, however deep."""
+    if isinstance(v, str):
+        yield v
+    elif isinstance(v, dict):
+        for x in v.values():
+            yield from _strings(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from _strings(x)
+
+
 def _check_widget(w, hw: str, allowed_cmd: set):
     wid, wtype = w.get("id"), w.get("type")
     if wtype not in _WIDGET_TYPES:
@@ -176,6 +188,8 @@ def _check_widget(w, hw: str, allowed_cmd: set):
         v = w.get(k)
         if v is not None and not (isinstance(v, str) and 0 < len(v) <= 32 and "\n" not in v):
             raise HTTPException(400, f"widget {wid} {k} must be a short string")
+    if hw != "android" and any("$" in s for s in _strings(w)):    # ESPHome reads it as a variable in any string of the yaml
+        raise HTTPException(400, f"widget {wid}: no $ on an ESP screen")
     try:                             # NaN, infinity or a number past float anywhere in it: GET would fail on it
         json.dumps(w, allow_nan=False)
     except (ValueError, OverflowError):

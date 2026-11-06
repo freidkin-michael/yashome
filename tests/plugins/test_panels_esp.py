@@ -771,6 +771,19 @@ def test_a_dollar_in_a_page_name_is_refused_where_esphome_would_read_it(monkeypa
     assert code == 200 or r.json()["detail"] == "page name: no $ on an ESP screen"
 
 
+@pytest.mark.parametrize("extra", [{"text": "$name"}, {"text": "cost $5"}, {"suffix": "${name}"}, {"text_on": "a$b"},
+                                   {"buttons": [{"id": "p", "label": "$name"}]}, {"modes": [["cool", "$x"]]}])
+def test_a_dollar_in_any_text_of_a_widget_is_refused_on_an_esp_screen_only(monkeypatch, extra):
+    w = {"id": "l", "type": "label", "x": 0, "y": 40, "w": 100, "h": 40, **extra}
+    monkeypatch.setattr(me, "_publish", lambda n: None)
+    monkeypatch.setattr(me, "_save_layouts", lambda: None)
+    for hw, code in (("onx35", 400), ("android", 200)):
+        monkeypatch.setattr(me, "_layouts", {"wall": {"hw": hw, "w": 480, "h": 320, "widgets": []}})
+        r = TestClient(core.app).put("/api/panels/wall/layout", headers=HOUSE, json={"w": 480, "h": 320, "widgets": [w]})
+        assert r.status_code == code, r.text
+        assert code == 200 or r.json()["detail"] == "widget l: no $ on an ESP screen"
+
+
 @pytest.mark.parametrize("name,code", [("Кухня", 200), ("Café №1", 200), ("שלום", 400), ("\U0001f600", 400)])     # i18n
 def test_a_page_name_holds_only_letters_of_the_screens_font(monkeypatch, name, code):
     monkeypatch.setattr(me, "_layouts", {"wall": {"hw": "onx35", "w": 480, "h": 320, "widgets": []}})
