@@ -1112,17 +1112,36 @@ def _health() -> list:
         else:
             rows.append(core.health_row(rid, "ok", title, "", "", (r["name"],)))
     main = next((r for r in routers if r["main"]), None)
-    leader = next((r for r in routers if (r.get("node") or {}).get("state") == "leader"), None)
     if main and main["rest"]:
-        if leader is main:
-            rows.append(core.health_row("thread:leader", "ok", "Thread leader", "the main border router {0}", "", (main["name"],)))
-        else:
-            # any router may lead a whole network; only a main router outside it is worth a look
-            joined = (main.get("node") or {}).get("state") in ("router", "child")
-            rows.append(core.health_row("thread:leader", "ok" if joined else "warn", "Thread leader", "{0} leads, not the main border router {1}" if leader else
-                                        "the main border router {1} does not lead", "Thread keeps its leader while the network holds; the weight counts only if the network splits or the leader goes away",
-                                        (leader["name"] if leader else "", main["name"]), link="thread"))
+        rows.append(_leader_row(main, routers))
     return rows
+
+
+def _partition(r: dict):
+    """The partition a router that answers is in; None when it says none."""
+    node = r.get("node") or {}
+    return (node.get("leaderData") or {}).get("partitionId") if node.get("state") in ("leader", "router", "child") else None
+
+
+def _leader_row(main: dict, routers: list) -> dict:
+    """Any router, or a device, may lead a whole network: worth a look only when the main router is outside it or the network split."""
+    state = (main.get("node") or {}).get("state")
+    if state not in ("leader", "router", "child"):
+        return core.health_row("thread:leader", "warn", "Thread leader", "the main border router {0} is not in the network",
+                               "Thread keeps its leader while the network holds; the weight counts only if the network splits or the leader goes away",
+                               (main["name"],), link="thread")
+    mine = _partition(main)
+    apart = [r["name"] for r in routers if mine is not None and _partition(r) not in (None, mine)]
+    if apart:
+        return core.health_row("thread:leader", "warn", "Thread leader", "the network is split: {1} apart from the main border router {0}",
+                               "A split usually joins again by itself; if it stays, look at the radios and the channel",
+                               (main["name"], ", ".join(apart)), link="thread")
+    if state == "leader":
+        return core.health_row("thread:leader", "ok", "Thread leader", "the main border router {0}", "", (main["name"],))
+    leader = next((r for r in routers if (r.get("node") or {}).get("state") == "leader"), None)
+    if leader:
+        return core.health_row("thread:leader", "ok", "Thread leader", "{0} leads, not the main border router {1}", "", (leader["name"], main["name"]))
+    return core.health_row("thread:leader", "ok", "Thread leader", "a Thread device leads, the main border router {0} is in the network", "", (main["name"],))
 
 
 core.HEALTH_CHECKS.append(_health)

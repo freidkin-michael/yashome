@@ -36,7 +36,7 @@ class Otbr:
     a list of tasks with a network diagnostic of the router itself fails as a whole, as on the live one."""
 
     def __init__(self, ext, dataset="", state="disabled"):
-        self.ext, self.dataset, self.state, self.up, self.rcp = ext, dataset, state, True, True
+        self.ext, self.dataset, self.state, self.up, self.rcp, self.partition = ext, dataset, state, True, True, 1
         self.calls, self.actions, self.diags = [], {}, []
         self.devices = [{"id": ext, "type": "threadBorderRouter", "attributes": {
             "extAddress": ext, "mlEidIid": "0000000000000000", "omrIpv6Address": "::", "hostname": "", "role": "", "state": "disabled",
@@ -66,7 +66,7 @@ class Otbr:
                 if (method, p) == ("GET", "/node"):
                     return self._send(200, {"baId": "00112233445566770011223344556677", "baState": "", "state": fake.state, "routerCount": 4,
                                             "rlocAddress": "fd00:db8::ff:fe00:e000", "extAddress": fake.ext, "networkName": "Yashome" if fake.dataset else "",
-                                            "rloc16": "0xe000", "routerId": 56, "leaderData": {"partitionId": 1, "weighting": 255, "dataVersion": 1,
+                                            "rloc16": "0xe000", "routerId": 56, "leaderData": {"partitionId": fake.partition, "weighting": 255, "dataVersion": 1,
                                                                                               "stableDataVersion": 1, "leaderRouterId": 56},
                                             "extPanId": "1111111111111111"})
                 if (method, p) == ("GET", "/node/coprocessor/version"):
@@ -564,7 +564,49 @@ def test_health_rows_trel_and_the_leader(net):
     for r in me._routers.values():
         r["status_ts"] = 0
     me.tick()
-    assert {r["id"]: r for r in me._health()}["thread:leader"]["state"] == "warn"
+    row = {r["id"]: r for r in me._health()}["thread:leader"]
+    assert row["state"] == "warn" and row["detail"] == "the main border router {0} is not in the network" and row["fix"]
+
+
+def _leader_row(net, main, other):
+    net.otbrs[1].dataset = net.otbrs[2].dataset = NET_A
+    net.otbrs[1].state, net.otbrs[2].state = main, other
+    for r in me._routers.values():
+        r["status_ts"] = 0
+    me.tick()
+    return {r["id"]: r for r in me._health()}["thread:leader"]
+
+
+@pytest.mark.parametrize("main", ["router", "child"])
+def test_a_main_router_in_the_network_is_fine_when_a_device_leads_and_the_row_asks_nothing(net, main):
+    row = _leader_row(net, main, "router")
+    assert row["state"] == "ok" and row["detail"] == "a Thread device leads, the main border router {0} is in the network"
+    assert row["fix"] == "" and row["link"] == ""
+
+
+def test_a_main_router_that_a_house_router_leads_gets_an_ok_row_with_no_hint(net):
+    row = _leader_row(net, "router", "leader")
+    assert row["state"] == "ok" and row["args"] == ["Bedroom", "Dell"] and row["fix"] == ""
+
+
+@pytest.mark.parametrize("main,other", [("router", "leader"), ("leader", "leader"), ("leader", "router")])
+def test_a_split_network_warns_however_the_roles_fall(net, main, other):
+    net.otbrs[2].partition = 2
+    row = _leader_row(net, main, other)
+    assert row["state"] == "warn" and "split" in row["detail"] and row["args"] == ["Dell", "Bedroom"]
+
+
+def test_a_router_out_of_the_network_is_no_split(net):
+    net.otbrs[2].partition = 2
+    assert _leader_row(net, "leader", "detached")["state"] == "ok"
+
+
+def test_a_main_router_that_tells_no_state_is_not_in_the_network(net):
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    me.tick()
+    me._routers[next(k for k, r in me._routers.items() if r["main"])]["node"] = {}
+    row = {r["id"]: r for r in me._health()}["thread:leader"]
+    assert row["state"] == "warn"
 
 
 def test_no_border_router_is_a_warning_with_the_way_to_one(net, monkeypatch):
