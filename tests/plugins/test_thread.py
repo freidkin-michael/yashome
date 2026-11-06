@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -1460,17 +1461,28 @@ def test_the_native_ctl_answers_status_like_the_docker_one(tmp_path):
     assert subprocess.run(["sh", str(ctl), "unforward"], env=env).returncode == 0
 
 
+def _still_running(mark: bytes) -> list:
+    """The processes with this mark in their environment: only this run's, whatever else runs on the machine."""
+    left = []
+    for p in Path("/proc").glob("[0-9]*"):
+        try:
+            if mark in (p / "environ").read_bytes():
+                left.append((p.name, (p / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")))
+        except OSError:                                               # it ended meanwhile
+            pass
+    return left
+
+
 def test_the_native_ctl_watchdog_ends_a_hung_ot_ctl_and_leaves_no_sleeper(tmp_path):
     import time
+    mark = uuid.uuid4().hex
     ctl, env = _native_ctl(tmp_path, 'case "$*" in\nstate) exec sleep 31.7 ;;\n*) printf "x\\r\\nDone\\r\\n" ;;\nesac')
     t0 = time.monotonic()
-    r = subprocess.run(["sh", str(ctl), "status"], capture_output=True, text=True, env={**env, "OT_LIMIT": "1"}, timeout=60)
+    r = subprocess.run(["sh", str(ctl), "status"], capture_output=True, text=True, env={**env, "OT_LIMIT": "1", "TEST_RUN": mark}, timeout=60)
     assert r.returncode == 0 and "state=" in r.stdout.splitlines() and time.monotonic() - t0 < 20
     time.sleep(0.3)
-    left = subprocess.run(["pgrep", "-f", "sleep 31.7"], capture_output=True, text=True).stdout.split()
-    assert left == [], left                                           # the hung ot-ctl is gone
-    left = subprocess.run(["pgrep", "-f", "sleep 0.1"], capture_output=True, text=True).stdout.split()
-    assert left == [], left                                           # and no poll sleeper outlives the status
+    left = _still_running(f"TEST_RUN={mark}".encode())
+    assert left == [], left                                           # neither the hung ot-ctl nor a poll sleeper outlives the status
 
 
 def test_a_native_router_s_nat64_is_off_and_fixed_and_a_new_kernel_is_a_note(net):
