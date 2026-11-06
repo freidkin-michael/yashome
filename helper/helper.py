@@ -671,10 +671,14 @@ PRIV = '[ "$(id -u)" = 0 ] && P= || P="sudo -n "; '
 
 def priv(cmd, limit=0):
     """The remote line that runs cmd as root: itself for root, else sudo -n. limit: timeout(1) ends it there after
-    limit s, where there is one (busybox hosts have none: the caller's own timeout ends it then)."""
+    limit s; a busybox host has none, so a background job does (exec keeps $$), which must not read the sh -s stdin
+    and ends with the command: no late kill on a pid that went to another process, no sleeper left per call.
+    The caller's own timeout only closes ssh and the command would live on."""
     if not limit:
         return PRIV + f"exec ${{P}}{cmd}"
-    return PRIV + f"if command -v timeout >/dev/null; then exec timeout -k 10 {limit} ${{P}}{cmd}; else exec ${{P}}{cmd}; fi"
+    return PRIV + f"if command -v timeout >/dev/null; then exec timeout -k 10 {limit} ${{P}}{cmd}; " \
+                  f"else (i=0; while kill -0 $$ 2>/dev/null; do [ $i -ge {limit} ] && {{ kill -9 $$; exit; }}; sleep 1 || exit; " \
+                  f"i=$((i+1)); done) </dev/null >/dev/null 2>&1 & exec ${{P}}{cmd}; fi"
 
 
 def remote(shell, wsl=""):

@@ -2,13 +2,16 @@
 import importlib.util
 import json
 import os
+import pathlib
 import shutil
 import stat
 import subprocess
+import time
 import sys
 import threading
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 import pytest
@@ -846,10 +849,43 @@ def test_priv_is_sudo_for_a_user_and_nothing_for_root_with_or_without_timeout(tm
     assert r.returncode == 0 and log == ["timeout -k 10 30 sudo -n target status", "sudo -n target status", "target status"]
     r, log = _priv_run(tmp_path, 0, True, line)
     assert r.returncode == 0 and log == ["timeout -k 10 30 target status", "target status"]
-    r, log = _priv_run(tmp_path, 0, False, line)                    # busybox: no timeout(1), the helper's own timeout ends it
+    r, log = _priv_run(tmp_path, 0, False, line)                    # busybox: no timeout(1), a job of its own ends it
     assert r.returncode == 0 and log == ["target status"]
     r, log = _priv_run(tmp_path, 1000, False, line)
     assert r.returncode == 0 and log == ["sudo -n target status", "target status"]
+
+
+def _marked(mark: bytes) -> list:
+    """The processes with this mark in their environment, whatever else runs on the machine."""
+    found = []
+    for p in pathlib.Path("/proc").glob("[0-9]*"):
+        try:
+            if mark in (p / "environ").read_bytes():
+                found.append(p.name)
+        except OSError:                                               # it ended meanwhile
+            pass
+    return found
+
+
+def test_a_hung_command_on_a_host_without_timeout_is_ended_there_and_its_job_ends_with_it(tmp_path):
+    b = tmp_path / "b"
+    b.mkdir()
+    (b / "id").write_text("#!/bin/sh\necho 0\n")
+    (b / "target").write_text("#!/bin/sh\nexec sleep 30\n")
+    for f in ("id", "target"):
+        (b / f).chmod(0o755)
+    (b / "sleep").symlink_to(shutil.which("sleep"))
+    mark = uuid.uuid4().hex
+    env = {"PATH": str(b), "TEST_RUN": mark}
+    t0 = time.monotonic()
+    r = subprocess.run(["/bin/sh", "-c", helper.priv("target status", 1)], capture_output=True, env=env, timeout=20)
+    assert r.returncode in (-9, 137) and time.monotonic() - t0 < 5
+    (b / "target").write_text("#!/bin/sh\nexit 0\n")
+    t0 = time.monotonic()
+    r = subprocess.run(["/bin/sh", "-c", helper.priv("target status", 20)], capture_output=True, env=env, timeout=20)
+    assert r.returncode == 0 and time.monotonic() - t0 < 3              # the job holds no pipe: ssh does not wait for it
+    time.sleep(2.5)
+    assert _marked(f"TEST_RUN={mark}".encode()) == []                   # and it is gone with the command, long before its limit
 
 
 def test_the_thread_ctl_line_finds_a_native_router_s_ctl(tmp_path):
