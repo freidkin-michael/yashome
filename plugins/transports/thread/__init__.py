@@ -1117,8 +1117,10 @@ def _health() -> list:
         if leader is main:
             rows.append(core.health_row("thread:leader", "ok", "Thread leader", "the main border router {0}", "", (main["name"],)))
         else:
-            rows.append(core.health_row("thread:leader", "warn", "Thread leader", "{0} leads, not the main border router {1}" if leader else
-                                        "the main border router {1} does not lead", "The house sets its leader weight; it takes over in minutes",
+            # any router may lead a whole network; only a main router outside it is worth a look
+            joined = (main.get("node") or {}).get("state") in ("router", "child")
+            rows.append(core.health_row("thread:leader", "ok" if joined else "warn", "Thread leader", "{0} leads, not the main border router {1}" if leader else
+                                        "the main border router {1} does not lead", "Thread keeps its leader while the network holds; the weight counts only if the network splits or the leader goes away",
                                         (leader["name"] if leader else "", main["name"]), link="thread"))
     return rows
 

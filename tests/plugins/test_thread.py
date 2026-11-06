@@ -558,7 +558,12 @@ def test_health_rows_trel_and_the_leader(net):
     me.tick()
     rows = {r["id"]: r for r in me._health()}
     assert rows["thread:bedroom"]["state"] == "warn" and "TREL" in rows["thread:bedroom"]["detail"]
-    assert rows["thread:leader"]["state"] == "warn" and rows["thread:leader"]["args"] == ["Bedroom", "Dell"]
+    assert rows["thread:leader"]["state"] == "ok" and rows["thread:leader"]["args"] == ["Bedroom", "Dell"]
+    net.otbrs[1].state = "detached"                  # the main router outside the network is what the row warns about
+    for r in me._routers.values():
+        r["status_ts"] = 0
+    me.tick()
+    assert {r["id"]: r for r in me._health()}["thread:leader"]["state"] == "warn"
 
 
 def test_no_border_router_is_a_warning_with_the_way_to_one(net, monkeypatch):

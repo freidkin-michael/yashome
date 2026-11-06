@@ -52,7 +52,7 @@
     "the main border router {0}": "главный пограничный маршрутизатор {0}",
     "{0} leads, not the main border router {1}": "ведёт {0}, а не главный пограничный маршрутизатор {1}",
     "the main border router {1} does not lead": "главный пограничный маршрутизатор {1} не ведёт сеть",
-    "The house sets its leader weight; it takes over in minutes": "Дом задаёт ему вес лидера; он станет лидером за несколько минут",
+    "Thread keeps its leader while the network holds; the weight counts only if the network splits or the leader goes away": "Thread не меняет лидера, пока сеть цела; вес учитывается, только если сеть разделится или лидер пропадёт",
     "EUI-64: 16 hexadecimal digits": "EUI-64: 16 шестнадцатеричных цифр",
     "PSKd: 6-32 characters, capital letters and digits, no I, O, Q or Z": "PSKd: 6-32 знака, заглавные латинские буквы и цифры, без I, O, Q и Z",
     "a channel 11-26": "канал 11-26",

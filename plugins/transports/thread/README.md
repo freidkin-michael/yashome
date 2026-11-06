@@ -141,7 +141,8 @@ them, and the computers plug-in picks the radio as on its card).
 
 One row per router: its REST answers, its radio (RCP) answers (`/node/coprocessor/version`), it is in the house's network,
 and with more than one router it sees another over the LAN (TREL peers > 0); a native router whose kernel is not the one
-it was installed on (its system updated) is a warning to check it. One row "Thread leader": the main router leads.
+it was installed on (its system updated) is a warning to check it. One row "Thread leader": who leads. Any router may lead,
+so it warns only when the main router is outside the network.
 A router whose agent does not answer while its container runs, whose radio is there but does not answer, or that left the
 network, is restarted (`docker compose restart` through ctl.sh) after 2 checks in a row (a check a minute), at most once in 3
 minutes; a dead agent with its radio there at the first check. The restart and its cause stay on its row for 30 minutes.
