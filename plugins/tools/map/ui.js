@@ -525,6 +525,9 @@
         V.tone = '#555b66'; V.bad = true; V.dim = true; V.tip += ' - ' + i18n('device removed');
         return V;
       }
+      if(it.kind === 'device' && (cands.find(c => c.id === it.dev) || {}).stale){   // a plug-in's list from before a restart: known, not read yet
+        V.dim = true; V.tip += ' - ' + i18n('not read since the restart');
+      }
       if(!S.live) return V;
       const kind = kindOf(it), now = Date.now() / 1000;
       const chans = it.kind === 'load' ? data.links.filter(l => l.load === it.id).map(l => ({dev: l.dev, code: l.code})) : (it.dev.startsWith('panel:') ? [] : [{dev: it.dev, code: ''}]);
@@ -1739,7 +1742,8 @@
     if(!SHOW_ONLY) redraw = () => { if(box.isConnected) paintState(); };    // a state frame: only what changed (a scene paints its own copy)
     if(!SHOW_ONLY && !RO){                                                   // where the people are: now, then every 30 s while this map is open
       loadPeople();
-      const people = setInterval(() => { if(!box.isConnected){ clearInterval(people); return; } if(S.live) loadPeople(); }, 30000);
+      const people = setInterval(() => { if(!box.isConnected){ clearInterval(people); return; } if(S.live) loadPeople();
+        if(cands.some(c => c.stale)) Home.api('/api/map/candidates').then(c => { cands = c; paintState(); }).catch(() => {}); }, 30000);    // the sign goes without a reopen
     }
     if(!SHOW_ONLY) window.MapView = {zoomTo: (ids, most) => { if(box.isConnected) zoomTo(ids, most); }, fit: () => { if(box.isConnected) fit(); }};   // the live plan, for a guide that points at it
     return {                                                         // what a scene drives

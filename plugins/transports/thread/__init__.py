@@ -1181,7 +1181,7 @@ def _map_things() -> list:
     for n in nodes:
         n["label"] = _cfg.get("labels", {}).get(n["ext"]) or n.get("label")
     return [{"id": "thread:" + str(n["ext"]), "name": str(n.get("label") or n.get("name") or "Thread " + str(n["ext"])[-4:]), "kind": "router",
-             "online": True if fresh else None, "detail": "Thread border router" if n.get("border_router") else "Thread router"}
+             "online": True if fresh else None, "stale": not fresh, "detail": "Thread border router" if n.get("border_router") else "Thread router"}
             for n in nodes if n.get("ext") and not n.get("device") and (n.get("router") or n.get("border_router"))]
 
 

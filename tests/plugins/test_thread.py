@@ -1201,13 +1201,14 @@ def test_after_a_restart_the_kept_node_list_names_the_routers_at_once_as_stale(m
     monkeypatch.setattr(me, "_nodes", {"list": [], "ts": None, "asked": 0.0, "kept": me._kept_nodes()})
     monkeypatch.setitem(me._cfg, "labels", {"ce9379fca707ff43": "Relay kitchen"})
     rows = me._map_things()
-    assert rows == [{"id": "thread:ce9379fca707ff43", "name": "Relay kitchen", "kind": "router", "online": None, "detail": "Thread router"}]
+    assert rows == [{"id": "thread:ce9379fca707ff43", "name": "Relay kitchen", "kind": "router", "online": None, "stale": True, "detail": "Thread router"}]
     assert me._view()["nodes"][0]["stale"] is True
     fresh = dict(relay, ext="aaaabbbbccccdddd")
     with me._lock:
         me._nodes.update(list=[fresh], ts=1.0)
     me._keep_nodes([fresh])
     assert [r["id"] for r in me._map_things()] == ["thread:aaaabbbbccccdddd"] and me._map_things()[0]["online"] is True
+    assert me._map_things()[0]["stale"] is False
     assert "stale" not in me._view()["nodes"][0] and me._kept_nodes()[0]["ext"] == "aaaabbbbccccdddd"
 
 

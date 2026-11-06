@@ -1,5 +1,6 @@
 """The home map: owner only, the whole map saved with a revision, the house's own scheme, what may be placed, the links the house knows, the voice facts."""
 import json
+import pathlib
 import sys
 
 import pytest
@@ -735,6 +736,14 @@ def test_the_map_takes_things_and_links_only_from_the_plugins_hooks_and_skips_a_
     got = {c["id"]: c for c in mp.get("/api/map/candidates", headers=HOUSE).json()}
     assert got["x:one"]["name"] == "One" and got["x:one"]["category"] == "router" and got["x:one"]["online"] is True
     assert {"from": "x:one", "to": "x:two", "via": "test", "note": ""} in mp.get("/api/map/auto", headers=HOUSE).json()     # the others stay
+    assert "stale" not in got["x:one"]
+
+
+def test_a_thing_a_plugin_calls_stale_says_so_to_the_map(mp, monkeypatch):
+    monkeypatch.setattr(core, "MAP_THINGS", list(core.MAP_THINGS) + [lambda: [{"id": "x:old", "name": "Old", "kind": "router", "online": None, "stale": True}]])
+    assert {c["id"]: c for c in mp.get("/api/map/candidates", headers=HOUSE).json()}["x:old"]["stale"] is True
+    ui = (pathlib.Path(me.__file__).parent / "ui.js").read_text(encoding="utf-8")       # text only: the view runs in a browser
+    assert "|| {}).stale){" in ui and "V.dim = true; V.tip += ' - ' + i18n('not read since the restart');" in ui and "cands.some(c => c.stale)" in ui
 
 
 def test_a_phone_or_a_tablet_satellite_is_no_speaker_on_the_map(mp, monkeypatch):

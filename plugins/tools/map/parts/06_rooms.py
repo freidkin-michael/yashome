@@ -167,13 +167,13 @@ def _things() -> list:
     members = {m: t["dev"] for t in cfg.values() for m in t.get("members") or []}
     out, seen = [], set()
 
-    def add(did, name, kind, room, online, mem=(), detail=""):
+    def add(did, name, kind, room, online, mem=(), detail="", stale=False):
         if did in seen:
             return
         seen.add(did)
         label = str((cfg.get(did) or {}).get("label") or "") if did.startswith("panel:") else ""
         out.append({"id": did, "name": name, "category": kind, "kind": "panel" if did.startswith("panel:") else "device", "room": room,
-                    "online": online, "members": list(mem), "detail": detail, **({"label": label} if label else {})})
+                    "online": online, "members": list(mem), "detail": detail, **({"label": label} if label else {}), **({"stale": True} if stale else {})})
     for did, d in list(core.DEVICES.items()):
         if did in members:
             continue
@@ -191,7 +191,7 @@ def _things() -> list:
             continue
         c = cfg.get(tid) or {}
         add(tid, str(t.get("name") or tid), str(c.get("kind") or t.get("kind") or "other"), _room_label(t.get("room")) or _dash_room_of(tid),
-            t.get("online"), c.get("members") or t.get("members") or (), str(t.get("detail") or ""))
+            t.get("online"), c.get("members") or t.get("members") or (), str(t.get("detail") or ""), bool(t.get("stale")))
     order = ("lamp", "switch", "dimmer", "socket", "lock", "ac", "tv", "blaster", "motion", "climate", "door", "button", "speaker", "panel", "router", "other")
     return sorted(out, key=lambda x: (order.index(x["category"]) if x["category"] in order else len(order), str(x["name"]).lower()))
 
