@@ -519,6 +519,30 @@ def test_a_bad_radio_file_keeps_nothing(net, text):
     assert me._kept_radio() in ({}, {"bedroom": {}})
 
 
+def test_a_router_whose_radio_is_flashed_is_left_alone(net):
+    """tools/rcp-uf2-flash.sh stopped the router and the radio sits in its bootloader (ctl.sh status flashing=1): the house
+    neither restarts it nor kicks its hub nor counts a gone radio, and says why; once the flash is done all of it again."""
+    _two_up(net)
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(running="false", agent="down", radio="yes", flashing="1")       # stopped, before the touch
+    _tick()
+    b = me._routers["bedroom"]
+    assert _restarts(net) == [] and b["note"] == me.FLASHING and b["why"] == "" and b["flashing"] is True
+    net.status["192.0.2.33"]["radio"] = "no"                                        # in the bootloader
+    for _ in range(3):
+        b = me._routers["bedroom"]                                                   # a kick and a notice would be due by now
+        b.update(kicked=None, status_ts=0, radio_since=time.time() - me.NO_RADIO_TELL_S - 1)
+        _tick()
+    b = me._routers["bedroom"]
+    assert _restarts(net) == [] and _asked(net, "kick") == [] and b["radio_since"] is None and b["radio_gone"] is False
+    row = [x for x in me._health() if x.get("detail") == me.FLASHING]
+    assert len(row) == 1 and row[0]["state"] == "warn"
+    net.status["192.0.2.33"].pop("flashing")                                        # the script's trap took the file away
+    net.status["192.0.2.33"].update(radio="yes", agent="down")
+    _tick()
+    assert _restarts(net) == ["192.0.2.33"] and me._routers["bedroom"]["note"] is None   # its radio back, its agent down: at once
+
+
 def test_a_radio_with_no_hub_to_cycle_is_kicked_once(net):
     net.kicks["192.0.2.33"] = "none"                                                   # a root port (the n150), a native router
     _radio_gone(net)
@@ -1240,6 +1264,29 @@ def _usb_world(tmp_path, place="3-2.3.1"):
     return run, byid, port
 
 
+@pytest.mark.parametrize("age,said", [(None, False), (0, True), (590, True), (610, False), (-30, True), (-120, False)])
+def test_ctl_status_says_flashing_while_a_fresh_marker_is_there(tmp_path, age, said):
+    """tools/rcp-uf2-flash.sh writes `flashing` next to ctl.sh and its trap removes it; one older than 10 min (a killed
+    script) says nothing, so the house takes the router back."""
+    run, byid, port = _usb_world(tmp_path)
+    if age is not None:
+        f = tmp_path / "opt" / "flashing"
+        f.write_text("123 0\n")
+        os.utime(f, (time.time() - age, time.time() - age))
+    out = run("status").stdout.splitlines()
+    assert ("flashing=1" in out) is said and out[:3] == ["routes_fixed=0", "running=false", "radio=yes"]
+
+
+def test_ctl_status_lives_through_a_marker_that_goes_while_it_reads(tmp_path):
+    """The script's trap may take the marker away between ctl.sh seeing it and reading its age: status goes on."""
+    run, byid, port = _usb_world(tmp_path)
+    (tmp_path / "opt" / "flashing").write_text("1 0\n")
+    (tmp_path / "ubin" / "stat").write_text("#!/bin/sh\nexit 1\n")
+    (tmp_path / "ubin" / "stat").chmod(0o755)
+    r = run("status")
+    assert r.returncode == 0 and r.stdout.splitlines()[:3] == ["routes_fixed=0", "running=false", "radio=yes"] and "flashing=1" not in r.stdout
+
+
 def test_ctl_status_keeps_the_radio_usb_place_and_kick_power_cycles_its_hub(tmp_path):
     """07.11 on the Dell: the nano behind the dock hub 3-2.3 came back only when 3-2-port3 (the hub's own port) was off a
     few seconds; kick does that when the radio is gone, waits for it, and says what came of it."""
@@ -1365,10 +1412,10 @@ def test_the_helper_runs_only_the_fixed_ctl_commands(monkeypatch, tmp_path):
     (tmp_path / ".helper" / "hosts_known_hosts").write_text("")
     seen = []
     monkeypatch.setattr(h, "run", lambda cmd, cfg, timeout=10, input=None: seen.append((cmd, input)) or
-                        subprocess.CompletedProcess(cmd, 0, "routes_fixed=0\nrunning=true\nagent=up\nradio=yes\nstate=leader\nleaderweight=255\ntxpower=20\ntrel_peers=1\nbad line\n"
+                        subprocess.CompletedProcess(cmd, 0, "routes_fixed=0\nrunning=true\nagent=up\nradio=yes\nflashing=1\nstate=leader\nleaderweight=255\ntxpower=20\ntrel_peers=1\nbad line\n"
                                                     "srp=thread-node-a fd00:db8:1:1::3\nsrp=thread-node-b fd00:db8:1:1::4\nsrp=a;b fd00::1\nsrp=x 1.2.3.4\n", ""))
     st, out = h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "status"})
-    assert out == {"rc": 0, "out": {"routes_fixed": "0", "running": "true", "agent": "up", "radio": "yes", "state": "leader", "leaderweight": "255", "txpower": "20", "trel_peers": "1",
+    assert out == {"rc": 0, "out": {"routes_fixed": "0", "running": "true", "agent": "up", "radio": "yes", "flashing": "1", "state": "leader", "leaderweight": "255", "txpower": "20", "trel_peers": "1",
                                     "srp": ["thread-node-a fd00:db8:1:1::3", "thread-node-b fd00:db8:1:1::4"]}}
     assert seen[-1][0][-1] == h.THREAD_CTL + h.priv('"$C" status', 30)
     h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "leaderweight", "weight": 255})

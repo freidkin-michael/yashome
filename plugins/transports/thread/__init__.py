@@ -46,6 +46,7 @@ MAIN_WEIGHT, OTHER_WEIGHT = 255, 64
 NATIVE_NO_NAT64 = "a native router is built without NAT64: the other border routers translate for the nodes"
 IMAGE_NAMES = "fixed by the image: its agent has these names built in"
 NO_RADIO = "no radio (RCP)"
+FLASHING = "flashing its radio"     # tools/rcp-uf2-flash.sh at work there (ctl.sh status flashing=1): left alone
 NO_RADIO_TELL_S = 600              # a router without its radio this long: the owners' phones hear of it, and again once it is back
 RADIO_LOST = "{0}: no radio (RCP) for {1} min. Unplug the radio and plug it in again: the house restarts the border router when it is back"
 RADIO_BACK = "{0}: the radio is back"
@@ -455,7 +456,7 @@ def _kick(r: dict, st: dict, old: dict, now: float) -> None:
         core.log.warning(f"[thread] {r['name']}: its radio was gone; the power cycle of its hub said: {k}")
         if k == "none" and not reset:
             st["kicks"] = KICK_MAX
-    if busy or not st["radio_gone"] or st["kicks"] >= KICK_MAX or now - st["radio_since"] < KICK_AFTER_S or now - (st["kicked"] or 0) < KICK_GAP_S:
+    if busy or not st["radio_gone"] or st["kicks"] >= KICK_MAX or now - (st["radio_since"] or now) < KICK_AFTER_S or now - (st["kicked"] or 0) < KICK_GAP_S:
         return
     st["kicks"], st["kicked"] = st["kicks"] + 1, now
     core.log.warning(f"[thread] {r['name']}: its radio is gone; the power cycle of its hub, try {st['kicks']}")
@@ -482,7 +483,7 @@ def _tell_radio(r: dict, st: dict, old: dict, now: float) -> None:
     of it once (core.owner_notice), and once more when it answers again."""
     st["radio_told"] = None if st["rcp"] else old.get("radio_told")
     key = "thread." + re.sub(r"[^A-Za-z0-9_.-]", "_", str(r["id"]))[:40] + ".radio"
-    if st["radio_gone"] and not st["radio_told"] and now - st["radio_since"] >= NO_RADIO_TELL_S:
+    if st["radio_gone"] and not st["radio_told"] and now - (st["radio_since"] or now) >= NO_RADIO_TELL_S:
         core.owner_notice(key, "Thread", RADIO_LOST, (r["name"], int((now - st["radio_since"]) / 60)))
         st["radio_told"] = now
     elif st["rcp"] and old.get("radio_told"):
@@ -514,12 +515,15 @@ def _check_router(r: dict, now: float) -> dict:
     _leader_weight(r, st)
     _run_settings(r, st, old)
     s = st.get("status") or {}
+    # its radio is being flashed (tools/rcp-uf2-flash.sh stopped the router and the radio is in its bootloader): no restart,
+    # no kick, no count of a gone radio; ctl.sh says so for 10 min at most, a killed script does not hold it longer
+    st["flashing"] = s.get("flashing") == "1"
     # its radio is not on the computer (ctl.sh) and nothing answers for it: a restart cannot bring it back, the house waits
-    st["radio_gone"] = s.get("radio") == "no" and not st["rcp"]
+    st["radio_gone"] = s.get("radio") == "no" and not st["rcp"] and not st["flashing"]
     # since when it is gone; a check that cannot tell (the computer silent) keeps the count going; ctl.sh seeing it again
     # (its agent not up yet) starts it over, as the RCP answering does
     st["radio_here"] = s.get("radio") == "yes"
-    st["radio_since"] = None if st["rcp"] or st["radio_here"] else old.get("radio_since") or (now if st["radio_gone"] else None)
+    st["radio_since"] = None if st["rcp"] or st["radio_here"] or st["flashing"] else old.get("radio_since") or (now if st["radio_gone"] else None)
     _kick(r, st, old, now)
     _tell_radio(r, st, old, now)
     st["rest_down"] = None if st["rest"] else (old.get("rest_down") or now)
@@ -527,7 +531,9 @@ def _check_router(r: dict, now: float) -> dict:
     # home restart), not the router - no restart for TUNNEL_CAP_S; longer than that the agent hangs: restart at once
     tunnel = not st["rest"] and s.get("running") == "true" and s.get("agent") == "up" and not st["radio_gone"]
     st["outage_restarts"] = 0 if st["rest"] else (old.get("outage_restarts") or 0)   # one REST outage: at most one restart
-    if tunnel and now - st["rest_down"] < TUNNEL_CAP_S:
+    if st["flashing"]:
+        st["note"] = FLASHING
+    elif tunnel and now - st["rest_down"] < TUNNEL_CAP_S:
         st["note"] = TUNNEL
     elif tunnel and st["outage_restarts"]:
         st["note"] = TUNNEL_BAD                                      # silent again after that restart, the agent up: the tunnel

@@ -397,6 +397,9 @@ status)
     rad=$(sed -n 's|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p' entry.sh | head -1)
     echo "radio=$( [ -n "$rad" ] && [ -e "/dev/serial/by-id/$rad" ] && echo yes || echo no)"
     usb_place "$rad"
+    # tools/rcp-uf2-flash.sh at work (it writes flashing, its trap removes it): the house leaves the router alone; 10 min at most
+    # (an mtime from the future counts only up to a minute ahead: a wrong clock never holds the router for good)
+    m=$(stat -c %Y flashing 2>/dev/null) && age=$(( $(date +%s) - m )) && [ "$age" -ge -60 ] && [ "$age" -lt 600 ] && echo "flashing=1"
     [ "$r" = true ] || exit 0
     # the agent may die while its container runs (its radio unplugged: "RCP device disconnected"): with its radio there
     # the house restarts at once; with none it waits for the radio
