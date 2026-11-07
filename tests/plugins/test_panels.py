@@ -1081,22 +1081,53 @@ def test_a_screen_without_a_page_renderer_proved_takes_one():
     assert "pages" not in me._layouts["p"]
     assert _put("q", widgets=[], pages=TWO).status_code == 200
     hw = {h["hw"]: h for h in TestClient(core.app).get("/api/panels/hw", headers=HOUSE).json()}
-    assert {k: h["pages_max"] for k, h in hw.items()} == {"knob128": 1, "onx35": 3, "waveshare7": 2} and me._pages_max("android") == 3
+    assert {k: h["pages_max"] for k, h in hw.items()} == {"knob128": 1, "onx35": 3, "waveshare7": 3} and me._pages_max("android") == 3
 
 
-def test_panel7_takes_two_pages_and_no_third():
+def test_panel7_takes_three_pages_and_no_fourth():
     me._layouts["w7"] = {"hw": "waveshare7", "w": 800, "h": 480, "widgets": []}
-    assert _put("w7", widgets=[], pages=TWO).status_code == 200
-    assert [p["id"] for p in me._layouts["w7"]["pages"]] == ["a", "b"]
-    r = _put("w7", widgets=[], pages=TWO + [{"id": "c", "name": "More"}])
-    assert r.status_code == 400 and "at most 2" in r.text
-    assert [p["id"] for p in me._layouts["w7"]["pages"]] == ["a", "b"]
+    three = TWO + [{"id": "c", "name": "More"}]
+    assert _put("w7", widgets=[], pages=three).status_code == 200
+    assert [p["id"] for p in me._layouts["w7"]["pages"]] == ["a", "b", "c"]
+    r = _put("w7", widgets=[], pages=three + [{"id": "d", "name": "Four"}])
+    assert r.status_code == 400 and "at most 3" in r.text
+    assert [p["id"] for p in me._layouts["w7"]["pages"]] == ["a", "b", "c"]
 
 
 def test_view_html_stays_in_what_the_oldest_tablet_webview_runs():
     import re
     src = open(os.path.join(os.path.dirname(me.__file__), "static", "view.html"), encoding="utf-8").read()
     assert not re.search(r"\?\.[A-Za-z_(\[]|\?\?|\.replaceAll\(|\.at\(|Object\.fromEntries", src)
+
+
+def test_a_swipe_turns_one_page_across_and_stops_at_the_ends():
+    """view.html's swipeTo run by node: left the next page, right the one before, none past the ends, not a short or a slanted one."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node: the swipe code was not run")
+    src = open(os.path.join(os.path.dirname(me.__file__), "static", "view.html"), encoding="utf-8").read()
+    fn = re.search(r"^function swipeTo\(.*?^}$", src, re.M | re.S)[0]
+    cases = {"left": ("b", -200, 0), "right": ("b", 200, 0), "first_right": ("a", 200, 0), "last_left": ("c", -200, 0),
+             "short": ("a", -99, 0), "eighth": ("a", -100, 0), "slanted": ("a", -200, 101), "steep_ok": ("a", -200, 100),
+             "up": ("a", 0, -300)}
+    js = fn + "\nconst ids = ['a', 'b', 'c'], C = " + json.dumps(cases) + ";\nconst out = {};\n" \
+        "for (const k in C) out[k] = swipeTo(ids, C[k][0], C[k][1], C[k][2], 800);\n" \
+        "out.one = swipeTo(['a'], 'a', -200, 0, 800);\nconsole.log(JSON.stringify(out));"
+    r = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=20)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == {"left": "c", "right": "a", "first_right": None, "last_left": None, "short": None, "eighth": "b",
+                                    "slanted": None, "steep_ok": "b", "up": None, "one": None}
+
+
+def test_a_swipe_starts_from_no_dimmer_camera_slider_touch_mouse_or_status_line():
+    src = open(os.path.join(os.path.dirname(me.__file__), "static", "view.html"), encoding="utf-8").read()
+    no = re.search(r"NOSWIPE = '([^']*)'", src)[1].split(", ")
+    assert {"input", ".nosw", ".tmw", "#st"} <= set(no)
+    assert "el.classList.add('nosw');                     // no page swipe from a camera" in src
+    assert "el.classList.add('nosw');                     // a drag on a dimmer" in src
+    assert "!tmEl && !(t.clientX < c && t.clientY < c / 2)" in src           # the touch mouse's own screen, the launcher's corner
 
 
 def test_the_panel_list_says_the_limit():

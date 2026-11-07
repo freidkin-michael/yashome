@@ -156,9 +156,18 @@ VIEW_RESTORE = """(async () => { const {u, o} = JSON.parse(sessionStorage.getIte
   return JSON.stringify({status: r.status}); })()"""
 
 
-async def _view(ev, press, nav):
-    """The real path: pages saved through the server, then the page a tablet opens: one page at a time, a tap on a name, what stops on a
-    hidden page, the way back by itself."""
+VIEW_FREE = """((side) => { const st = document.getElementById('stage'), s = st.getBoundingClientRect();
+  for (let fy = 0.95; fy > 0.3; fy -= 0.05) for (let fx = 0.05; fx < 0.5; fx += 0.05) {
+    const x = s.left + s.width * (side === 'left' ? 1 - fx : fx), y = s.top + s.height * fy;
+    if (document.elementFromPoint(x, y) === st) return JSON.stringify({at: [x, y], d: Math.round(innerWidth * 0.3)});
+  } return '{}'; })('%s')"""
+VIEW_CAM = """(() => { const b = document.querySelector('#stage .nosw').getBoundingClientRect();
+  return JSON.stringify({at: [b.x + b.width / 2, b.y + b.height / 2]}); })()"""
+
+
+async def _view(ev, press, nav, swipe):
+    """The real path: pages saved through the server, then the page a tablet opens: one page at a time, a tap on a name, a swipe,
+    what stops on a hidden page, the way back by itself."""
     async def tap(x, y):
         await press(x, y)
         await asyncio.sleep(0.7)
@@ -168,11 +177,22 @@ async def _view(ev, press, nav):
     await nav(saved["url"])
     await asyncio.sleep(2.5)
     r = {"saved": saved["ok"], "first": await st()}
-    await tap(*r["first"]["at"][1])
+
+    async def across(side, dy=0, at=None):                                    # a finger across the stage's empty part, a third wide
+        f = await ev(VIEW_FREE % side)
+        await swipe(*(at or f["at"]), -f["d"] if side == "left" else f["d"], dy * f["d"])
+        await asyncio.sleep(0.5)
+        return (await st())["on"]
+    r["right_on_first"] = await across("right")                               # stops at the first
+    r["slanted"] = await across("left", dy=-1)                                # as far up as across: no page
+    r["swiped"] = await across("left")
     r["second"] = await st()
     r["mic"] = await ev(VIEW_MIC)
+    r["from_cam"] = await across("left", at=(await ev(VIEW_CAM))["at"])       # a camera keeps its touches
     await tap(*r["second"]["at"][2])
     r["third"] = await st()
+    r["left_on_last"] = await across("left")                                  # stops at the last
+    r["back"] = await across("right")
     await tap(*r["third"]["at"][1])
     await ev("(() => { lastTouch -= 121000; return '{}'; })()")
     await asyncio.sleep(1.5)
@@ -257,7 +277,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             out[f"status{width}"] = {"added": a["y"], "dragged": c["y"], **await ev(STATUS)}
             out[f"pages{width}"] = await _pages(ev, tap, swipe)
             await ev("(() => { dirty = false; return '{}'; })()")
-            out[f"view{width}"] = await _view(ev, tap, lambda path: call("Page.navigate", url=url.split("?")[0].rstrip("/") + path))
+            out[f"view{width}"] = await _view(ev, tap, lambda path: call("Page.navigate", url=url.split("?")[0].rstrip("/") + path), swipe)
     return out
 
 
@@ -304,6 +324,8 @@ def test_touch_adds_and_drags_and_a_phone_hears_it_is_cramped(monkeypatch):
         assert v["first"]["inside"] and v["first"]["left"] >= 240 / v["first"]["dpr"] - 1, v          # clear of the launcher's corner
         assert v["second"]["on"] == "Watch" and v["second"]["labels"] == ["two"] and v["second"]["cams"] == ["cam"], v
         assert v["mic"]["busy"] is True, v
+        assert v["right_on_first"] == "Home" and v["slanted"] == "Home" and v["swiped"] == "Watch" and v["from_cam"] == "Watch", v
+        assert v["left_on_last"] == "A very long name" and v["back"] == "Watch", v
         assert v["third"]["labels"] == ["three"] and v["third"]["cams"] == [] and v["third"]["stopped"] == 1, v
         assert v["idle"]["on"] == "Home" and v["idle"]["labels"] == ["one"], v
         assert v["renamed"]["names"][0] == "Renamed", v

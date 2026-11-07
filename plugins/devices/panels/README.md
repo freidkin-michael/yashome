@@ -277,15 +277,23 @@ tap opens a page, a tap on the open one renames it, a drag reorders, + adds, the
 tap within 5 s confirms; Undo brings them back), the widget's Page field moves it. With 2+ pages every widget carries its `page`,
 so a reorder moves none. The
 limit is `pages_max`: an ESP board's profile (none = 1), `_ANDROID_PAGES_MAX` for Android. It stays 1 until that panel's renderer
-draws pages, because a renderer that does not know them shows every widget on one screen: Android and the 3.5 in screen take 3, the 7 in
-screen 2 (proved on the 3.5 in, nexton4 with 2 pages since 06.11: a page costs about 1000 B of heap and 2 KB of the largest block),
-the knob 1.
+draws pages, because a renderer that does not know them shows every widget on one screen: Android and both ESP screens take 3 (the 7 in
+proved with 2 pages on the wall 07.11, after the 3.5 in: a page costs about 1000 B of heap and 2 KB of the largest block), the knob 1.
+Every clock and every date on every page has the time: one subscription per topic updates all of its labels.
 On Android `view.html` draws the open page only. With 2+ pages their names are in the status line, right of the launcher's corner, and a
-tap opens one; 2 minutes without a touch bring the first page back. On a page out of sight a camera stops and the microphone is
+tap opens one; 2 minutes without a touch bring the first page back. A swipe turns the page too: to the left the next one, to the
+right the one before, and it stops at the first and the last (no wrap: the names read as a row, and an end that does nothing is
+better than a jump across it). It is a swipe when one finger goes over an eighth of the width within a second, at least twice as far
+across as up or down; the tile it started on takes no tap from it. It never starts on a dimmer, the AC slider, a camera, a touch-mouse
+widget or the status line, nor in the launcher's corner. On a page out of sight a camera stops and the microphone is
 told to stop, a touch-mouse widget is taken down, and its devices are not polled. The panel's card on the dashboard shows the first page.
 On an ESP screen each page is an LVGL page and all of them are in memory from boot. With 2+ pages the status row moves to the top layer, over
 every page, with the names between the brand icon and Wi-Fi, in equal widths (a long name ends in dots); a tap opens a page, 2 minutes
-without a touch bring the first one back, and a dimmer's touch zone works only on its own page. The names and their letters are in the
+without a touch bring the first one back, and a dimmer's touch zone works only on its own page. A swipe turns the page as on Android
+(LVGL's gesture on each page, `on_swipe_left`/`on_swipe_right`, so the pages do not scroll): an eighth of the width (60 px on the 3.5 in,
+100 on the 7 in), twice as far across as up or down from where the finger came down, stopping at the ends; the touch is then spent, so
+the button under it takes no click. It does not start in the status row (top 40 px) nor on a dimmer, whose zone acts as the finger
+comes down. The names and their letters are in the
 firmware: a new or renamed page needs a flash, and a name there, like any text of a widget on an ESP screen, holds no `$` (ESPHome reads it as a variable) and only letters of the screen's Roboto (no Hebrew, no emoji): the builder and the server refuse the rest. A name too long for its place still saves; Save says how many will end in dots, by the average letter. The Wi-Fi label is as wide as its text and the link and motion dots follow it.
 
 Before a flash the house reads the size lines of the build log: over 95 % of the app partition, over 60 % of static RAM, or no such lines at all, and the screen is not touched; the job ends in an error that says why. A build for USB is not checked. A panel sends its free internal memory every 10 s; under 32 KB free or 16 KB in one block for 2 minutes, Health warns. PSRAM, where LVGL puts its objects first, is not watched.

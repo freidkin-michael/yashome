@@ -263,7 +263,7 @@ def test_missing_secrets_are_named(house, monkeypatch):
 def test_the_hardware_list_comes_from_the_profiles():
     hw = {h["hw"]: h for h in TestClient(core.app).get("/api/panels/hw", headers=HOUSE).json()}
     assert {"waveshare7", "onx35"} <= set(hw) and (hw["onx35"]["w"], hw["onx35"]["h"]) == (480, 320)
-    assert hw["onx35"]["pages_max"] == 3 and hw["waveshare7"]["pages_max"] == 2 and hw["knob128"]["pages_max"] == 1     # no key = 1
+    assert hw["onx35"]["pages_max"] == 3 and hw["waveshare7"]["pages_max"] == 3 and hw["knob128"]["pages_max"] == 1     # no key = 1
 
 
 @pytest.mark.parametrize("text,want", [("", 1), ("pages_max: 3\n", 3), ("pages_max: 0\n", None), ("pages_max: x\n", None),
@@ -457,6 +457,19 @@ def test_the_old_clock_topics_are_cleared_once_connected():
     esp._drop_old_clock(cli)
     esp._drop_old_clock(cli)
     assert sent == [("panel/_clock/time", None, True), ("panel/_clock/date", None, True)]
+
+
+def test_every_clock_and_date_on_every_page_gets_the_time():
+    """07.11 panel7: a Clock page's own clock stayed 00:00 and its date empty: only the first of each was subscribed."""
+    w = lambda i, t, page, **k: {"id": i, "type": t, "x": 10, "y": 50, "w": 300, "h": 60, "page": page, **k}   # noqa: E731
+    lay = {"hw": "waveshare7", "w": 800, "h": 480, "pages": [{"id": "main", "name": "Home"}, {"id": "clock", "name": "Clock"}],
+           "widgets": [w("clk", "clock", "main"), w("dt", "date", "main"), w("big", "clock", "clock"), w("bigd", "date", "clock"),
+                       w("utc", "clock", "clock", state_topic="home/clock/utc")]}
+    y = me._esp.gen.generate("p7", lay)["main.yaml"].decode()
+    subs = re.findall(r"  - platform: mqtt_subscribe\n    id: (\w+)\n    topic: (\S+)\n    on_value:\n      then:\n((?:        - lvgl\.label\.update:\n            id: \w+\n            text: .*\n)+)", y)
+    got = {sid: (topic.strip('"'), re.findall(r"id: (\w+)", body)) for sid, topic, body in subs}
+    assert got == {"mqtt_time": ("home/clock/time", ["w_clk", "w_big"]), "mqtt_time_2": ("home/clock/utc", ["w_utc"]),
+                   "mqtt_date": ("home/clock/date", ["w_dt", "w_bigd"])}
 
 
 def test_one_screen_one_panel():
@@ -719,6 +732,58 @@ def test_a_dimmer_takes_touches_only_on_its_page():
     assert "if (id(g_page) == 2 && tx >= 10 &&" in _pages_yaml() and "if (id(g_page) == 2 && tx >= 10 &&" in _pages_yaml(rotation=180)
 
 
+def _swipes(y):
+    """{page id: {"on_swipe_left": (the page it shows, its condition), ...}} from the generated pages."""
+    import yaml
+    sys.path.insert(0, str(pathlib.Path(__file__).parent))
+    from test_panels_gen import EspLoader
+    pages = yaml.load(y, Loader=EspLoader)["lvgl"]["pages"]
+    return {p["id"]: {ev: (p[ev][0]["if"]["then"][0]["lvgl.page.show"], p[ev][0]["if"]["condition"]["lambda"])
+                      for ev in ("on_swipe_left", "on_swipe_right") if ev in p} for p in pages}
+
+
+def test_a_swipe_turns_the_page_and_stops_at_the_first_and_the_last():
+    sw = _swipes(_pages_yaml())
+    assert {pid: {ev: to for ev, (to, _) in s.items()} for pid, s in sw.items()} == {
+        "main_page": {"on_swipe_left": "page_2"}, "page_2": {"on_swipe_left": "page_3", "on_swipe_right": "main_page"},
+        "page_3": {"on_swipe_right": "page_2"}, "ota_page": {}}
+    y = _pages_yaml()
+    for to, n in (("page_2", 2), ("page_3", 3), ("main_page", 1)):           # as a tap on the name: the mark follows
+        assert re.search(rf"lvgl.page.show: {to}\n\s+- lambda: 'id\(g_page\) = {n};'\n\s+- script.execute: page_mark", y)
+    left, right = sw["page_2"]["on_swipe_left"][1], sw["page_2"]["on_swipe_right"][1]
+    for cond in (left, right):                                                 # far enough, mostly across, the touch spent
+        assert "!id(g_sw_ok)" in cond and "abs(dx) < 2 * abs(dy)" in cond and "id(g_touch_t) = millis();" in cond
+        assert cond.index("return false;") < cond.index("lv_indev_wait_release(in);") < cond.index("return true;")
+    assert "dx > -60 ||" in left and "dx < 60 ||" in right                    # 480 wide: an eighth
+
+
+def test_a_swipe_starts_neither_on_a_dimmer_nor_on_the_status_row():
+    gen = me._esp.gen
+    for rot, xy in ((None, "touch.y, sy = 320 - 1 - touch.x"), (270, "480 - 1 - touch.y, sy = touch.x")):
+        y = _pages_yaml(rotation=rot)
+        touch = y[y.index("    on_touch:"):]
+        touch = touch[:touch.index("      - lambda:", 20)]                      # the first lambda: before the dimmer's zones act
+        assert f"int sx = {xy};" in touch and "id(g_sw_x) = sx; id(g_sw_y) = sy;" in touch
+        assert f"id(g_sw_ok) = sy >= {gen.SWIPE_TOP} && !(id(g_page) == 2 && sx >= 10 && sx <= 210 && sy >= 50 && sy <= 110);" in touch
+        assert "lv_indev_set_gesture_min_distance(i, 60);" in touch
+    assert gen.SWIPE_TOP >= max(gen.RESET_BTN[3], 3 + 30)                     # below the brand icon's hold and the names
+
+
+def test_the_swipe_is_the_same_on_a_wider_screen():
+    """The 7 in screen, at its profile's limit of pages: the same swipes, only the distance follows the width."""
+    gen = me._esp.gen
+    n = gen.profiles()["waveshare7"]["pages_max"]
+    assert n == 3
+    lay = {"hw": "waveshare7", "w": 800, "h": 480, "pages": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}, {"id": "c", "name": "C"}][:n],
+           "widgets": [{"id": "l", "type": "label", "text": "x", "x": 0, "y": 50, "w": 90, "h": 40, "page": "b"}]}
+    y = gen.generate("w7", lay)["main.yaml"].decode()
+    sw = _swipes(y)
+    assert set(sw["main_page"]) == {"on_swipe_left"} and set(sw["page_2"]) == {"on_swipe_left", "on_swipe_right"}
+    assert set(sw["page_3"]) == {"on_swipe_right"}
+    assert "dx > -100 ||" in sw["main_page"]["on_swipe_left"][1] and "id(g_sw_ok) = sy >= 40;" in y
+    assert "lv_indev_set_gesture_min_distance(i, 100);" in y and gen.swipe_px(4000) == 255
+
+
 def test_an_ota_is_left_alone_by_the_names_and_the_idle():
     y = _pages_yaml()
     begin = y[y.index("on_begin:"):y.index("on_progress:")]
@@ -736,7 +801,7 @@ def test_names_stay_between_the_brand_zone_and_the_status():
 def test_a_one_page_panel_has_no_page_machinery_and_the_dots_follow_the_wifi_text():
     y = me._esp.gen.generate("one", {"hw": "onx35", "w": 480, "h": 320, "widgets": [
         {"id": "d", "type": "dimmer", "x": 10, "y": 50, "w": 200, "h": 60, "cmd_topic": "panel/one/lamp/set"}]})["main.yaml"].decode()
-    assert not re.search(r"g_page|pg_b|page_2|f_pg|g_touch_t", y)
+    assert not re.search(r"g_page|pg_b|page_2|f_pg|g_touch_t|g_sw_|swipe|gesture", y)
     pages = y[y.index("  pages:"):y.index("- id: ota_page")]
     assert "id: st_wifi" in pages and "width: SIZE_CONTENT" in pages and "width: 118" not in pages
     assert "lv_obj_align_to(id(st_link), id(st_wifi)" in y and "lv_obj_align_to(id(w_motion_dot), id(st_link)" in y

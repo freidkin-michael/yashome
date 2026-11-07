@@ -163,6 +163,8 @@ RESET_HOLD_S = 10
 PAGE_IDLE_MS = 120000           # 2+ pages: this long without a touch brings the first page back
 PAGE_NAMES_X = RESET_BTN[2] + 4     # the names start right of the brand icon's hold zone...
 STATUS_W = 140                  # ...and end left of Wi-Fi at 100 %, the link dot and the motion dot
+SWIPE_TOP = 40                  # 2+ pages: a swipe from below the status row turns the page...
+SWIPE_PART = 8                  # ...over this part of the screen's width (LVGL takes at most 255 px)
 PAGE_CHAR_PX = 11               # Roboto 500 at 20 px: Latin and Cyrillic words measured 9.7-11.1 px a letter
 PAGE_NAME_LETTERS = re.compile("[ -~\u00a0-\u017f\u0391-\u03a1\u03a3-\u03ce\u0400-\u0486\u0488-\u0513"     # i18n
                                "\u2013\u2014\u2018-\u201e\u2022\u2026\u20ac\u2116]*")     # i18n: all in Roboto, read from its cmap
@@ -1348,7 +1350,11 @@ def _globals(g):
                   "  - { id: g_dim_off%d, type: bool, restore_value: no, initial_value: 'false' }" % i]
     if g.pages:
         lines += ["  - { id: g_page, type: int, restore_value: no, initial_value: '1' }",
-                  "  - { id: g_touch_t, type: uint32_t, restore_value: no, initial_value: '0' }"]
+                  "  - { id: g_touch_t, type: uint32_t, restore_value: no, initial_value: '0' }",
+                  # where the finger came down, and whether a swipe from there may turn the page
+                  "  - { id: g_sw_x, type: int, restore_value: no, initial_value: '0' }",
+                  "  - { id: g_sw_y, type: int, restore_value: no, initial_value: '0' }",
+                  "  - { id: g_sw_ok, type: bool, restore_value: no, initial_value: 'false' }"]
     lines += word_globals(SCREEN_WORDS)
     if g.wx:
         lines.append("  - { id: g_wx, type: 'std::map<int, std::string>', restore_value: no }")
@@ -1592,19 +1598,23 @@ def _text_sensors(g):
     A(f'      name: "${{name}} {g.T("reset_reason")}"')
     A("      state_topic: panel/${name}/reset_reason")
     A("      retain: true")
+    # every clock and date on every page: one subscription per topic, each of its labels updated (07.11: a Clock page's
+    # second clock stayed 00:00 when only the first one was)
     for wtype, sid, default in (("clock", "mqtt_time", "home/clock/time"),
                                 ("date", "mqtt_date", "home/clock/date")):
-        w = next(iter(g.of(wtype)), None)
-        if not w:
-            continue
-        A("  - platform: mqtt_subscribe")
-        A(f"    id: {sid}")
-        A(f"    topic: {js(w.get('state_topic') or default)}")
-        A("    on_value:")
-        A("      then:")
-        A("        - lvgl.label.update:")
-        A(f"            id: w_{w['id']}")
-        A("            text: !lambda 'return x;'")
+        by_topic: dict = {}
+        for w in g.of(wtype):
+            by_topic.setdefault(w.get("state_topic") or default, []).append(w)
+        for i, (topic, ws) in enumerate(by_topic.items()):
+            A("  - platform: mqtt_subscribe")
+            A(f"    id: {sid}" + (f"_{i + 1}" if i else ""))
+            A(f"    topic: {js(topic)}")
+            A("    on_value:")
+            A("      then:")
+            for w in ws:
+                A("        - lvgl.label.update:")
+                A(f"            id: w_{w['id']}")
+                A("            text: !lambda 'return x;'")
     A("")
 
 
@@ -1877,6 +1887,38 @@ def _page_names(g, pad):
             g.A(pad + ln)
 
 
+def swipe_px(w):
+    """How far a finger goes across a screen w wide to turn the page."""
+    return min(255, w // SWIPE_PART)
+
+
+def _page_swipes(g, n):
+    """Page n's swipes: to the left the next page, to the right the one before, none past the first or the last (LVGL's gesture,
+    one per touch). The finger must have gone swipe_px across and twice as far across as up or down from where it came down,
+    and come down where a swipe may start (_touch); then the touch is spent, so the widget under it takes no click."""
+    pids = [pid for pid, _ in g.screens()]
+    for ev, to, far in (("on_swipe_left", n + 1, "dx > -%d"), ("on_swipe_right", n - 1, "dx < %d")):
+        if not 1 <= to <= len(pids):
+            continue
+        for ln in (f"{ev}:",
+                   "  - if:",
+                   "      condition:",
+                   "        lambda: |-",
+                   "          lv_indev_t *in = lv_indev_active();",
+                   "          lv_point_t p;",
+                   "          lv_indev_get_point(in, &p);",
+                   "          int dx = p.x - id(g_sw_x), dy = p.y - id(g_sw_y);",
+                   f"          if (!id(g_sw_ok) || {far % swipe_px(g.W)} || abs(dx) < 2 * abs(dy)) return false;",
+                   "          lv_indev_wait_release(in);",
+                   "          id(g_touch_t) = millis();",
+                   "          return true;",
+                   "      then:",
+                   f"        - lvgl.page.show: {pids[to - 1]}",
+                   f"        - lambda: 'id(g_page) = {to};'",
+                   "        - script.execute: page_mark"):
+            g.A("      " + ln)
+
+
 def _lvgl(g):
     A, T = g.A, g.T
     A("lvgl:")
@@ -1933,9 +1975,11 @@ def _lvgl(g):
         A("            - label: { id: new_code, align: CENTER, y: 0, text: \"\", text_font: f_ota, text_color: 0x3CC2B8 }")
         A(f"            - label: {{ id: new_hint, align: CENTER, y: 70, text: {js(T('starter_hint'))}, text_font: f_net, text_color: 0x8A93A3 }}")
     A("  pages:")
-    for pid, widgets in g.screens():
+    for n, (pid, widgets) in enumerate(g.screens(), 1):
         A(f"    - id: {pid}")
         A("      bg_color: 0x0E1116")
+        if g.pages:
+            _page_swipes(g, n)
         if widgets or not g.pages:
             A("      widgets:")
         for w in widgets:
@@ -2057,6 +2101,14 @@ def _touch(g):
     A("      - lambda: |-")
     if g.pages:
         A("          id(g_touch_t) = millis();")
+        A("          int sx = %s, sy = %s;" % (g.rot_xy if g.rot else ("touch.x", "touch.y")))
+        A("          id(g_sw_x) = sx; id(g_sw_y) = sy;")
+        # no swipe from the status row (the names, the brand icon's hold) nor from a dimmer, which acted as the finger came down
+        zones = "".join(" && !(id(g_page) == %d && sx >= %d && sx <= %d && sy >= %d && sy <= %d)"
+                        % (g.page_no(w), w["x"], w["x"] + w["w"], w["y"], w["y"] + w["h"]) for w in g.dimmers)
+        A("          id(g_sw_ok) = sy >= %d%s;" % (SWIPE_TOP, zones))
+        A("          for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i))")
+        A("            lv_indev_set_gesture_min_distance(i, %d);" % swipe_px(g.W))
     if g.rot:
         A("          int rx = %s, ry = %s;" % g.rot_xy)
         A("          if (rx >= %d && rx <= %d && ry >= %d && ry <= %d) {" % RESET_ZONE)
