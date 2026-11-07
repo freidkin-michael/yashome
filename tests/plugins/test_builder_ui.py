@@ -120,6 +120,9 @@ async def _pages(ev, press, swipe):
     r["next_name_free"] = await ev("""(() => { const was = pages, low = T('Page {0}', 2).toLowerCase(); pages = [{name: low}];
       const n = pageName(2); pages = was; return JSON.stringify({free: n.toLowerCase() !== low}); })()""")
     r["body"] = await ev("(() => JSON.stringify(layoutBody()))()")
+    r["corner"] = await ev("""(() => { const was = layout, hw = panelHw[curPanel], a = {x: 10, y: 10, w: 50, h: 50};
+      layout = [a, {...a, x: 300}, {...a, y: 200}]; panelHw[curPanel] = 'android'; const android = inCorner();
+      panelHw[curPanel] = 'onx35'; const esp = inCorner(); layout = was; panelHw[curPanel] = hw; return JSON.stringify({android, esp}); })()""")
     return r
 
 
@@ -290,6 +293,7 @@ def test_touch_adds_and_drags_and_a_phone_hears_it_is_cramped(monkeypatch):
         assert p["one_tap_keeps"] is True, p
         assert p["tab_through_field"] == {"cur": names[2], "field": False} and p["bin_through_field"] is False, p
         assert p["next_name_free"]["free"] is True, p
+        assert p["corner"] == {"android": 1, "esp": 0}, p
         assert p["deleted"]["pages"] == [names[2], names[1]] and p["deleted"]["n"] > 0, p
         assert p["undone"] == {"pages": [names[2], "Kitchen", names[1]], "n": 0, "cur": "Kitchen"}, p
         assert p["last"]["pages"] == [] and p["last"]["sent"] == [] and not any(p["last"]["of"].values()), p

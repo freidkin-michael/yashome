@@ -289,6 +289,8 @@ firmware: a new or renamed page needs a flash, and a name there, like any text o
 
 Before a flash the house reads the size lines of the build log: over 95 % of the app partition, over 60 % of static RAM, or no such lines at all, and the screen is not touched; the job ends in an error that says why. A build for USB is not checked. A panel sends its free internal memory every 10 s; under 32 KB free or 16 KB in one block for 2 minutes, Health warns. PSRAM, where LVGL puts its objects first, is not watched.
 
+On Android the launcher's corner (240x120 real pixels, top left) takes touches before the page: Save warns of widgets there, in canvas pixels, so a denser screen may be warned of more than is lost.
+
 ## On the dashboard
 
 The plug-in's `ui.js` also loads `static/widgets.js` (`window.PW`, the panels' widget drawing) into

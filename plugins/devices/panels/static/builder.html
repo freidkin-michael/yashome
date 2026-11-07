@@ -1574,6 +1574,9 @@ for(const id of ['panelW','panelH','panelRot','panelTitle','barTm'])
   document.getElementById(id).addEventListener('change',()=>setDirty(true));
 stage.addEventListener('pointerdown',e=>{ if(e.target===stage) selectWidget(null); });
 
+// The launcher's TapCorner lies over the page's top-left: 240x120 real pixels. The builder knows no tablet's density, so it
+// counts in canvas pixels: exact at one pixel a point, too wide on a denser screen, which only warns of more than there is
+const inCorner=()=>panelHw[curPanel]==='android' ? layout.filter(w=>w.x<240 && w.y<120).length : 0;
 document.getElementById('save').onclick=async()=>{
   if(!curPanel){ setStatus(T('Pick or create a panel first'),true); return; }
   if(panelHw[curPanel]!=='android' && JSON.stringify(layout).includes('$')){ setStatus(T('A text on this screen cannot hold $'),true); return; }
@@ -1581,10 +1584,12 @@ document.getElementById('save').onclick=async()=>{
     setStatus(T('Saving')+'\u2026');
     const r=await api('PUT','/api/panels/'+encodeURIComponent(curPanel)+'/layout',layoutBody());
     const under=layout.filter(w=>w.y<statusTop()).length;   // the status row, and with pages the names, lie over them
+    const corner=inCorner();
     const cut=(r.names_cut||[]).length;                     // the server counts them: it knows the screen's room
     setStatus('\u2713 '+T('Saved: {0} widgets, {1}', r.widgets, r.w+'\u00D7'+r.h)
       +(under?' \u00B7 '+T('{0} under the status row: move them down', under):'')
-      +(cut?' \u00B7 '+T('Page names that will end in dots on this screen: {0}', cut):''), !!(under||cut));
+      +(cut?' \u00B7 '+T('Page names that will end in dots on this screen: {0}', cut):'')
+      +(corner?' \u00B7 '+T('Widgets in the launcher\'s corner, taps there may not reach them: {0}', corner):''), !!(under||cut||corner));
     setDirty(false); delete pendingHw[curPanel];
     panelTitles[curPanel]=curTitle();
     const o=[...document.getElementById('panelSel').options].find(o=>o.value===curPanel); if(o) o.textContent=panelOptText(curPanel);

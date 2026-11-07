@@ -550,6 +550,7 @@
     "Delete?": "Удалить?",
     "{0} under the status row: move them down": "Под строкой статуса виджетов: {0}. Сдвиньте их вниз",
     "Page names that will end in dots on this screen: {0}": "Имён страниц, которые на этом экране оборвутся многоточием: {0}",
+    "Widgets in the launcher's corner, taps there may not reach them: {0}": "Виджетов в углу лаунчера, нажатия на них могут не проходить: {0}",
     "A text on this screen cannot hold $": "В текстах на этом экране нельзя использовать $",
     "A page name on this screen cannot hold $": "В имени страницы на этом экране нельзя использовать $",
     "This screen has no such letter: use Latin or Cyrillic": "На этом экране нет такой буквы: используйте латиницу или кириллицу",
