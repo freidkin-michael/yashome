@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -181,13 +182,29 @@ def net(monkeypatch, tmp_path):
     monkeypatch.setattr(me, "_routers", {})
     monkeypatch.setattr(me, "_pair", {})
     monkeypatch.setattr(me, "_nodes", {"list": [], "ts": None, "asked": 0.0})
+    monkeypatch.setattr(me, "RADIO_FILE", tmp_path / "state" / "radio.json")
+    monkeypatch.setattr(me, "_radio_kept", {})
+    monkeypatch.setattr(me, "_kicking", {})
+    monkeypatch.setattr(me, "_kicked", {})
     c = TestClient(core.app)
     c.auto_pair = me._auto_pair
     monkeypatch.setattr(me, "_auto_pair", lambda started: None)     # no pair requests of its own in the tests
     c.otbrs, c.status, c.calls, c.caps, c.kicks = otbrs, status, calls, caps, kicks
     yield c
+    _kicks_done()
     for o in otbrs.values():
         o.srv.shutdown()
+
+
+def _kicks_done():
+    """The kicks a check started (each in a thread of its own) have said what came of it."""
+    for th in list(me._kicking.values()):
+        th.join(5)
+
+
+def _tick():
+    me.tick()
+    _kicks_done()
 
 
 def _all_text(client, caplog) -> str:
@@ -408,39 +425,107 @@ def test_a_radio_gone_two_minutes_gets_its_hub_power_cycled_three_times_at_most(
     _radio_gone(net)
     assert _asked(net, "kick") == []                                                  # the kernel's own tries first
     me._routers["bedroom"]["radio_since"] -= me.KICK_AFTER_S
-    me.tick()
-    me.tick()
+    _tick()
+    _tick()
     assert len(_asked(net, "kick")) == 1                                               # KICK_GAP_S apart
     for _ in range(4):
         me._routers["bedroom"]["kicked"] -= me.KICK_GAP_S
-        me.tick()
+        _tick()
     assert len(_asked(net, "kick")) == me.KICK_MAX and _asked(net, "kick", "192.0.2.10") == []
     net.otbrs[2].up = True
     net.status["192.0.2.33"].update(agent="up", radio="yes")
-    me.tick()
+    _tick()
     assert (me._routers["bedroom"]["kicks"], me._routers["bedroom"]["kicked"]) == (0, None)   # back: a next loss starts over
 
 
 def test_a_radio_seen_again_before_its_router_answers_starts_the_count_over(net):
     _radio_gone(net)
     me._routers["bedroom"]["radio_since"] -= me.KICK_AFTER_S
-    me.tick()
+    _tick()
     assert len(_asked(net, "kick")) == 1 and me._routers["bedroom"]["kicks"] == 1
     net.status["192.0.2.33"].update(radio="yes")                                       # back on USB, its agent not up yet
-    me.tick()
+    _tick()
     assert (me._routers["bedroom"]["radio_since"], me._routers["bedroom"]["kicks"], me._routers["bedroom"]["kicked"]) == (None, 0, None)
     net.status["192.0.2.33"].update(radio="no")                                        # gone again: the 2 minutes again
-    me.tick()
+    _tick()
     assert len(_asked(net, "kick")) == 1 and me._routers["bedroom"]["radio_since"] is not None
+
+
+def test_a_kick_runs_beside_the_checks_one_at_a_time(net, caplog):
+    """A kick takes up to 90 s (5 s off, 60 s wait): the other router's check, the node list and the next checks go on."""
+    caplog.set_level("WARNING")
+    go, helper = threading.Event(), core._helper
+
+    def slow(method, path, body=None, timeout=15):
+        if path == "/v1/hosts/thread" and body["cmd"] == "kick":
+            assert go.wait(10)
+        return helper(method, path, body, timeout)
+    core._helper = slow
+    try:
+        _radio_gone(net)
+        me._routers["bedroom"]["radio_since"] -= me.KICK_AFTER_S
+        t0 = time.monotonic()
+        me.tick()
+        assert time.monotonic() - t0 < 5 and "bedroom" in me._kicking                 # the check did not wait for it
+        dell = me._routers["dell"]["ts"]
+        me._routers["bedroom"]["kicked"] -= me.KICK_GAP_S
+        me.tick()                                                                      # still running: not a second one
+        assert me._routers["dell"]["ts"] > dell and me._routers["bedroom"]["kicks"] == 1   # the other router was checked
+        go.set()
+        _kicks_done()
+        assert me._kicked == {"bedroom": "gone"} and len(_asked(net, "kick")) == 1
+        me._routers["bedroom"]["kicked"] = time.time()                                 # the next one not due yet
+        me.tick()
+        assert me._kicked == {} and "its hub said: gone" in caplog.text and len(_asked(net, "kick")) == 1
+    finally:
+        go.set()
+        core._helper = helper
+
+
+def test_a_gone_radio_s_count_survives_a_home_restart(net, monkeypatch):
+    """After a home restart the kicks are not repeated and the owners still hear that it is back."""
+    told, writes, dump = [], [], core.atomic_json_dump
+    monkeypatch.setattr(core, "owner_notice", lambda *a: told.append(a))
+    monkeypatch.setattr(core, "atomic_json_dump", lambda f, v, **kw: writes.append(f.name) or dump(f, v, **kw))
+    _radio_gone(net)
+    me._routers["bedroom"]["radio_since"] -= me.NO_RADIO_TELL_S
+    for _ in range(me.KICK_MAX):
+        _tick()
+        me._routers["bedroom"]["kicked"] -= me.KICK_GAP_S
+    _tick()
+    assert len(_asked(net, "kick")) == me.KICK_MAX and len(told) == 1
+    kept = json.loads(me.RADIO_FILE.read_text())
+    assert set(kept) == {"bedroom"} and set(kept["bedroom"]) == set(me.RADIO_KEYS) and kept["bedroom"]["kicks"] == me.KICK_MAX
+    n = writes.count("radio.json")
+    _tick()
+    assert writes.count("radio.json") == n                                           # nothing changed: not written
+    me._routers.clear()                                                               # a home restart
+    monkeypatch.setattr(me, "_radio_kept", me._kept_radio())
+    _tick()
+    assert len(_asked(net, "kick")) == me.KICK_MAX and len(told) == 1                 # no new kicks, no second "gone"
+    me._routers.clear()
+    monkeypatch.setattr(me, "_radio_kept", me._kept_radio())
+    net.otbrs[2].up = True
+    net.status["192.0.2.33"].update(agent="up", radio="yes")
+    _tick()
+    assert told[1:] == [("thread.bedroom.radio", "Thread", me.RADIO_BACK, ("Bedroom",))]
+    assert json.loads(me.RADIO_FILE.read_text()) == {}                                # nothing left to keep
+
+
+@pytest.mark.parametrize("text", ["", "[]", "{", '{"bedroom": 5}', '{"bedroom": {"kicks": "3", "radio_told": true}}'])
+def test_a_bad_radio_file_keeps_nothing(net, text):
+    me.RADIO_FILE.parent.mkdir(parents=True, exist_ok=True)
+    me.RADIO_FILE.write_text(text)
+    assert me._kept_radio() in ({}, {"bedroom": {}})
 
 
 def test_a_radio_with_no_hub_to_cycle_is_kicked_once(net):
     net.kicks["192.0.2.33"] = "none"                                                   # a root port (the n150), a native router
     _radio_gone(net)
     me._routers["bedroom"]["radio_since"] -= me.KICK_AFTER_S
-    me.tick()
+    _tick()
     me._routers["bedroom"]["kicked"] -= me.KICK_GAP_S
-    me.tick()
+    _tick()
     assert len(_asked(net, "kick")) == 1
 
 

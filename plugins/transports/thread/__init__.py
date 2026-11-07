@@ -66,6 +66,8 @@ NAME_RE = re.compile(r"^[A-Za-z0-9._:+-]{1,24}$")      # vendor, model: OTBR kMa
 ROUTER_INTS = {"rest_port": (1024, 65535), "debug": (0, 7), "txpower": (-40, 30), "leader_weight": (0, 255)}
 DATASET = core.plugin_state("thread") / "dataset.hex"
 NODES_FILE = core.plugin_state("thread") / "nodes.json"     # the last node list: names and roles at once after a restart, stale
+RADIO_FILE = core.plugin_state("thread") / "radio.json"     # a gone radio's count (since, kicks, told) across a home restart
+RADIO_KEYS = ("radio_since", "kicks", "kicked", "radio_told")
 PSKD_RE = re.compile(r"^[0-9A-HJ-NPR-Y]{6,32}$")      # Thread PSKd: upper case, no I O Q Z
 # the joiner code every Yash Thread firmware has (yashGen): public, like Zigbee's well-known key; the house lets such a
 # node in only while a pairing is open, and the node takes the house's pair request only while it blinks blue
@@ -81,6 +83,8 @@ _cfg: dict = {}
 _routers: dict = {}                # computer id -> {name, host, user, slot, main, rest, rcp, node, status, net, bad, why, restarted, error, ts}
 _nodes = {"list": [], "ts": None, "asked": 0.0}
 _pair: dict = {}                   # the pairing that is open or ended last: {state, eui, until, task, slot, known, router}
+_kicking: dict = {}                # router id -> the thread running its ctl.sh kick (one at a time per router)
+_kicked: dict = {}                 # router id -> what its last kick said, read by the next check
 
 
 def _load_cfg() -> None:
@@ -440,18 +444,37 @@ def _kick(r: dict, st: dict, old: dict, now: float) -> None:
     """A nice!nano RCP hangs after a warm reboot of its computer until its power goes (07.11). ctl.sh kick power-cycles the
     hub it sits behind (a dock): after KICK_AFTER_S without it, at most KICK_MAX times KICK_GAP_S apart; "none" (on a
     root port or a first hub, a native router) is not asked again; ctl.sh seeing the radio again starts the count over.
-    The next check sees it back and restarts the router."""
-    st["kicks"], st["kicked"] = (0, None) if st["rcp"] or st["radio_here"] else (old.get("kicks") or 0, old.get("kicked"))
-    if not st["radio_gone"] or st["kicks"] >= KICK_MAX or now - st["radio_since"] < KICK_AFTER_S or now - (st["kicked"] or 0) < KICK_GAP_S:
+    A kick takes up to 90 s: it runs in a thread of its own, one at a time per router, and the next check reads what it
+    said, so the other routers' checks do not wait. The next check sees the radio back and restarts the router."""
+    reset = st["rcp"] or st["radio_here"]
+    st["kicks"], st["kicked"] = (0, None) if reset else (old.get("kicks") or 0, old.get("kicked"))
+    with _lock:
+        k = _kicked.pop(r["id"], None)
+        busy = r["id"] in _kicking
+    if k is not None:
+        core.log.warning(f"[thread] {r['name']}: its radio was gone; the power cycle of its hub said: {k}")
+        if k == "none" and not reset:
+            st["kicks"] = KICK_MAX
+    if busy or not st["radio_gone"] or st["kicks"] >= KICK_MAX or now - st["radio_since"] < KICK_AFTER_S or now - (st["kicked"] or 0) < KICK_GAP_S:
         return
     st["kicks"], st["kicked"] = st["kicks"] + 1, now
-    try:
-        k = (_ctl(r, "kick", timeout=90).get("out") or {}).get("kick") or "?"
-    except HTTPException as e:
-        k = f"failed: {e.detail}"
-    core.log.warning(f"[thread] {r['name']}: its radio is gone; the power cycle of its hub, try {st['kicks']}: {k}")
-    if k == "none":
-        st["kicks"] = KICK_MAX
+    core.log.warning(f"[thread] {r['name']}: its radio is gone; the power cycle of its hub, try {st['kicks']}")
+
+    def run():
+        try:
+            res = (_ctl(r, "kick", timeout=90).get("out") or {}).get("kick") or "?"
+        except HTTPException as e:
+            res = f"failed: {e.detail}"
+        except Exception as e:                    # noqa: BLE001  the helper away: told, never a dead thread with no word
+            res = f"failed: {type(e).__name__}"
+        with _lock:
+            _kicked[r["id"]] = res
+            _kicking.pop(r["id"], None)
+
+    th = threading.Thread(target=run, daemon=True, name=f"thread-kick-{r['id']}")
+    with _lock:
+        _kicking[r["id"]] = th
+    th.start()
 
 
 def _tell_radio(r: dict, st: dict, old: dict, now: float) -> None:
@@ -469,6 +492,8 @@ def _tell_radio(r: dict, st: dict, old: dict, now: float) -> None:
 def _check_router(r: dict, now: float) -> dict:
     with _lock:
         old = dict(_routers.get(r["id"]) or {})
+    if not old:                               # the first check since a home restart: a gone radio's count goes on
+        old.update(_radio_kept.get(str(r["id"])) or {})
     st = {"id": r["id"], "name": r["name"], "host": r["host"], "user": r["user"], "slot": r["slot"], "main": r["main"], "ts": now, "error": None,
           "restarted": old.get("restarted"), "restart_why": old.get("restart_why"), "net": old.get("net"), "apart": old.get("apart") or 0}
     node = _json(r["slot"], "/node")
@@ -541,6 +566,7 @@ def tick() -> None:
     with _lock:
         _routers.clear()
         _routers.update(done)
+    _keep_radio(done)
     try:                                   # a status that just told another installed REST port: its tunnel follows now
         _sync_tunnels(routers)
     except HTTPException as e:
@@ -1233,6 +1259,36 @@ def _kept_nodes() -> list:
 
 
 _nodes["kept"] = _kept_nodes()
+
+
+# ---- a gone radio's count on disk: after a home restart its kicks are not repeated and "back" still comes ----
+def _kept_radio() -> dict:
+    try:
+        v = json.loads(RADIO_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(v, dict):
+        return {}
+    return {str(k): {x: e.get(x) for x in RADIO_KEYS if isinstance(e.get(x), (int, float)) and not isinstance(e.get(x), bool)}
+            for k, e in v.items() if isinstance(e, dict)}
+
+
+def _keep_radio(done: dict) -> None:
+    """Only routers with something to keep; written only when it changed (a check every minute, the disk left alone)."""
+    keep = {str(k): {x: st[x] for x in RADIO_KEYS if st.get(x)} for k, st in done.items()}
+    keep = {k: v for k, v in keep.items() if v}
+    if keep == _radio_kept:
+        return
+    try:
+        core.atomic_json_dump(RADIO_FILE, keep, indent=1)
+    except OSError as e:
+        core.log.warning(f"[thread] {RADIO_FILE.name}: {e.strerror}")
+        return
+    _radio_kept.clear()
+    _radio_kept.update(keep)
+
+
+_radio_kept: dict = _kept_radio()
 
 
 def _map_things() -> list:
