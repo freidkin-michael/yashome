@@ -140,7 +140,7 @@ function buildModal(){
     <div class="head">
       <button class="closebtn" onclick="closeModal()">\u00d7</button>
       <button class="okbtn" id="m_modal_ok" onclick="modalOk()" title="${i18n('Save changes and close')}" hidden>OK</button>
-      <h2 id="m_name"><span id="m_name_txt">${escapeHtml(d.name)}</span> ${iconBtn('pen', i18n('Rename'), {id: 'm_ren_dev'})}</h2>
+      <h2 id="m_name"><span id="m_name_txt">${escapeHtml(showName(d.name))}</span> ${iconBtn('pen', i18n('Rename'), {id: 'm_ren_dev'})}</h2>
       <div class="sub">${d.virtual ? '' : escapeHtml(deviceKind(d))}<span id="m_online"></span></div>
       ${whatIsHTML(d)}
     </div>
@@ -148,11 +148,11 @@ function buildModal(){
       <section${d.virtual ? ' hidden' : ''}>
         <div class="row"><span class="rlabel">${i18n('Room')}</span>
           <span class="rval" id="m_room_box"><select id="m_room" ${ROOM_LOCKED.includes(d.id) ? `disabled title="${i18n('The map sets the room')}"` : ''}><option value="">${i18n('No room')}</option>${ROOMS.map(r =>
-            `<option value="${escapeHtml(r.id)}"${(r.devices||[]).includes(d.id) ? ' selected' : ''}>${escapeHtml(r.name)}</option>`).join('')}</select>
+            `<option value="${escapeHtml(r.id)}"${(r.devices||[]).includes(d.id) ? ' selected' : ''}>${escapeHtml(showName(r.name))}</option>`).join('')}</select>
           ${ROOM_LOCKED.includes(d.id) ? `<button class="dlg-btn" id="m_room_map">${i18n('Show on the map')}</button>` : ''}</span></div>
         <div class="row"><span class="rlabel">${i18n('Serves')}<br><span class="bindcaption">${i18n('The room its voice commands, room tab and family rights go by')}</span></span>
           <span class="rval"><select id="m_serves"><option value="">${i18n('Same as where it stands')}</option>${ROOMS.map(r =>
-            `<option value="${escapeHtml(r.id)}"${d.serves === r.id ? ' selected' : ''}>${escapeHtml(r.name)}</option>`).join('')}</select></span></div>
+            `<option value="${escapeHtml(r.id)}"${d.serves === r.id ? ' selected' : ''}>${escapeHtml(showName(r.name))}</option>`).join('')}</select></span></div>
         <div class="row"><span class="rlabel">${i18n('Favourite')}</span><button class="dlg-btn" id="m_fav"></button></div>
       </section>
       ${sectSwitches}${sectBright}${sectPlugins}${sectSensors}${sectSet}${sectEvents}
@@ -318,7 +318,7 @@ function virtualWhat(d){                                            // what a vi
   const v = (STATE[d.id] || {}).values || {};
   if(d.virtual === 'person') return i18n('A person of the family: {0}', i18n(v.home === true ? 'at home' : v.home === false ? 'away' : 'not known yet'));
   if(d.virtual === 'presence'){                                  // who, by the family's people, as the Family page says it
-    const home = DEVICES.filter(x => x.virtual === 'person' && ((STATE[x.id] || {}).values || {}).home === true).map(x => x.name);
+    const home = DEVICES.filter(x => x.virtual === 'person' && ((STATE[x.id] || {}).values || {}).home === true).map(x => showName(x.name));
     return home.length ? i18n('At home: {0}', home.join(', ')) : i18n(v.home === true ? 'someone is at home' : v.home === false ? 'Nobody is at home' : 'not known yet');
   }
   return '';
@@ -544,7 +544,7 @@ function settings_html(d, list){
 async function renameChannel(id, code){
   const d = BY_ID[id]; if(!d) return;
   const c = (d.controls||[]).find(x=>x.code===code); if(!c) return;
-  const cur = c.label || code;
+  const cur = c.label_real || c.label || code;      // the real one: a restricted house's screen may show it in another language
   const raw = await askText(i18n('Channel name (empty = default):'), cur);
   if(raw === null) return;
   const name = raw.trim();
@@ -554,11 +554,15 @@ async function renameChannel(id, code){
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({name}),
     });
-    c.label = r.label;
+    devicesGen++;
+    // the list may have been read again while the question was open (a window's focus does it): BY_ID has other objects now
+    const now = ((BY_ID[id] || {}).controls || []).find(x => x.code === code) || c;
+    now.label = r.label;
+    if(now.label_real !== undefined) now.label_real = r.label;
     // only the name in the open modal: a rebuild would drop unsaved edits of plug-in sections
     const btn = openModalId === id && document.querySelector(`#md [data-ren-chan="${CSS.escape(code)}"]`);
     const txt = btn && btn.parentElement.firstChild;
-    if(txt && txt.nodeType === Node.TEXT_NODE) txt.textContent = c.label || i18n('Channel');
+    if(txt && txt.nodeType === Node.TEXT_NODE) txt.textContent = now.label || i18n('Channel');
     render();
   }catch(e){ alert(i18n('Could not rename the channel: ')+e.message); }
 }
@@ -572,11 +576,13 @@ async function renameDevice(id){
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({name}),
     });
+    devicesGen++;
     d.name = r.name;
+    if(BY_ID[id]) BY_ID[id].name = r.name;       // the list may have been read again while the question was open
     const nt = document.getElementById('m_name_txt');
-    if(nt) nt.textContent = r.name;          // only the text: both rename buttons stay
+    if(nt) nt.textContent = showName(r.name);          // only the text: both rename buttons stay
     const cn = document.querySelector('#c_'+CSS.escape(id)+' .name');
-    if(cn) cn.innerHTML = devIcon(d) + escapeHtml(r.name);
+    if(cn) cn.innerHTML = devIcon(d) + escapeHtml(showName(r.name));
   }catch(e){ alert(i18n('Could not rename: ')+e.message); }
 }
 

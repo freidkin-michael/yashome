@@ -180,7 +180,7 @@ function openFavEditor(f){
             const switches = (dev.controls||[]).filter(c => c.kind==='switch');
             const isMulti = switches.length > 1;
             return `<div class="picker-dev">
-                      <div class="picker-name">${escapeHtml(dev.name)}<span class="picker-meta">${escapeHtml(dev.category||'')}${isMulti?' \u00b7 '+switches.length+i18n(' channels'):''}</span></div>
+                      <div class="picker-name">${escapeHtml(showName(dev.name))}<span class="picker-meta">${escapeHtml(dev.category||'')}${isMulti?' \u00b7 '+switches.length+i18n(' channels'):''}</span></div>
                       <div class="picker-channels">${
                         switches.map((c, i)=>{
                           const key = `${dev.id}/${c.code}`;
@@ -269,13 +269,13 @@ function openPicker(){
           const switches = (d.controls||[]).filter(c => c.kind === 'switch');
           const isMulti = switches.length > 1;
           return `<div class="picker-dev">
-                    <div class="picker-name">${escapeHtml(d.name)}<span class="picker-meta">${escapeHtml(catLabel(d.category))}${isMulti?' \u00b7 '+switches.length+i18n(' channels'):''}</span></div>
+                    <div class="picker-name">${escapeHtml(showName(d.name))}<span class="picker-meta">${escapeHtml(catLabel(d.category))}${isMulti?' \u00b7 '+switches.length+i18n(' channels'):''}</span></div>
                     <div class="picker-channels">${
                       switches.map((c, i)=>{
                         const key = `${d.id}/${c.code}`;
                         const exists = have.has(key);
                         const label = isMulti ? (c.label || String(i+1)) : (c.label || i18n('Power'));
-                        const dname = `${d.name} \u00b7 ${label}`;
+                        const dname = `${d.name} \u00b7 ${savedLabel(c, isMulti ? String(i+1) : 'Power', label)}`;
                         return `<button class="picker-chan ${exists?'exists':''}"
                                         data-key="${escapeHtml(key)}"
                                         data-name="${escapeHtml(dname)}"
@@ -544,12 +544,12 @@ function markLife(card, d, life){
     }
     for(const w of card.querySelectorAll('input, select')) w.disabled = off;
   }
-  card.setAttribute('aria-label', d.name + (life === 'live' ? '' : ', ' + i18n(off ? 'offline' : 'waiting for report')));
+  card.setAttribute('aria-label', showName(d.name) + (life === 'live' ? '' : ', ' + i18n(off ? 'offline' : 'waiting for report')));
 }
 function cardKeys(card, d){
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
-  card.setAttribute('aria-label', d.name);
+  card.setAttribute('aria-label', showName(d.name));
 }
 const _keyStep = new Map();  // dev -> Map(brightness code -> {timer, go}): an arrow's level about to go out
 const _swIntent = {};        // dev/switch code -> {on, t}: what sendControl last asked of a switch
@@ -571,7 +571,7 @@ function dotKeys(wrap, d, s, dimB){
   if(!wrap.id) wrap.id = `swk_${d.id}_${s.code}`;
   wrap.tabIndex = 0;
   wrap.setAttribute('role', 'switch');
-  wrap.setAttribute('aria-label', d.name + (s.label ? ' ' + s.label : ''));
+  wrap.setAttribute('aria-label', showName(d.name) + (s.label ? ' ' + s.label : ''));
   if(dimB) wrap.setAttribute('aria-describedby', `dimpc_${d.id}_${dimB.code}`);   // the level is read out
   wrap.addEventListener('keydown', ev=>{
     const card = document.getElementById('c_' + d.id);

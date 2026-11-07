@@ -49,9 +49,9 @@ async function addRoomPrompt(){
 async function confirmRoomDelete(room){
   let refs = [];
   try{ refs = (await api('/api/rooms/' + encodeURIComponent(room.id) + '/refs')).named_by || []; }catch(e){}
-  const what = r => r.kind === 'panel' ? i18n('panel {0}', r.name) : r.kind === 'satellite' ? i18n('satellite {0}', r.name)
-    : r.kind === 'rule' ? i18n(r.name === 'automations' ? 'a schedule' : 'a rule') : r.name;
-  return confirm(i18n('Delete "{0}"? This deletes the room and its outline on the map. It cannot be undone.', room.name)
+  const what = r => r.kind === 'panel' ? i18n('panel {0}', showName(r.name)) : r.kind === 'satellite' ? i18n('satellite {0}', showName(r.name))
+    : r.kind === 'rule' ? i18n(r.name === 'automations' ? 'a schedule' : 'a rule') : showName(r.name);
+  return confirm(i18n('Delete "{0}"? This deletes the room and its outline on the map. It cannot be undone.', showName(room.name))
     + (refs.length ? '\n' + i18n('It is still named by: {0}.', refs.map(what).join(', ')) : ''));
 }
 
@@ -164,23 +164,23 @@ function openRoomPicker(rid){
   releaseModal();
   const md = document.getElementById('md');
   const selected = new Set(room.devices || []);
-  const pickable = DEVICES.slice().sort((a,b)=> (a.name||a.id).localeCompare(b.name||b.id, LANG));
+  const pickable = DEVICES.slice().sort((a,b)=> showName(a.name||a.id).localeCompare(showName(b.name||b.id), LANG));
   md.innerHTML = `
     <div class="head">
       <button class="closebtn" onclick="closeModal()">\u00d7</button>
-      <h2>${i18n('Devices:')} ${escapeHtml(room.name)}</h2>
+      <h2>${i18n('Devices:')} ${escapeHtml(showName(room.name))}</h2>
       <div class="sub">${i18n('Click devices to put them into the room. One device may be in several rooms.')}</div>
     </div>
     <div class="body">
       <section style="padding-top:0;border-top:0">
         <div class="picker-list">
           ${pickable.map(d=>{
-            const others = ROOMS.filter(r => r.id !== rid && (r.devices||[]).includes(d.id)).map(r=>r.name);
+            const others = ROOMS.filter(r => r.id !== rid && (r.devices||[]).includes(d.id)).map(r=>showName(r.name));
             const on = selected.has(d.id);
             return `<div class="picker-dev">
                       <button class="picker-chan ${on?'active':''}" data-dev="${escapeHtml(d.id)}"
                               style="width:100%;text-align:left">
-                        <span class="pick-mark">${on?icon('check', 14):'+'}</span> ${escapeHtml(d.name)}<span class="picker-meta"> \u00b7 ${escapeHtml(d.category||d.transport||'')}${others.length?i18n(' \u00b7 also in: ')+escapeHtml(others.join(', ')):''}</span>
+                        <span class="pick-mark">${on?icon('check', 14):'+'}</span> ${escapeHtml(showName(d.name))}<span class="picker-meta"> \u00b7 ${escapeHtml(d.category||d.transport||'')}${others.length?i18n(' \u00b7 also in: ')+escapeHtml(others.join(', ')):''}</span>
                       </button>
                     </div>`;
           }).join('')}

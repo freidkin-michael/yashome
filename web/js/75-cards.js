@@ -15,7 +15,7 @@ function card(d){
   const C = controlsOf(d);
 
   // top: name + the favourite star
-  const top = el('div','topbar'); top.append(el('div','name', devIcon(d) + escapeHtml(d.name)), ...transportBadges(d), favStar(d)); c.append(top);
+  const top = el('div','topbar'); top.append(el('div','name', devIcon(d) + escapeHtml(showName(d.name))), ...transportBadges(d), favStar(d)); c.append(top);
 
   // middle: info + sensors
   const info=el('div','info');
@@ -31,7 +31,7 @@ function card(d){
   const where = roomNameOf(d.id);
   info.append(el('div','meta', d.unsupported
     ? i18n('the model was not recognised \u2014 nothing to control')
-    : escapeHtml(where || catLabel(effCat(d)))));
+    : escapeHtml(showName(where) || catLabel(effCat(d)))));
   c.append(info);
 
 
@@ -124,7 +124,7 @@ function card(d){
     sel.style.cssText = 'flex:1;background:#1b2330;color:#dfe7f3;border:1px solid #2a3547;border-radius:8px;padding:6px 8px;font-size:13px';
     for(const opt of (s.range||[]).filter(o=>o!==OFFOPT)){
       const o = document.createElement('option');
-      o.value = opt; o.textContent = (s.labels||{})[opt] || opt;
+      o.value = opt; o.textContent = (s.labels||{})[opt] || enumWord(opt);
       sel.append(o);
     }
     tgl.onclick = ev=>{

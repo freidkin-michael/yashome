@@ -22,6 +22,7 @@
   const stop = ev => ev.stopPropagation();
   const ctl = (d, code) => (d.controls || []).find(x => x.code === code && Array.isArray(x.range) && x.range.length);
   const label = (c, opt) => (c.labels || {})[opt] || opt;
+  const showName = s => (Home.showName ? Home.showName(s) : s);     // for drawing only: a name stays the key everywhere else
   const icon = v => (window.PW && PW.acIcon) ? PW.acIcon(v) : '';   // panel-widgets.js, when the panels plug-in is there
   const recent = el => el.dataset.drag && Date.now() - el.dataset.drag < 4000;   // not under the finger
   const tempWords = () => ['temp', i18n('Temperature').toLowerCase()];
@@ -73,8 +74,8 @@
   }
 
   function render(c, d){
-    c.append(Home.el('div', 'name', (Home.devIcon ? Home.devIcon(d) : '') + E(d.name)));
-    c.append(Home.el('div', 'info', `<div class="meta">${E((Home.roomOf && Home.roomOf(d.id)) || i18n('Climate'))}</div>`));
+    c.append(Home.el('div', 'name', (Home.devIcon ? Home.devIcon(d) : '') + E(showName(d.name))));
+    c.append(Home.el('div', 'info', `<div class="meta">${E((Home.roomOf && showName(Home.roomOf(d.id))) || i18n('Climate'))}</div>`));
     if((d.controls || []).some(x => x.code === 'room_temp')){
       c.append(Home.el('div', 'acroom', `<b data-ac="room">\u2014</b><span>${E(i18n('in the room'))}</span>`));
       c.classList.add('has-acroom');
@@ -117,8 +118,8 @@
       try {
         const t = (await Home.api(`/api/rooms/${encodeURIComponent(room.id)}/sensors`)).temperature || {}, r = t.reading;
         const opts = (t.options || []).filter(o => o.dev !== d.id), src = r && opts.find(o => o.dev === r.dev && o.code === r.code);
-        if(r && r.dev !== d.id){ opt.textContent = i18n("The room's thermometer: {0}", `${src ? src.name : r.dev} (${YDisp.temp(r.value, r.dev + '/' + r.code)}${DEG})`); return; }
-        why = opts.length ? i18n('no reading now') : i18n('no sensor in {0}', name);
+        if(r && r.dev !== d.id){ opt.textContent = i18n("The room's thermometer: {0}", `${src ? showName(src.name) : r.dev} (${YDisp.temp(r.value, r.dev + '/' + r.code)}${DEG})`); return; }
+        why = opts.length ? i18n('no reading now') : i18n('no sensor in {0}', showName(name));
       } catch(e){ return; }
     }
     opt.textContent = i18n("The room's thermometer: {0}", why);
@@ -131,7 +132,7 @@
     html(d){
       const opts = [`<option value="">${E(i18n('\u2014 none \u2014'))}</option>`,
         `<option value="room"${d.room_temp_from === 'room' ? ' selected' : ''}>${E(i18n("The room's thermometer"))}</option>`].concat(tempSources(d.id).map(s =>
-        `<option value="${E(s.id)}"${s.id === d.room_temp_from ? ' selected' : ''}>${E(s.name)}</option>`)).join('');
+        `<option value="${E(s.id)}"${s.id === d.room_temp_from ? ' selected' : ''}>${E(showName(s.name))}</option>`)).join('');
       return `<h3>${E(i18n('Climate'))}</h3><div class="acpanel" data-ac="panel"></div>
         <div class="aclbl" style="margin-top:14px">${E(i18n('Room temperature from'))}</div>
         <div class="row"><select data-ac="src" style="flex:1;min-width:0;background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 8px;font:inherit">${opts}</select>

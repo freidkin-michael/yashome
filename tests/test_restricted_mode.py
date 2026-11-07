@@ -208,6 +208,117 @@ class Languages(unittest.TestCase):
         self.assertEqual(self.lang("?lang=ru", restricted=False)["lang"], "ru")
 
 
+@unittest.skipUnless(NODE, "no node here")
+class ShowName(unittest.TestCase):
+    """A name as drawn: an exact key, only in a restricted house that opened the language this screen speaks."""
+    WORDS = {"Kitchen": "Kuhnya"}
+
+    def show(self, *names, restricted=True, open_langs=("ru",), lang="ru", words=WORDS, table="ru"):
+        head = f"const window={{RESTRICTED:{json.dumps(restricted)},RESTRICTED_LANGS:{json.dumps(list(open_langs))},HOUSE_LANG:'en'}};"
+        head += f"const location={{search:'?lang={lang}'}};const navigator={{language:'en'}};"
+        head += "const store={};const localStorage={getItem:k=>store[k],setItem:(k,v)=>{store[k]=v}};"
+        tail = f"\nI18N.{table}=Object.assign(I18N.{table}||{{}},{json.dumps(words)});console.log(JSON.stringify({json.dumps(list(names))}.map(showName)));"
+        src = head + (pathlib.Path(app.__file__).parent / "i18n.js").read_text(encoding="utf-8") + tail
+        return json.loads(subprocess.run([NODE, "-e", src], capture_output=True, text=True, check=True, timeout=20).stdout)
+
+    def localized(self, restricted):
+        head = f"const window={{RESTRICTED:{json.dumps(restricted)},RESTRICTED_LANGS:['ru'],HOUSE_LANG:'en'}};"
+        head += "const location={search:'?lang=ru'};const navigator={language:'en'};"
+        head += "const store={};const localStorage={getItem:k=>store[k],setItem:(k,v)=>{store[k]=v}};"
+        tail = """\nI18N.ru=Object.assign(I18N.ru||{},{Radar:'Radar-ru',Left:'Left-ru'});
+const once=localizeDevices([{transport:'presence',name:'Radar',controls:[{label:'Left'}]}]);
+console.log(JSON.stringify(localizeDevices(once)[0]));"""
+        src = head + (pathlib.Path(app.__file__).parent / "i18n.js").read_text(encoding="utf-8") + tail
+        return json.loads(subprocess.run([NODE, "-e", src], capture_output=True, text=True, check=True, timeout=20).stdout)
+
+    def test_a_restricted_house_keeps_a_device_s_name_and_a_label_s_real_text_even_when_localized_twice(self):
+        d = self.localized(True)
+        self.assertEqual((d["name"], d["controls"][0]["label"], d["controls"][0]["label_real"]), ("Radar", "Left-ru", "Left"))
+
+    def test_a_real_house_localizes_as_it_did(self):
+        d = self.localized(False)
+        self.assertEqual((d["name"], d["controls"][0]), ("Radar-ru", {"label": "Left-ru"}))
+
+    def in_node(self, restricted, tail):
+        head = f"const window={{RESTRICTED:{json.dumps(restricted)},RESTRICTED_LANGS:['ru'],HOUSE_LANG:'en'}};"
+        head += "const location={search:'?lang=ru'};const navigator={language:'en'};"
+        head += "const store={};const localStorage={getItem:k=>store[k],setItem:(k,v)=>{store[k]=v}};"
+        root = pathlib.Path(app.__file__).parent
+        modal = (root / "web" / "js" / "80-modal.js").read_text(encoding="utf-8")
+        rename = modal[modal.index("async function renameChannel"):modal.index("async function renameDevice")]
+        boot = (root / "web" / "js" / "90-boot.js").read_text(encoding="utf-8")
+        reload = boot[boot.index("let _lastSoftReload"):boot.index("document.addEventListener('visibilitychange'")]
+        reload += "\nlet devicesGen=0,_initDone=true,RULES,activeTab='room:x',openModalId='x';const ST={},RULE_WATCH=new Set(),HomePlugins={reload(){}},"
+        reload += "loadFavorites=async()=>{},allTabs=()=>[],CSS={escape:s=>s},document={querySelector:()=>null};let DEVICES=[],BY_ID={};\n"
+        src = head + (root / "i18n.js").read_text(encoding="utf-8") + "\n" + rename + "\n" + reload + tail
+        return json.loads(subprocess.run([NODE, "-e", src], capture_output=True, text=True, check=True, timeout=20).stdout)
+
+    def test_a_channel_with_no_label_saves_no_word_of_this_screen_in_a_restricted_house(self):
+        tail = "I18N.ru=Object.assign(I18N.ru||{},{Power:'Pitanie'});const [d]=localizeDevices([{controls:[{code:'state'}]}]);const c=d.controls[0];"
+        tail += "console.log(JSON.stringify([savedLabel(c,'Power',c.label||i18n('Power')),savedLabel(c,'2',c.label||'2')]));"
+        self.assertEqual(self.in_node(True, tail), ["Power", "2"])
+        self.assertEqual(self.in_node(False, tail), ["Pitanie", "2"])          # a real ru house saves what it always did
+
+    def test_a_rename_moves_the_real_label_so_the_next_opens_with_it_and_going_back_is_sent(self):
+        tail = """I18N.ru=Object.assign(I18N.ru||{},{Left:'Left-ru'});
+const [d]=localizeDevices([{id:'x',controls:[{code:'a',label:'Left'}]}]);BY_ID={x:d};const seen=[],sent=[],answers=['New','Left'];
+const askText=async(m,cur)=>{seen.push(cur);return answers.shift();},api=async(u,o)=>{const n=JSON.parse(o.body).name;sent.push(n);return {label:n};};
+const render=()=>{},alert=e=>{throw new Error(e);};
+(async()=>{await renameChannel('x','a');await renameChannel('x','a');console.log(JSON.stringify({seen,sent,real:d.controls[0].label_real,saved:savedLabel(d.controls[0],'Power','z')}));})();"""
+        self.assertEqual(self.in_node(True, tail), {"seen": ["Left", "New"], "sent": ["New", "Left"], "real": "Left", "saved": "Left"})
+
+    REAL_RELOAD = """I18N.ru=Object.assign(I18N.ru||{},{Left:'Left-ru'});
+const server=()=>[{id:'x',controls:[{code:'a',label:label}]}];let label='Left',hold=null;
+DEVICES=localizeDevices(server());BY_ID={x:DEVICES[0]};const seen=[],sent=[],answers=['New','Left'];
+const api=async(u,o)=>{if(o){const n=JSON.parse(o.body).name;label=n;sent.push(n);return {label:n};}
+  const l=server();if(hold){await hold;}return l;};
+const render=()=>{},alert=e=>{throw new Error(e);};
+"""
+
+    def test_a_list_read_while_the_question_is_open_does_not_lose_the_rename(self):
+        tail = self.REAL_RELOAD + """let first=true;const askText=async(m,cur)=>{seen.push(cur);if(first){first=false;await softReload();}return answers.shift();};
+(async()=>{await renameChannel('x','a');await renameChannel('x','a');console.log(JSON.stringify({seen,sent}));})();"""
+        self.assertEqual(self.in_node(True, tail), {"seen": ["Left", "New"], "sent": ["New", "Left"]})
+
+    def test_a_list_read_before_the_rename_and_landing_after_it_is_dropped(self):
+        tail = self.REAL_RELOAD + """let go;hold=new Promise(r=>{go=r;});const askText=async(m,cur)=>{seen.push(cur);return answers.shift();};
+(async()=>{const p=softReload();await renameChannel('x','a');go();await p;hold=null;await renameChannel('x','a');console.log(JSON.stringify({seen,sent}));})();"""
+        self.assertEqual(self.in_node(True, tail), {"seen": ["Left", "New"], "sent": ["New", "Left"]})
+
+    def test_the_words_about_names_change_only_where_names_do(self):
+        tail = "console.log(JSON.stringify(namesFollow()));"
+        self.assertIs(self.in_node(True, tail), True)
+        self.assertIs(self.in_node(False, tail), False)
+
+    def test_a_name_with_a_key_is_drawn_in_the_language(self):
+        self.assertEqual(self.show("Kitchen"), ["Kuhnya"])
+
+    def test_a_name_without_a_key_stays_as_typed(self):
+        self.assertEqual(self.show("Grandma's lamp"), ["Grandma's lamp"])
+
+    def test_a_key_that_is_only_a_prefix_changes_nothing(self):
+        self.assertEqual(self.show("Kitchen lamp 2", "Kitchen \u00b7 lamp"), ["Kitchen lamp 2", "Kitchen \u00b7 lamp"])
+
+    def test_nothing_opened_is_as_typed(self):
+        self.assertEqual(self.show("Kitchen", open_langs=()), ["Kitchen"])
+
+    def test_a_screen_in_english_is_as_typed_though_the_house_opened_russian(self):
+        self.assertEqual(self.show("Kitchen", lang="en"), ["Kitchen"])
+
+    def test_a_dictionary_for_a_language_nobody_opened_is_not_used(self):
+        self.assertEqual(self.show("Kitchen", open_langs=(), lang="en", table="en"), ["Kitchen"])
+
+    def test_a_real_house_never_translates_a_name(self):
+        self.assertEqual(self.show("Kitchen", restricted=False), ["Kitchen"])
+        self.assertEqual(self.show("Kitchen", restricted=False, open_langs=()), ["Kitchen"])
+
+    def test_a_name_that_is_a_word_of_javascript_is_no_key(self):
+        self.assertEqual(self.show("constructor", "__proto__", "toString"), ["constructor", "__proto__", "toString"])
+
+    def test_what_is_no_name_passes(self):
+        self.assertEqual(self.show("", None, 7), ["", None, 7])
+
+
 class LanguagesServed(unittest.TestCase):
     def test_the_page_is_told_what_is_open_only_in_restricted_mode(self):
         was, langs, root = app.RESTRICTED, list(app.RESTRICTED_LANGS), app.ROOT

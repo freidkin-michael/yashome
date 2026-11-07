@@ -8,6 +8,7 @@
     document.head.appendChild(pw);
   }
   const esc = Home.escapeHtml;
+  const showName = s => (Home.showName ? Home.showName(s) : s);     // for drawing only: a name stays the key everywhere else
   const J = body => ({method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   let panels = [], rooms = [], hwLabels = {}, hwFirmware = new Set(), hwChip = {}, tabBox = null, published = null;
   const load = async () => {
@@ -30,9 +31,9 @@
   const kindBadge = p => `<span class="pnl-kind ${isAndroid(p) ? 'k-android' : 'k-esp'}">${isAndroid(p) ? TABLET_SVG : CHIP_SVG}${esc(i18n(isAndroid(p) ? 'Android tablet' : 'ESP screen'))}</span>`;
   function card(p){
     const opts = [`<option value="">${esc(i18n('no room'))}</option>`].concat(rooms.map(r =>
-      `<option value="${esc(r.id)}"${r.id === p.room ? ' selected' : ''}>${esc(r.name || r.id)}</option>`)).join('');
+      `<option value="${esc(r.id)}"${r.id === p.room ? ' selected' : ''}>${esc(showName(r.name || r.id))}</option>`)).join('');
     return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
-      <div>${kindBadge(p)} <b>${esc(p.title)}</b>${p.hw === 'android' ? ` <span class="bindcaption">${esc(ago(p.seen) || i18n('never seen'))}</span>` : ''}</div>
+      <div>${kindBadge(p)} <b>${esc(showName(p.title))}</b>${p.hw === 'android' ? ` <span class="bindcaption">${esc(ago(p.seen) || i18n('never seen'))}</span>` : ''}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${Home.btnEdit(i18n('Edit'), {class: 'pn-edit', 'data-name': p.name})}
         <button class="dlg-btn pn-float" data-name="${esc(p.name)}">${esc(i18n('Open beside'))}</button>
@@ -76,7 +77,7 @@
     return `<div class="pnl-card" data-name="${esc(p.name)}" title="${esc(i18n('Open in the builder'))}">
       <div class="pnl-screen" style="width:${Math.round(p.w * sc)}px;height:${Math.round(p.h * sc)}px">
         <iframe src="/panel-view?panel=${encodeURIComponent(p.name)}&poll=10000&camslow=1" loading="lazy" tabindex="-1"></iframe></div>
-      ${kindBadge(p)}<div class="pnl-foot">${esc(p.title)}${room ? ` <span class="pnl-where">\u00b7 ${esc(room)}</span>` : ''}</div></div>`;
+      ${kindBadge(p)}<div class="pnl-foot">${esc(showName(p.title))}${room ? ` <span class="pnl-where">\u00b7 ${esc(showName(room))}</span>` : ''}</div></div>`;
   }
 
   // the builder takes the whole window over the settings (its palette, canvas and properties need the width); "All panels"
@@ -99,7 +100,7 @@
     if(editing !== null){ openBuilder(box); return; }
     await load();
     const known = new Set(rooms.map(r => r.id));
-    const byRoom = list => rooms.map(r => [r.name || r.id, list.filter(p => p.room === r.id)])
+    const byRoom = list => rooms.map(r => [showName(r.name || r.id), list.filter(p => p.room === r.id)])
       .concat([[i18n('No room'), list.filter(p => !p.room || !known.has(p.room))]]).filter(g => g[1].length);
     const kinds = [[i18n('Tablets (Android)'), panels.filter(isAndroid)], [i18n('ESP screens'), panels.filter(p => !isAndroid(p))]].filter(k => k[1].length);
     box.innerHTML = `${STYLE}<div style="padding:0 12px"><div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">
@@ -130,7 +131,7 @@
     box.querySelectorAll('.pn-flash').forEach(b => b.onclick = () => flash(box, b.dataset.name));
     box.querySelectorAll('.pn-repair').forEach(b => b.onclick = pair);     // the tablet asks again with its own id
     box.querySelectorAll('.pn-del').forEach(b => b.onclick = async () => {
-      if(!confirm(i18n('Delete panel {0}? What is on it goes, and its tablet must be connected again.', (panels.find(x => x.name === b.dataset.name) || {}).title || b.dataset.name))) return;
+      if(!confirm(i18n('Delete panel {0}? What is on it goes, and its tablet must be connected again.', showName((panels.find(x => x.name === b.dataset.name) || {}).title) || b.dataset.name))) return;
       try { await Home.api('/api/panels/' + encodeURIComponent(b.dataset.name), {method: 'DELETE'}); render(box); }
       catch(e){ alert(e.message || e); }
     });
@@ -313,7 +314,7 @@
   // the panel a new tablet shows: a new one (its code made here, never typed) or a tablet panel the house has; named by title
   const freeCode = d => { const b = suggest(d).slice(0, 29); let c = b, n = 2; while(panels.some(p => p.name === c)) c = b + '-' + n++; return c; };
   const panelChoice = d => [`<option value="${esc(freeCode(d))}"${d.repairs ? '' : ' selected'}>${esc(i18n('a new panel'))}</option>`]
-    .concat(panels.filter(isAndroid).map(p => `<option value="${esc(p.name)}"${p.name === d.repairs ? ' selected' : ''}>${esc(p.title)}</option>`)).join('');
+    .concat(panels.filter(isAndroid).map(p => `<option value="${esc(p.name)}"${p.name === d.repairs ? ' selected' : ''}>${esc(showName(p.title))}</option>`)).join('');
 
   // The launcher APK: built by the build server's app builder with the house's key; polled while busy
   async function appState(){
@@ -397,7 +398,7 @@
                <button class="dlg-btn primary pn-bind" data-id="${id}">${esc(i18n('Bind'))}</button>`
             : `<span class="bindcaption">${esc(i18n('heard, waiting for it to introduce itself'))}</span>`;
         return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
-          <div><b>${esc(d.name || d.model || i18n('A tablet'))}</b>${d.status === 'bound' ? ' ' + Home.btnEdit(i18n('Rename the tablet'), {class: 'pn-ren', 'data-id': d.id}) : ''}</div>
+          <div><b>${esc(showName(d.name) || d.model || i18n('A tablet'))}</b>${d.status === 'bound' ? ' ' + Home.btnEdit(i18n('Rename the tablet'), {class: 'pn-ren', 'data-id': d.id}) : ''}</div>
           ${capsLine(d) ? `<div class="bindcaption">${esc(capsLine(d))}</div>` : ''}
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${ctl}</div>
           ${bound ? `<details><summary class="bindcaption">${esc(i18n('Advanced'))}</summary>
@@ -508,12 +509,12 @@
       pfBind();
     }
     const head = pfEl.querySelector('.pf-head'), sel = pfEl.querySelector('select'), fr = pfEl.querySelector('iframe');
-    pfEl.setAttribute('aria-label', i18n('Panel {0}', p.title));
-    head.setAttribute('aria-label', i18n('{0}: move it with the arrows, Esc minimizes', p.title));
-    pfEl.querySelector('.pf-head b').textContent = p.title;
-    sel.innerHTML = panels.map(x => `<option value="${esc(x.name)}"${x.name === p.name ? ' selected' : ''}>${esc(x.title)}</option>`).join('');
+    pfEl.setAttribute('aria-label', i18n('Panel {0}', showName(p.title)));
+    head.setAttribute('aria-label', i18n('{0}: move it with the arrows, Esc minimizes', showName(p.title)));
+    pfEl.querySelector('.pf-head b').textContent = showName(p.title);
+    sel.innerHTML = panels.map(x => `<option value="${esc(x.name)}"${x.name === p.name ? ' selected' : ''}>${esc(showName(x.title))}</option>`).join('');
     sel.hidden = panels.length < 2;
-    fr.title = p.title;
+    fr.title = showName(p.title);
     const src = '/panel-view?panel=' + encodeURIComponent(p.name);   // the view signs in as the dashboard does (this browser's token)
     if(fr.getAttribute('src') !== src) fr.setAttribute('src', src);
     pfEl.hidden = false;

@@ -34,7 +34,7 @@ const HELP = [
   {id: 'settings.lang.houselang', screen: 'settings:houselang', sel: '#st-house-lang', at: 'label', title: 'House language',
    text: 'Voice, clocks and panels speak it. A screen shows it until someone picks another language there.'},
   {id: 'settings.lang.lang', screen: 'settings:lang', sel: '#st-lang', at: 'label', title: 'Dashboard language',
-   text: 'Only the dashboard\'s own words change; the names of devices and rooms stay.'},
+   text: namesFollow() ? 'The words of the dashboard and the names of this flat change; a name a guest typed stays.' : 'Only the dashboard\'s own words change; the names of devices and rooms stay.'},
   {id: 'settings.guest.accept', screen: 'settings:device', sel: '#st-guest-acc', at: 'label', title: 'Take entry requests',
    text: 'Off: nobody can even ask to come in from /guest, and no notice reaches your phone. More than 10 requests in an hour pause them by themselves for an hour.'},
   {id: 'settings.connect.code', screen: 'settings:device', sel: '#st-signin', at: 'label', title: 'Show code',

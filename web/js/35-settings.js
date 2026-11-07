@@ -59,12 +59,12 @@ function stDevices(box, quiet){
     <button class="dlg-btn stx-add">+ ${escapeHtml(i18n('Add device'))}</button></div><div class="stx-dl"></div>`;
   const room = id => (ROOMS.find(r => (r.devices || []).includes(id)) || {}).name || '';
   const row = d => { const st = STATE[d.id], on = !(st && st.online === false);
-    return `<div class="row stx-dev" data-id="${escapeHtml(d.id)}" style="cursor:pointer"><span class="rlabel"><span style="color:${on ? 'var(--ok)' : 'var(--bad)'}">\u25cf</span> ${escapeHtml(d.name)}<br>
-      <span class="bindcaption">${escapeHtml([stKind(d), stVia(d), room(d.id) || i18n('no room')].filter(Boolean).join(' \u00b7 '))}</span></span><span class="rval">${escapeHtml(on ? '' : i18n('offline'))}</span></div>`; };
+    return `<div class="row stx-dev" data-id="${escapeHtml(d.id)}" style="cursor:pointer"><span class="rlabel"><span style="color:${on ? 'var(--ok)' : 'var(--bad)'}">\u25cf</span> ${escapeHtml(showName(d.name))}<br>
+      <span class="bindcaption">${escapeHtml([stKind(d), stVia(d), showName(room(d.id)) || i18n('no room')].filter(Boolean).join(' \u00b7 '))}</span></span><span class="rval">${escapeHtml(on ? '' : i18n('offline'))}</span></div>`; };
   const draw = () => {
     const q = sc.querySelector('.stx-dq').value.trim().toLowerCase();
-    const list = DEVICES.filter(d => !q || [d.name, d.id, room(d.id), stKind(d), stVia(d)].join(' ').toLowerCase().includes(q))
-      .sort((a, b) => String(a.name).localeCompare(String(b.name), LANG));
+    const list = DEVICES.filter(d => !q || [d.name, showName(d.name), d.id, room(d.id), showName(room(d.id)), stKind(d), stVia(d)].join(' ').toLowerCase().includes(q))
+      .sort((a, b) => String(showName(a.name)).localeCompare(String(showName(b.name)), LANG));
     const real = list.filter(d => !d.virtual);                      // a person, Who is home, the tags: on Family and their own page
     sc.querySelector('.stx-dl').innerHTML = real.map(row).join('') || `<div class="bindcaption">${escapeHtml(i18n('Nothing found'))}</div>`;
     sc.querySelectorAll('.stx-dev').forEach(r => r.onclick = () => openModal(r.dataset.id));
@@ -81,17 +81,17 @@ function stForgotten(box, quiet){
   const draw = async () => {
     let items;
     try { items = (await api('/api/devices/forgotten')).items; } catch(e){ sc.innerHTML = `<div class="bindcaption">${escapeHtml(e.message || String(e))}</div>`; return; }
-    const place = w => w.startsWith('room:') ? (ROOMS.find(r => r.id === w.slice(5)) || {}).name || i18n('a room') : catLabel(w);
+    const place = w => w.startsWith('room:') ? showName((ROOMS.find(r => r.id === w.slice(5)) || {}).name) || i18n('a room') : catLabel(w);
     const what = p => { const [k, w = ''] = p.split(/:(.*)/);       // in words: no ids, the room's name, the tab's kind
       if(k === 'binding-source' || k === 'binding-target') return i18n(k === 'binding-source' ? 'a rule\'s trigger' : 'a rule\'s action');
       if(k === 'tab-order' || k === 'tile-size') return i18n(ST_LEFTOVER[k]) + ' ' + place(w);
       if(k === 'room-sensor') return i18n(ST_LEFTOVER[k]) + ' ' + place('room:' + w);
-      if(k === 'room' || k === 'panel' || k === 'automation') return i18n(ST_LEFTOVER[k] || k) + (w ? ' ' + w : '');
+      if(k === 'room' || k === 'panel' || k === 'automation') return i18n(ST_LEFTOVER[k] || k) + (w ? ' ' + showName(w) : '');
       return i18n(ST_LEFTOVER[k] || k);
     };
     const words = ps => [...new Set(ps.map(what))].join(' \u00b7 ');
     sc.innerHTML = `<div class="bindcaption" style="margin-bottom:8px">${escapeHtml(i18n('Devices that are gone but still keep a name, a room or a place here. Forget clears it.'))}</div>`
-      + (items.length ? items.map(f => `<div class="row" style="flex-wrap:wrap"><span class="rlabel">${escapeHtml(f.name)}<br>
+      + (items.length ? items.map(f => `<div class="row" style="flex-wrap:wrap"><span class="rlabel">${escapeHtml(showName(f.name))}<br>
         <span class="bindcaption">${escapeHtml([f.plugin_off ? i18n(ST_PLUGIN_OFF) : '', words(f.data), f.kept.length ? i18n('Still named by: {0}', [...new Set(f.kept.map(what))].join(', ')) : '', f.data.length ? '' : i18n('Nothing to forget: only a rule or a panel names it. Change that and it is gone.')].filter(Boolean).join(' \u00b7 '))}</span></span>
         <span class="rval">${f.plugin_off && f.data.length ? `<button class="dlg-btn" disabled title="${escapeHtml(i18n(ST_PLUGIN_OFF))}">${escapeHtml(i18n('Forget'))}</button>`
           : f.data.length ? `<button class="dlg-btn" data-fg="${escapeHtml(f.id)}">${escapeHtml(i18n('Forget'))}</button>`
@@ -278,7 +278,7 @@ function stRenderCore(cur, box, tab, quiet){
         <div class="bindcaption" id="st-house-out"></div>
       </section>`,
     lang: `<section>
-        <div class="row"><span class="rlabel">${i18n('Dashboard language')}<br><span class="bindcaption">${i18n('This screen only. Only the dashboard\'s own words change; the names you gave devices and rooms stay.')}</span></span><span class="enum" id="st-lang">${langs}</span></div>
+        <div class="row"><span class="rlabel">${i18n('Dashboard language')}<br><span class="bindcaption">${i18n(namesFollow() ? 'This screen only. The words of the dashboard and the names of this flat change; a name a guest typed stays.' : 'This screen only. Only the dashboard\'s own words change; the names you gave devices and rooms stay.')}</span></span><span class="enum" id="st-lang">${langs}</span></div>
       </section>`,
     restart: `<section>
         <div class="row"><span class="rlabel">${i18n('Full restart')}<br><span class="bindcaption">${i18n('Every service of the house is made anew, about a minute without the house. For when something stays stuck after a network drop: Zigbee does not come back, devices do not answer. The page reloads by itself.')}</span></span>

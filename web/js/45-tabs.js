@@ -70,14 +70,14 @@ async function openRoomSensors(rid){
   const sec = k => { const x = S[k], now = x.reading ? x.options.find(o => o.dev === x.reading.dev && o.code === x.reading.code) : null;
     const row = (src, label, meta, on) => `<div class="picker-dev"><button class="picker-chan ${on ? 'active' : ''}" data-k="${k}" data-src="${escapeHtml(src)}" style="width:100%;text-align:left">
       <span class="pick-mark">${on ? icon('check', 14) : ''}</span> ${escapeHtml(label)}<span class="picker-meta">${meta ? ' \u00b7 ' + escapeHtml(meta) : ''}</span></button></div>`;
-    const auto = x.pick === 'auto' ? (now ? now.name + ' ' + fmt(k, x.reading.value) : i18n('nothing reads it now')) : '';
+    const auto = x.pick === 'auto' ? (now ? showName(now.name) + ' ' + fmt(k, x.reading.value) : i18n('nothing reads it now')) : '';
     return `<section style="padding-top:0;border-top:0"><h3 style="margin:6px 0">${i18n(k === 'temperature' ? 'Thermometer' : 'Hygrometer')}</h3>
       ${x.moved ? `<div class="bindcaption" style="color:#ffb020">${escapeHtml(i18n(x.moved.room ? '{0} is in the room {1} now: this room reads Auto' : '{0} is in no room now: this room reads Auto',
-          (DEVICES.find(d => d.id === x.moved.dev) || {}).name || x.moved.dev, x.moved.room))}</div>` : ''}
-      ${x.silent ? `<div class="bindcaption" style="color:#ffb020">${escapeHtml(i18n('{0} has not answered since {1}', x.silent.name, x.silent.since ? hhmm(x.silent.since) : '?'))}</div>` : ''}
+          showName((DEVICES.find(d => d.id === x.moved.dev) || {}).name) || x.moved.dev, showName(x.moved.room)))}</div>` : ''}
+      ${x.silent ? `<div class="bindcaption" style="color:#ffb020">${escapeHtml(i18n('{0} has not answered since {1}', showName(x.silent.name), x.silent.since ? hhmm(x.silent.since) : '?'))}</div>` : ''}
       <div class="picker-list">${row('auto', i18n('Auto'), auto, x.pick === 'auto')}
-      ${x.options.map(o => row(o.dev + '/' + o.code, o.name, [fmt(k, o.value), o.advanced ? i18n('the module\'s own sensor') : '', o.outdoor ? i18n('outdoors') : ''].filter(Boolean).join(' \u00b7 '), x.pick === o.dev + '/' + o.code)).join('')}</div></section>`; };
-  Home.openModal(`<div class="head"><button class="closebtn" onclick="closeModal()">\u00d7</button><h2>${escapeHtml(i18n('Thermometer: {0}', room.name))}</h2>
+      ${x.options.map(o => row(o.dev + '/' + o.code, showName(o.name), [fmt(k, o.value), o.advanced ? i18n('the module\'s own sensor') : '', o.outdoor ? i18n('outdoors') : ''].filter(Boolean).join(' \u00b7 '), x.pick === o.dev + '/' + o.code)).join('')}</div></section>`; };
+  Home.openModal(`<div class="head"><button class="closebtn" onclick="closeModal()">\u00d7</button><h2>${escapeHtml(i18n('Thermometer: {0}', showName(room.name)))}</h2>
       <div class="sub">${escapeHtml(i18n('What the room shows, Ask answers and an AC set to the room reads. Auto never takes the module\'s own sensor or a sensor outdoors.'))}</div></div>
     <div class="body">${sec('temperature')}${sec('humidity')}</div>`, '__room_sensors__');
   document.getElementById('md').querySelectorAll('[data-src]').forEach(b => b.onclick = async () => {
@@ -94,7 +94,7 @@ function placesHtml(){
       return `<button class="tab ${t.id===activeTab?'active':''}" data-tab="${escapeHtml(t.id)}">${dot ? `<i style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:${escapeHtml(dot)}"></i>` : ''}${escapeHtml(t.label)}${bd !== '' && bd != null ? `<span class="badge">${escapeHtml(String(bd))}</span>` : ''}</button>`; }).join('');
   return fav + top + ROOMS.filter(r => !ROOM_HIDDEN.includes(r.id) && (roomServes(r).length || !ROOM_ZONED.includes(r.id) || 'room:' + r.id === activeTab)).map(r => {      // map mode: a room without a device lives on the map only
     const tid = 'room:' + r.id, c = roomClimate(r), t = c ? c.value : null;
-    return `<button class="tab ${tid===activeTab?'active':''}" data-tab="${escapeHtml(tid)}">${escapeHtml(r.name)}<b class="rtemp" id="rtemp_${escapeHtml(r.id)}" title="${escapeHtml(roomClimateTip(c))}">${t != null ? t + '°' : ''}</b></button>`;
+    return `<button class="tab ${tid===activeTab?'active':''}" data-tab="${escapeHtml(tid)}">${escapeHtml(showName(r.name))}<b class="rtemp" id="rtemp_${escapeHtml(r.id)}" title="${escapeHtml(roomClimateTip(c))}">${t != null ? t + '°' : ''}</b></button>`;
   }).join('') + (ROOMS.length ? '' :       // the first room; later ones on the map (its bar: New room)
     `<button class="tab room-add" id="addroom-chip" title="${i18n('New room (living zone)')}">+ ${i18n('Room')}</button>`);
 }
@@ -146,7 +146,7 @@ function render(){
 let SEARCH_Q = '', _tabBeforeSearch = null;
 function renderSearch(app){
   const q = SEARCH_Q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const hay = d => [d.name, roomNameOf(d.id), catLabel(d.category), d.id].join(' ').toLowerCase();
+  const hay = d => [d.name, showName(d.name), roomNameOf(d.id), showName(roomNameOf(d.id)), catLabel(d.category), d.id].join(' ').toLowerCase();      // as shown and as stored
   const devs = DEVICES.filter(d => !HomePlugins.hidden(d) && q.every(w => hay(d).includes(w)));
   const bar = el('div'); bar.style.cssText = 'padding:10px 16px 0;font-size:13px;color:var(--dim)';
   bar.textContent = devs.length ? i18n('Found:') + ' ' + devs.length + ' ' + i18nPlural('device', devs.length) : i18n('Nothing found');

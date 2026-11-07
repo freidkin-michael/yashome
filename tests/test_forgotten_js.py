@@ -24,7 +24,7 @@ def _take(start: str) -> str:
 
 CODE = (re.search(r"const ST_PLUGIN_OFF = [^\n]*\n", PAGE).group(0) + _take("const ST_LEFTOVER = {") + _take("function stForgotten("))
 STUBS = r"""
-const i18n = s => s, escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const i18n = s => s, showName = s => s, escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const ROOMS = [], catLabel = w => w, stHere = () => true, openSettings = () => {}, refreshTabs = async () => {}, stToast = () => {};
 const el = () => ({innerHTML: '', dataset: {}, querySelectorAll: () => []});
 const ITEMS = [{id: 'panel:hall', name: 'panel:hall', data: ['favorite:panel:hall'], kept: [], plugin_off: true},

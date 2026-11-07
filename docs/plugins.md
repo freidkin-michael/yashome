@@ -398,6 +398,7 @@ HomePlugins.register({
 Helpers: `Home.api(path, opts)`, `Home.openModal(html, id, {onClose})` (onClose runs once when it closes or another modal replaces it),
 `Home.closeModal()`, `Home.modalId()`,
 `Home.escapeHtml(s)`, `Home.el(tag, cls, html)`, `Home.devices()`, `Home.rooms()` (`[{id, name}]`), `Home.state(id)`,
+`Home.showName(name)` (a device's or a room's name as drawn: wrap it where it reaches the screen, keep the name itself for keys and compares; it changes only in a restricted house that opened a language),
 `Home.activeTab()`, `Home.sendControl(id, code, value)`, `Home.refresh()`,
 `Home.reloadDevices()` (after your plug-in added, renamed or removed devices: the device list,
 favourites and tabs again), `Home.tabForCategory(cat)` (the label of the tab a category shows in),

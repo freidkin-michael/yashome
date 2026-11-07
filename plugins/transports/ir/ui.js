@@ -3,6 +3,7 @@
 (() => {
 let IR = {remotes: [], appliances: [], blasters: []}, IR_TS = 0;
 const escapeHtml = s => Home.escapeHtml(s), el = (t, c, h) => Home.el(t, c, h);
+const showName = s => (Home.showName ? Home.showName(s) : s);     // for drawing only: a name stays the key everywhere else
 const sendControl = (id, code, value) => Home.sendControl(id, code, value);
 const byId = id => Home.devices().find(d => d.id === id);
 const ctl = d => ({presses: (d.controls || []).filter(c => c.kind === 'ir_press')});
@@ -126,8 +127,8 @@ function appendHostedIr(c, hostId, opt = {buttons: true, foot: true}){
     const foot = el('div','bindcaption');
     foot.style.cssText = 'display:flex;align-items:center;gap:6px;justify-content:space-between';
     foot.append(el('span', null,
-      `${i18n('IR: remote "')}${escapeHtml((rem && rem.name) || ap.ir_remote || '?')}\u00bb \u00b7 ${
-        escapeHtml(via ? via.name : ap.ir_via || i18n('no blaster set'))}`));
+      `${i18n('IR: remote "')}${escapeHtml(showName(rem && rem.name) || ap.ir_remote || '?')}\u00bb \u00b7 ${
+        escapeHtml(via ? showName(via.name) : ap.ir_via || i18n('no blaster set'))}`));
     const gear = el('button','dlg-btn', i18n('Set up'));
     gear.style.cssText = 'min-height:44px;padding:8px 14px;flex:none';
     gear.title = i18n('Set up the IR appliance: remote, blaster, binding');
@@ -151,7 +152,7 @@ function shownKeys(list, hide){
 // "Power from": the feed's name while it is off (the keys are refused then), else ''
 function noPower(devId){
   const pw = (byId(devId) || {}).ir_power;
-  return pw && (((Home.state(pw.device) || {}).values) || {})[pw.code] === false ? ((byId(pw.device) || {}).name || pw.device) : '';
+  return pw && (((Home.state(pw.device) || {}).values) || {})[pw.code] === false ? (showName((byId(pw.device) || {}).name) || pw.device) : '';
 }
 // every key of an appliance drawn in wrap is greyed while its feed is off, with the line that says which switch to turn on; called
 // again on every state change (onState below), so the keys come back the moment the feed is on
@@ -265,13 +266,13 @@ function irFace(c, d){
     const rem = (IR.remotes || []).find(x => x.id === d.ir_remote);
     // A bound card's buttons are built by the firmware (mqtt_devices.json), so
     // "no buttons" would be a lie here: none among the EXTRA learned ones, not none at all.
-    const card = d.ir_card ? (byId(d.ir_card) || {}).name || d.ir_card : null;
+    const card = d.ir_card ? showName((byId(d.ir_card) || {}).name) || d.ir_card : null;
     const tail = C2.presses.length ? ''
       : (card ? ` ${i18n('\u00b7 basic buttons on the card "')}${escapeHtml(card)}${i18n('" (firmware), no extra ones learned yet')}`
               : i18n(' \u00b7 no buttons, learn them under "IR remotes"'));
     if(!C2.presses.length) wrap.append(el('div','bindcaption',   // with buttons the tile is clean: its remote and blaster are in its window
-      `${i18n('Remote "')}${escapeHtml((rem && rem.name) || d.ir_remote || '?')}\u00bb \u00b7 ${
-        via ? escapeHtml(via.name) : escapeHtml(d.ir_via || i18n('no blaster set'))}${tail}`));
+      `${i18n('Remote "')}${escapeHtml(showName(rem && rem.name) || d.ir_remote || '?')}\u00bb \u00b7 ${
+        via ? escapeHtml(showName(via.name)) : escapeHtml(d.ir_via || i18n('no blaster set'))}${tail}`));
     greyOff(wrap, d.id);
     c.append(wrap);
     c.onclick = ()=> openIrApplianceModal(d.id);
@@ -450,7 +451,7 @@ function irRemoteSection(r, titleOverride){
   }
   const hostNames = (r.used_by || [])
     .map(u => (IR.appliances || []).find(a => a.id === u.id))
-    .filter(a => a && a.device).map(a => a.device_name || a.device);
+    .filter(a => a && a.device).map(a => showName(a.device_name) || a.device);
   const rows = btns.length
     ? order.map(g => (g ? `<div class="aclbl">${escapeHtml(g)} ${Home.btnEdit(i18n('Rename the group'), {'data-act': 'ren-group', 'data-r': r.id, 'data-g': g, size: 14})}${partBtn(r, g)}</div>` : '')
                      + byGroup.get(g).map(btnRow).join('')).join('')
@@ -464,7 +465,7 @@ function irRemoteSection(r, titleOverride){
   // emitter picker but the list of tiles that use this remote.
   const used = (r.used_by || []).length
     ? `<div class="bindcaption">${i18n('Used by tiles:')} ${r.used_by.map(u =>
-        `\u00ab${escapeHtml(u.name)}\u00bb \u2192 ${escapeHtml(u.blaster_name || u.blaster)}`).join(', ')}.
+        `\u00ab${escapeHtml(showName(u.name))}\u00bb \u2192 ${escapeHtml(showName(u.blaster_name) || u.blaster)}`).join(', ')}.
         ${i18n('The blaster is set there.')}</div>`
     : `<div class="bindcaption">${i18n('No tile uses this remote, so its')}
         ${i18n('has no buttons in the home yet: the tile is created under "Appliances", where')}
@@ -480,7 +481,7 @@ function irRemoteSection(r, titleOverride){
         <span class="rval">${i18n('only for the test send of a key; the permanent blaster is set on the appliance')}</span></span>
       <select data-ir-test="${escapeHtml(r.id)}">${
         (IR.blasters||[]).map(b=>`<option value="${escapeHtml(b.node)}"${
-          b.node === preset ? ' selected' : ''}>${escapeHtml(b.name)}${
+          b.node === preset ? ' selected' : ''}>${escapeHtml(showName(b.name))}${
           b.online ? '' : i18n(' (offline)')}</option>`).join('')
       }</select></div>`;
   // This remote's appliances may extend existing cards whose frame is built by the
@@ -529,18 +530,18 @@ function irRemoteSection(r, titleOverride){
              String(v.value) === String(cur) ? ' primary' : ''}" data-act="fw-press"
              data-dev="${escapeHtml(dev.id)}" data-code="${escapeHtml(c.code)}"
              data-val="${escapeHtml(String(v.value))}"${icons ? ` aria-label="${escapeHtml(v.label)}"` : ''}
-             title="${icons ? escapeHtml(v.label) + ' \u00b7 ' : ''}${i18n('Send to "')}${escapeHtml(dev.name)}\u00bb">${icons ? ico(v) : escapeHtml(v.label)}</button>`).join(' ');
+             title="${icons ? escapeHtml(v.label) + ' \u00b7 ' : ''}${i18n('Send to "')}${escapeHtml(showName(dev.name))}\u00bb">${icons ? ico(v) : escapeHtml(v.label)}</button>`).join(' ');
       }
       return `<div class="row"><span class="rlabel">${escapeHtml(c.label || c.code)}</span>
         <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center">${body}</span></div>`;
     }).join('');
-    return rows ? `<div class="aclbl">${i18n('From firmware \u00b7')} ${escapeHtml(dev.name)}</div>${rows}` : '';
+    return rows ? `<div class="aclbl">${i18n('From firmware \u00b7')} ${escapeHtml(showName(dev.name))}</div>${rows}` : '';
   }).join('');
   const fwNote = fwSections
     ? `${fwSections}<div class="bindcaption">${i18n('These buttons are built into the blaster: they work even when the house server is down. Below are the ones learned here.')}</div>` : '';
   return `
     <section>
-      <h3>${escapeHtml(titleOverride || r.name)}
+      <h3>${escapeHtml(titleOverride || showName(r.name))}
         ${Home.btnEdit(i18n('Rename remote'), {'data-act': 'ren-remote', 'data-r': r.id})}
         ${Home.btnDelete(i18n('Delete the remote with all its buttons'), {'data-act': 'del-remote', 'data-r': r.id})}</h3>
       ${used}${fwNote}${btns.length ? testSel : ''}${rows}
@@ -552,7 +553,7 @@ function irRemoteSection(r, titleOverride){
       </div>
       ${titleOverride ? ''      /* in a single remote's window this is already said in the header */
         : `<div class="bindcaption">${i18n('Always learned through')}
-        ${escapeHtml((IR.blasters||[]).find(b=>b.rx)?.name || i18n('the receiving node'))} \u2014
+        ${escapeHtml(showName((IR.blasters||[]).find(b=>b.rx)?.name) || i18n('the receiving node'))} \u2014
         ${i18n('has the only receiver.')}</div>`}
       <div class="bindcaption ir-st" data-r="${escapeHtml(r.id)}"></div>
     </section>`;
@@ -621,7 +622,7 @@ function irTile(r){
   // a long remote name broke onto two lines. The footer is the card grid's third row.
   return `<div class="card" data-ir="${escapeHtml(r.id)}"
                title="${i18n('Open the remote: buttons, learning, renaming')}">
-    <div class="name">${escapeHtml(r.name)}</div>
+    <div class="name">${escapeHtml(showName(r.name))}</div>
     <div class="info" style="font-size:15px;gap:6px">
       <div>${btns.length
         ? `<b style="color:var(--txt)">${btns.length}</b> ${
@@ -636,10 +637,10 @@ function irTile(r){
           : i18n('No buttons')}</div>
       <div>${used.length
         ? i18n('Appliances:') + ' <b style="color:var(--txt)">' +
-          used.map(u => escapeHtml(u.name)).join('</b>, <b style="color:var(--txt)">') + '</b>'
+          used.map(u => escapeHtml(showName(u.name))).join('</b>, <b style="color:var(--txt)">') + '</b>'
         : i18n('No appliances')}</div>
       ${r.learned_on && r.learned_on !== hubNode
-        ? `<div style="color:var(--bad)">${escapeHtml(i18n('learned through another blaster: {0}', (irBlaster(r.learned_on) || {}).name || r.learned_on))}</div>` : ''}
+        ? `<div style="color:var(--bad)">${escapeHtml(i18n('learned through another blaster: {0}', showName((irBlaster(r.learned_on) || {}).name) || r.learned_on))}</div>` : ''}
     </div>
     <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px">
       <span style="display:flex;gap:2px;flex:none">
@@ -654,10 +655,10 @@ function irTile(r){
 function blasterTile(b){
   const users = b.users || [];
   return `<div class="card" data-blaster="${escapeHtml(b.node)}">
-    <div class="name">${escapeHtml(b.name)}</div>
+    <div class="name">${escapeHtml(showName(b.name))}</div>
     <div class="info" style="font-size:15px;gap:6px">
       <div>${b.online ? i18n('online') : `<span style="color:var(--bad)">${i18n('offline: check that it has power and Wi-Fi')}</span>`}${b.rx ? ' \u00b7 ' + i18n('learns') : ''}</div>
-      <div>${users.length ? i18n('Sends for:') + ' <b style="color:var(--txt)">' + users.map(escapeHtml).join('</b>, <b style="color:var(--txt)">') + '</b>'
+      <div>${users.length ? i18n('Sends for:') + ' <b style="color:var(--txt)">' + users.map(u => escapeHtml(showName(u))).join('</b>, <b style="color:var(--txt)">') + '</b>'
         : i18n('Nothing sends through it')}</div>
     </div>
     <div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap">
@@ -688,7 +689,7 @@ function renderIrTab(app, opts = {}){
   addBtn.className = 'dlg-btn primary';
   addBtn.textContent = i18n('+ New remote');
   addBtn.title = i18n('Create a remote: a set of codes learned through ')
-               + (hub ? hub.name : i18n('the receiving node'));
+               + (hub ? showName(hub.name) : i18n('the receiving node'));
   addBtn.dataset.act = 'add-remote';
   addBtn.dataset.st = '_';
   addBtn.onclick = ev => irClick(ev);
@@ -744,9 +745,9 @@ function buildIrRemoteModal(){
   md.innerHTML = `
     <div class="head">
       <button class="closebtn" onclick="closeModal()">\u00d7</button>
-      <h2>${escapeHtml(r.name)}</h2>
+      <h2>${escapeHtml(showName(r.name))}</h2>
       <div class="sub">${i18n('The usual buttons are there; learn the missing ones here.')}
-        ${hub ? escapeHtml(i18n('Point the remote at {0} to learn.', hub.name)) : ''}</div>
+        ${hub ? escapeHtml(i18n('Point the remote at {0} to learn.', showName(hub.name))) : ''}</div>
     </div>
     <div class="body" id="ir-body">${irRemoteSection(r, i18n('Remote'))}</div>`;
   wireIrPane(md.querySelector('#ir-body'));
@@ -772,14 +773,14 @@ function buildIrApplianceModal(){
   const room = Home.roomOf ? Home.roomOf(a.id) : '';
   const cards = Home.devices().filter(d => isHostCard(d) || d.id === a.device)
     .sort((x, y) => (Home.roomOf(y.id) === room) - (Home.roomOf(x.id) === room) || (y.category === 'tv') - (x.category === 'tv')
-          || String(x.name).localeCompare(String(y.name)));
+          || String(showName(x.name)).localeCompare(String(showName(y.name))));
   // channels that can feed it: a switch of another device ("Switch 1 \u00b7 Left")
   const feeds = Home.devices().filter(d => !d.ir_appliance).flatMap(d => (d.controls || [])
-    .filter(c => c.kind === 'switch' && !c.ro).map(c => ({dev: d.id, code: c.code, label: d.name + ((d.controls || []).filter(x => x.kind === 'switch').length > 1 ? ' \u00b7 ' + (c.label || c.code) : '')})));
+    .filter(c => c.kind === 'switch' && !c.ro).map(c => ({dev: d.id, code: c.code, label: showName(d.name) + ((d.controls || []).filter(x => x.kind === 'switch').length > 1 ? ' \u00b7 ' + (c.label || c.code) : '')})));
   md.innerHTML = `
     <div class="head">
       <button class="closebtn" onclick="closeModal()">\u00d7</button>
-      <h2>${escapeHtml(a.name)}</h2>
+      <h2>${escapeHtml(showName(a.name))}</h2>
       <div class="sub">${i18n('IR tile: remote + blaster. Buttons are pressed on the tile face,')}
         ${i18n('here \u2014 what it controls and where it shines.')}</div>
     </div>
@@ -791,13 +792,13 @@ function buildIrApplianceModal(){
         <div class="row">
           <span class="rlabel">${i18n('Remote')} <span class="rval">${i18n('where the buttons come from')}</span></span>
           <select data-ira-sel="remote">${rem.map(r=>`<option value="${escapeHtml(r.id)}"${
-            r.id===a.remote?' selected':''}>${escapeHtml(r.name)} (${
+            r.id===a.remote?' selected':''}>${escapeHtml(showName(r.name))} (${
             (r.buttons||[]).length})</option>`).join('')}</select>
         </div>
         <div class="row">
           <span class="rlabel">${i18n('Blaster')} <span class="rval">${i18n('which room it shines into')}</span></span>
           <select data-ira-sel="blaster">${(IR.blasters||[]).map(b=>`<option value="${
-            escapeHtml(b.node)}"${b.node===a.blaster?' selected':''}>${escapeHtml(b.name)}${
+            escapeHtml(b.node)}"${b.node===a.blaster?' selected':''}>${escapeHtml(showName(b.name))}${
             b.online?'':i18n(' (offline)')}</option>`).join('')}</select>
         </div>
         <div class="row">
@@ -806,7 +807,7 @@ function buildIrApplianceModal(){
           <select data-ira-sel="device">
             <option value=""${a.device?'':' selected'}>${i18n('\u2014 not bound \u2014')}</option>
             ${cards.map(d=>`<option value="${escapeHtml(d.id)}"${
-              d.id===a.device?' selected':''}>${escapeHtml(d.name)}</option>`).join('')}
+              d.id===a.device?' selected':''}>${escapeHtml(showName(d.name))}</option>`).join('')}
           </select>
         </div>
         <div class="row">
@@ -852,7 +853,7 @@ async function irApplianceClick(ev){
       if(!name || name === a.name) return;
       await irAppliancePatch(a.id, {name});
     } else if(b.dataset.ira === 'del'){
-      if(!confirm(`${i18n('Delete tile "')}${a.name}${i18n('"? The remote and its buttons stay.')}`)) return;
+      if(!confirm(`${i18n('Delete tile "')}${showName(a.name)}${i18n('"? The remote and its buttons stay.')}`)) return;
       const res = await Home.api(`/api/ir/appliances/${encodeURIComponent(a.id)}`,
                             {method:'DELETE'});
       if((res.broke || []).length)
@@ -926,10 +927,10 @@ async function irClick(ev){
       await irReload();
     } else if(act === 'del-remote'){
       const n = r ? (r.buttons||[]).length : 0;
-      const apps = r ? (r.used_by || []).map(u => u.name) : [];
+      const apps = r ? (r.used_by || []).map(u => showName(u.name)) : [];
       // appliances without a remote have nothing to press, the server removes them with it \u2014
       // ask about this directly, otherwise the tile under "Appliances" would vanish silently
-      if(!confirm(`${i18n('Delete remote "')}${r ? r.name : rid}\u00bb${
+      if(!confirm(`${i18n('Delete remote "')}${r ? showName(r.name) : rid}\u00bb${
             n ? ` ${i18n('and all its buttons (')}${n})` : ''}?${
             apps.length ? `${i18n('\n\nThese appliances go with it:')} ${apps.join(', ')}.` : ''}`)) return;
       const res = await Home.api(`/api/ir/remotes/${encodeURIComponent(rid)}`, {method:'DELETE'});
@@ -970,7 +971,7 @@ async function irClick(ev){
              `/api/ir/remotes/${encodeURIComponent(rid)}/buttons/${encodeURIComponent(bid)}/send`,
              {method:'POST', headers:{'Content-Type':'application/json'},
               body: JSON.stringify(tx ? {tx} : {})});
-           irStatus(rid, i18n('Sent via ') + ((irBlaster(res.via || tx) || {}).name || i18n('the receiving node')), 'ok'); }
+           irStatus(rid, i18n('Sent via ') + (showName((irBlaster(res.via || tx) || {}).name) || i18n('the receiving node')), 'ok'); }
       finally{ b.textContent = was; }
     } else if(act === 'ren-btn'){
       const cur = r ? (r.buttons||[]).find(x => x.id === bid) : null;
@@ -1018,8 +1019,8 @@ async function irClick(ev){
       await irReload();
     } else if(act === 'del-blaster'){
       const bl = irBlaster(b.dataset.n);
-      if((bl && bl.users || []).length){ irStatus(stKey, i18n('Cannot delete: it sends for ') + bl.users.join(', '), 'bad'); return; }
-      if(!confirm(`${i18n('Delete blaster "')}${bl ? bl.name : b.dataset.n}\u00bb?`)) return;
+      if((bl && bl.users || []).length){ irStatus(stKey, i18n('Cannot delete: it sends for ') + bl.users.map(showName).join(', '), 'bad'); return; }
+      if(!confirm(`${i18n('Delete blaster "')}${bl ? showName(bl.name) : b.dataset.n}\u00bb?`)) return;
       await Home.api(`/api/ir/blasters/${encodeURIComponent(b.dataset.n)}`, {method:'DELETE'});
       await irReload();
     } else if(act === 'del-btn'){
@@ -1060,8 +1061,8 @@ async function irLearn(rid, proto){
 
 
 function irTileFace(c, d){
-  c.append(el('div', 'name', (Home.devIcon ? Home.devIcon(d) : '') + escapeHtml(d.name)));
-  c.append(el('div', 'info', `<div class="meta">${escapeHtml((Home.roomOf && Home.roomOf(d.id)) || i18n('IR tile'))}</div>`));
+  c.append(el('div', 'name', (Home.devIcon ? Home.devIcon(d) : '') + escapeHtml(showName(d.name))));
+  c.append(el('div', 'info', `<div class="meta">${escapeHtml((Home.roomOf && showName(Home.roomOf(d.id))) || i18n('IR tile'))}</div>`));
   irFace(c, d);
 }
 
@@ -1075,7 +1076,7 @@ function irRoutes(d){
       || (all.find(a => a.ir_appliance && a.ir_card === d.id) || {}).ir_via;
   if(!via) return [];
   const b = all.find(x => x.ir_blaster === via);
-  return [{t: 'ir', icon: 'ir', order: 1, title: i18n('By IR through {0}', b ? b.name : via)}];
+  return [{t: 'ir', icon: 'ir', order: 1, title: i18n('By IR through {0}', b ? showName(b.name) : via)}];
 }
 
 HomePlugins.register({

@@ -1,6 +1,7 @@
 const $ = s => document.querySelector(s);
 let DEVICES = [];
 let BY_ID   = {};
+let devicesGen = 0;   // up at every rename here: a list read before it says nothing about the name
 let STATE   = {};
 let pending = {};   // local-applied values vs WS
 let optimistic = {}; // id+'/'+code -> {value, expires} -- preserved against WS revert
@@ -60,7 +61,7 @@ function settleWaits(d){
     const same = typeof sent.v === 'number' && typeof got === 'number' ? Math.abs(sent.v - got) <= tol : sent.v === got;
     // a device that reported another value answered: the control shows it, no toast
     if(!same && got === sent.v0 && Date.now() - sent.t >= Math.min(4500, sent.hold - 500))
-      notifyFail(`${i18n('No answer from')} ${d.name}`);
+      notifyFail(`${i18n('No answer from')} ${showName(d.name)}`);
   }
 }
 

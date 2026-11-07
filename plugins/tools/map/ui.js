@@ -2,6 +2,7 @@
 (() => {
   const LOADED = (document.currentScript && new URL(document.currentScript.src).searchParams.get('v')) || '';       // the build this page loaded
   const esc = Home.escapeHtml;
+  const showName = s => (Home.showName ? Home.showName(s) : s);     // for drawing only: a name stays the key everywhere else
   let redraw = null;                                   // the open map's own redraw (on a state frame)
   let owner = false;                                   // set by the first call: a non-owner gets 403 and never sees the tab
   let parts = {}, partOf = new Set();                  // primary -> its parts (a remote that is part of a TV or an AC), and every part
@@ -87,15 +88,16 @@
     const plan = () => data.scheme || null;                 // {w, h} of the house's scheme: the frame of every coordinate
     const placedDev = () => new Set(data.items.filter(i => i.kind === 'device').map(i => i.dev));
     const unplaced = () => cands.filter(c => !placedDev().has(c.id));
-    const dispName = c => (((Home.devices && Home.devices()) || []).find(d => d.id === c.id) || {}).name || c.name;      // the name the dashboard shows
+    const realName = c => (((Home.devices && Home.devices()) || []).find(d => d.id === c.id) || {}).name || c.name;      // the house's name
+    const dispName = c => showName(realName(c));                     // the name the dashboard shows
     const roomOfC = c => (Home.roomOf ? Home.roomOf(c.id) : '') || c.room || '';
     const mapLabel = it => {                                         // the name on the plan: the house's short label, else the name without a "(room)" that the zone already says
       const c = cands.find(x => x.id === it.dev) || {};
-      if(it.kind !== 'load' && c.label) return c.label;
+      if(it.kind !== 'load' && c.label) return showName(c.label);
       const n = nameOf(it), m = /^(.*\S)\s*\(([^()]*)\)\s*$/.exec(n), z = zoneAt(it);
-      return m && z && m[2].trim().toLowerCase() === String(z.name).trim().toLowerCase() ? m[1] : n;
+      return m && z && [z.name, showName(z.name)].some(x => m[2].trim().toLowerCase() === String(x).trim().toLowerCase()) ? m[1] : n;
     };
-    const nameOf = it => it.kind === 'load' ? it.name : (dispName(cands.find(c => c.id === it.dev) || {id: it.dev, name: it.dev}));
+    const nameOf = it => it.kind === 'load' ? showName(it.name) : (dispName(cands.find(c => c.id === it.dev) || {id: it.dev, name: it.dev}));
     const iconKey = it => it.kind === 'load' ? (SVG[it.type] ? it.type : 'other') : ((cands.find(c => c.id === it.dev) || {}).category in SVG ? (cands.find(c => c.id === it.dev) || {}).category : 'other');
     const iconOf = it => ico(iconKey(it), 20);
 
@@ -162,7 +164,7 @@
       if(Home.refreshTabs) Home.refreshTabs();                         // the tab bar follows the zones at once
       for(const z of r.zones || []){ const mine = data.rooms.find(x => x.id === z.id); if(mine) mine.house_room = z.house_room; }       // the room each zone became
       q('state').onclick = null; q('state').title = '';
-      q('state').textContent = (r.kept || []).length ? i18n('Kept, a rule names it') + ': ' + r.kept.map(k => k.room).join(', ') : i18n('Saved');
+      q('state').textContent = (r.kept || []).length ? i18n('Kept, a rule names it') + ': ' + r.kept.map(k => showName(k.room)).join(', ') : i18n('Saved');
       if(r.openings_dropped){                                          // the house dropped some of what was sent: those go here too, a newer edit stays
         const kept = new Set(((await Home.api('/api/map')).openings || []).map(o => o.id));
         data.openings = data.openings.filter(o => kept.has(o.id) || !sentOps.has(o.id));
@@ -407,7 +409,7 @@
           return false;
         };
         let done = place();
-        const full = mn.textContent, zn = ((data.rooms.find(z => z.id === it.room) || {}).name || '').trim();
+        const full = mn.textContent, zn = showName((data.rooms.find(z => z.id === it.room) || {}).name || '').trim();
         if(!done && zn && full.toLowerCase().startsWith(zn.toLowerCase() + ' ')){   // shorter before hidden: the room's name is on the plan
           mn.dataset.full = full; mn.textContent = full.slice(zn.length + 1).replace(/^./, ch => ch.toUpperCase()); m = size();
           done = place();
@@ -441,7 +443,7 @@
         g.forEach(it => { els.get(it.id).style.display = 'none'; });
         const cx = g.reduce((a, it) => a + it.x, 0) / g.length, cy = g.reduce((a, it) => a + it.y, 0) / g.length, name = key(g[0]);
         const el = document.createElement('div');
-        el.title = (name ? name + ': ' : '') + g.map(it => nameOf(it)).join(', ');
+        el.title = (name ? showName(name) + ': ' : '') + g.map(it => nameOf(it)).join(', ');
         el.dataset.cluster = g.map(it => it.id).join(',');
         el.style.cssText = `position:absolute;left:${cx * 100}%;top:${cy * 100}%;transform:translate(-50%,-50%) rotate(calc(var(--rot,0) * -90deg)) scale(var(--inv,1));width:34px;height:34px;border-radius:50%;background:var(--card);border:3px solid #5b8cff;color:#e6edf5;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;line-height:12px;font-weight:700;cursor:pointer;z-index:2`;
         el.innerHTML = ico('stack', 14) + g.length;
@@ -679,10 +681,10 @@
         g += edgeLines(r.poly, r.walls, w, h, '#cfd8e3', '#6b7686');
         if(shown.has(r.name.toLowerCase())) continue;                // two outlines with one name are one room: one label
         shown.add(r.name.toLowerCase());
-        const l = labelOf(r); g += `<text data-z="${esc(r.id)}" data-fs="${l.size}" style="transform-box:fill-box;transform-origin:center;transform:rotate(calc(var(--rot,0) * -90deg + ${l.vert ? -90 : 0}deg));letter-spacing:.5px" x="${l.x * w}" y="${l.y * h}" font-size="${l.size}" text-anchor="middle" dominant-baseline="middle" fill="#9fb0c4" fill-opacity=".85" font-weight="600">${esc(r.name)}</text>`;
+        const l = labelOf(r); g += `<text data-z="${esc(r.id)}" data-fs="${l.size}" style="transform-box:fill-box;transform-origin:center;transform:rotate(calc(var(--rot,0) * -90deg + ${l.vert ? -90 : 0}deg));letter-spacing:.5px" x="${l.x * w}" y="${l.y * h}" font-size="${l.size}" text-anchor="middle" dominant-baseline="middle" fill="#9fb0c4" fill-opacity=".85" font-weight="600">${esc(showName(r.name))}</text>`;
         if(r.house_room && !l.vert) g += `<text data-zt="${esc(r.id)}" data-rt="${esc(r.house_room)}" data-fs="${l.size * .7}" style="transform-box:fill-box;transform-origin:center;transform:rotate(calc(var(--rot,0) * -90deg))" x="${l.x * w + (S.rot ? l.size * 1.15 : 0)}" y="${l.y * h + (S.rot ? 0 : l.size * 1.15)}" font-size="${l.size * .7}" text-anchor="middle" dominant-baseline="middle" fill="#9fb0c4" fill-opacity=".75">${esc(roomTemp(r))}</text>`;       // the room's temperature, small under its name
       }
-      if(drop) g += `<text data-dropname="1" x="${S.drop.x * w}" y="${S.drop.y * h - 26}" text-anchor="middle" fill="#ffb020" font-size="14" font-weight="600" style="paint-order:stroke;stroke:#0d1117;stroke-width:4px">${esc(drop.name)}</text>`;
+      if(drop) g += `<text data-dropname="1" x="${S.drop.x * w}" y="${S.drop.y * h - 26}" text-anchor="middle" fill="#ffb020" font-size="14" font-weight="600" style="paint-order:stroke;stroke:#0d1117;stroke-width:4px">${esc(showName(drop.name))}</text>`;
       for(const wl of data.walls) g += `<line data-w="${esc(wl.id)}" x1="${wl.a[0] * w}" y1="${wl.a[1] * h}" x2="${wl.b[0] * w}" y2="${wl.b[1] * h}" stroke="${S.mode === 'wall' ? '#ffb020' : '#cfd8e3'}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
       for(const o of data.openings) g += openingSVG(o);
       if(S.mode === 'opening' && S.opDraw){                                // the stroke being drawn, and where it lands on the wall
@@ -742,7 +744,7 @@
       const hint = q('hint');
       hint.style.display = S.mode ? 'block' : 'none';
       hint.style.pointerEvents = S.mode === 'path' || S.mode === 'edit' ? 'auto' : 'none';
-      hint.textContent = S.mode === 'move' ? i18n('Tap the new spot') : S.mode === 'place' ? i18n('Tap the spot for') + ' ' + ((cands.find(c => c.id === (S.pending || {}).id) || {}).name || '') :
+      hint.textContent = S.mode === 'move' ? i18n('Tap the new spot') : S.mode === 'place' ? i18n('Tap the spot for') + ' ' + showName((cands.find(c => c.id === (S.pending || {}).id) || {}).name || '') :
         S.mode === 'seg' ? i18n('Tap the first and the last point of the part') : S.mode === 'linkpick' ? i18n('Tap the lamp this switch turns on') : '';
       if(S.mode === 'wall'){
         hint.style.pointerEvents = 'auto';
@@ -973,7 +975,7 @@
       if(core.length) best = core.reduce((u, v) => Math.hypot(u.x - mx, u.y - my) <= Math.hypot(v.x - mx, v.y - my) ? u : v);
       const reach = (c, dx, dy) => { let n = 0; while(n < 600 && free(c.x + dx * n, c.y + dy * n)) n++; return n; };      // the free run from a point, in plan units
       const span = (c, dx, dy) => Math.min(reach(c, dx, dy), reach(c, -dx, -dy)) * 2;                                   // centred on the point
-      const len = z.name.length * (RO ? 0.7 : 0.62);                   // the width of the text per unit of font size (the demo: with a margin)
+      const len = showName(z.name).length * (RO ? 0.7 : 0.62);                   // the width of the text per unit of font size (the demo: with a margin)
       const sizeFor = c => { const sx = span(c, 1, 0), sy = span(c, 0, 1), sh = S.rot ? sy : sx, sv = S.rot ? sx : sy;      // the spans as they lie on the screen
         const ok = sh * 0.9 >= len * 9 || sv <= sh;                    // a narrow room: the long side carries the text
         return {vert: !ok, size: Math.max(7, Math.min(RO ? 34 : 17, (ok ? sh : sv) * 0.9 / Math.max(3, len)))}; };      // the demo: names a phone can read
@@ -1015,7 +1017,7 @@
       return null; };
     function mergeSheet(z){
       const others = data.rooms.filter(o => o !== z && o.name !== z.name);
-      openSheet(`<h3 style="margin:0 0 8px">${esc(i18n('Merge with...'))}</h3>${others.map((o, i) => row(String(i), o.name)).join('') || `<div class="bindcaption">${esc(i18n('Nothing left'))}</div>`}`);
+      openSheet(`<h3 style="margin:0 0 8px">${esc(i18n('Merge with...'))}</h3>${others.map((o, i) => row(String(i), showName(o.name))).join('') || `<div class="bindcaption">${esc(i18n('Nothing left'))}</div>`}`);
       sheet.onclick = ev => { const r = ev.target.closest('[data-pick]'); if(!r) return; const o = others[+r.dataset.pick]; z.name = o.name; z.house_room = o.house_room || ''; closeSheet(); changed(); };   // one name = one room, two outlines
     }
     // the room goes with its outline (every outline of it), after the same question as on its tab; one not saved yet just goes.
@@ -1352,7 +1354,7 @@
     // a new room starts as a small rectangle at the spot and is edited like any other
     function newRoomSheet(at){
       const names = rooms.map(r => r.name || r.id).filter(n => !data.rooms.some(z => z.name === n));
-      openSheet(`<h3 style="margin:0 0 8px">${esc(i18n('New room'))}</h3>${names.map(n => row(n, n)).join('')}<div class="row"><input class="askin" data-s="rname" placeholder="${esc(i18n('Name'))}">
+      openSheet(`<h3 style="margin:0 0 8px">${esc(i18n('New room'))}</h3>${names.map(n => row(n, showName(n))).join('')}<div class="row"><input class="askin" data-s="rname" placeholder="${esc(i18n('Name'))}">
         <button class="dlg-btn primary" data-s="rok">${esc(i18n('Create'))}</button></div>`);
       const make = n => {
         const p = plan(), hw = 0.05, hh = hw * p.w / p.h, x0 = clamp(at.x, hw, 1 - hw), y0 = clamp(at.y, hh, 1 - hh);
@@ -1545,7 +1547,7 @@
     function thingList(head, foot, onPick, top = ''){                   // top: buttons right under the search, above the list (always in sight)
       const list = () => {
         const f = (sheet.querySelector('[data-s="find"]') || {value: ''}).value.trim().toLowerCase();
-        return unplaced().filter(c => !f || [dispName(c), roomOfC(c), c.detail, kindName(c.category)].join(' ').toLowerCase().includes(f));
+        return unplaced().filter(c => !f || [dispName(c), realName(c), showName(roomOfC(c)), roomOfC(c), c.detail, kindName(c.category)].join(' ').toLowerCase().includes(f));
       };
       const thingRow = c => `<div data-pick="${esc(c.id)}" style="padding:8px 4px;border-bottom:1px solid var(--line);cursor:pointer;font-size:16px;display:flex;gap:10px;align-items:center">
         <span style="width:24px;display:inline-block;color:#cfd8e3">${ico(c.category, 22)}</span><span>${esc(dispName(c))}<br><span class="bindcaption">${esc([kind1(c.category), c.online === false ? i18n('offline') : ''].filter(Boolean).join(' \u00b7 '))}</span></span></div>`;
@@ -1556,7 +1558,7 @@
         const keys = [...byRoom.keys()].sort((a, b) => (order.indexOf(a) < 0 ? 99 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 99 : order.indexOf(b)) || (a === '') - (b === '') || a.localeCompare(b));
         let html = '';
         for(const r of keys){
-          html += `<div style="margin-top:10px;font-weight:700;font-size:15px">${esc(r || i18n('No room'))}</div>`;
+          html += `<div style="margin-top:10px;font-weight:700;font-size:15px">${esc(showName(r) || i18n('No room'))}</div>`;
           let last = '';
           for(const c of byRoom.get(r)){
             if(c.category !== last){ last = c.category; html += `<div class="bindcaption" style="margin-top:4px">${esc(kindName(c.category))}</div>`; }
@@ -1621,7 +1623,7 @@
     function itemSheet(it){
       if(!it) return;
       const cand = cands.find(c => c.id === it.dev) || {}, V = thingView(it), links = data.links.filter(l => l.load === it.id);
-      const room = (zoneAt(it) || {}).name || (it.kind === 'device' ? roomOfC(cand) : ''), kind = it.kind === 'load' ? loadName(it.type) : kind1(cand.category || 'other');
+      const room = showName((zoneAt(it) || {}).name || (it.kind === 'device' ? roomOfC(cand) : '')), kind = it.kind === 'load' ? loadName(it.type) : kind1(cand.category || 'other');
       const chans = it.kind === 'load' ? links.map(l => ({dev: l.dev, code: l.code})) : [{dev: it.dev, code: ''}];             // what can be switched: the channels that say on/off
       const switches = [];
       for(const c of chans){
@@ -1636,7 +1638,7 @@
         ${stateTxt ? `<div style="margin:10px 0;font-size:15px">${esc(stateTxt)}</div>` : ''}
         ${switches.length ? `<div style="margin:10px 0">${switches.map((w, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0"><span>${esc(switches.length > 1 ? chanLabel(w) : nameOf(it))}</span>
           <div class="toggle${w.on ? ' on' : ''}" data-ctl="${i}"></div></div>`).join('')}</div>` : ''}
-        ${it.kind === 'device' && data.links.some(l => l.dev === it.dev) ? `<div class="bindcaption" style="margin:6px 0">${esc(i18n('Turns on'))}: ${data.links.filter(l => l.dev === it.dev).map(l => esc((data.items.find(i => i.id === l.load) || {}).name || '')).filter(Boolean).join(', ')}</div>` : ''}
+        ${it.kind === 'device' && data.links.some(l => l.dev === it.dev) ? `<div class="bindcaption" style="margin:6px 0">${esc(i18n('Turns on'))}: ${data.links.filter(l => l.dev === it.dev).map(l => esc(showName((data.items.find(i => i.id === l.load) || {}).name || ''))).filter(Boolean).join(', ')}</div>` : ''}
         ${it.kind === 'device' ? '<div data-s="does"></div>' : ''}
         ${links.map((l, i) => `<div class="bindcaption" style="margin:6px 0">${esc(i18n('Controlled by'))}: ${esc(dispName(cands.find(c => c.id === l.dev) || {id: l.dev, name: l.dev}))}${l.code ? ' / ' + esc(chanName(l.dev, l.code)) : ''}${l.seg && l.seg.length ? ' (' + (l.seg[0] + 1) + '-' + (l.seg[1] + 1) + ')' : ''}
           <button class="dlg-btn" data-unlink="${i}" style="padding:2px 8px">&times;</button></div>`).join('')}
@@ -1679,8 +1681,8 @@
       devs = devs.filter(d => d.category !== 'voice' && (d.controls || []).some(c => ['switch', 'bright', 'press', 'ir_button'].includes(c.kind) || c.kind));
       const paint = () => {
         const f = sheet.querySelector('[data-s="find"]').value.trim().toLowerCase();
-        sheet.querySelector('[data-s="list"]').innerHTML = devs.filter(d => !f || ((d.name || '') + ' ' + d.id).toLowerCase().includes(f)).slice(0, 60)
-          .map(d => row(d.id, d.name || d.id, d.category)).join('');
+        sheet.querySelector('[data-s="list"]').innerHTML = devs.filter(d => !f || ((d.name || '') + ' ' + showName(d.name || '') + ' ' + d.id).toLowerCase().includes(f)).slice(0, 60)
+          .map(d => row(d.id, showName(d.name) || d.id, d.category)).join('');
       };
       openSheet(`<div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(i18n('Controlled by'))}: ${esc(nameOf(it))}</h3><button class="dlg-btn" data-s="close">&times;</button></div>
         <div style="margin:8px 0"><input class="askin" data-s="find" placeholder="${esc(i18n('Search'))}" style="width:100%;box-sizing:border-box"></div><div data-s="list"></div>`);
@@ -1691,7 +1693,7 @@
         const r = ev.target.closest('[data-pick]'); if(!r) return;
         const d = devs.find(x => x.id === r.dataset.pick); if(!d) return;
         const ch = (d.controls || []).filter(c => c.kind !== 'sensor' && !c.ro);
-        sheet.querySelector('[data-s="list"]').innerHTML = `<div class="bindcaption">${esc(d.name || d.id)}</div>` + ch.map(c => row(c.code, c.label || c.code, c.code)).join('') +
+        sheet.querySelector('[data-s="list"]').innerHTML = `<div class="bindcaption">${esc(showName(d.name) || d.id)}</div>` + ch.map(c => row(c.code, c.label || c.code, c.code)).join('') +
           `<div data-pick="" style="padding:10px 4px;cursor:pointer" class="bindcaption">${esc(i18n('The whole device'))}</div>`;
         sheet.querySelector('[data-s="list"]').onclick = e2 => {
           const c = e2.target.closest('[data-pick]'); if(!c) return;
@@ -1763,7 +1765,7 @@
     onReload: [probe, loadParts],
     hides: [d => partOf.has(d.id)],                    // a part is shown inside its primary
     modalSections: [{match: d => (parts[d.id] || []).length > 0, html: d => `<section style="margin:12px 0"><div class="bindcaption">${esc(i18n('Remote control (IR)'))}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
-        ${parts[d.id].map(id => `<button class="dlg-btn" data-part="${esc(id)}">${esc(((Home.devices().find(x => x.id === id)) || {name: id}).name)}</button>`).join('')}</div></section>`,
+        ${parts[d.id].map(id => `<button class="dlg-btn" data-part="${esc(id)}">${esc(showName(((Home.devices().find(x => x.id === id)) || {name: id}).name))}</button>`).join('')}</div></section>`,
       wire: box => box.querySelectorAll('[data-part]').forEach(b => { b.onclick = () => Home.openDevice(b.dataset.part); })}],
     onState: [() => { if(redraw) redraw(); }],
     settings: [{subject: 'rooms', title: 'Home map', render}],    // Settings -> Home map: the editor, the page itself

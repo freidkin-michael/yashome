@@ -1,10 +1,11 @@
 // History (owner only): one timeline of everything that happened in the house. A button in the header opens it. Texts are English source; i18n.json translates them.
 (() => {
   const esc = Home.escapeHtml;
+  const showName = s => (Home.showName ? Home.showName(s) : s);     // for drawing only: a name stays the key everywhere else
   const CAT = {states: '#5b8cff', commands: '#ffd24d', rules: '#3ddc84', errors: '#ff5c5c'};
   let owner = false, btn = null, rooms = [];
   const dev = id => Home.devices().find(d => d.id === id);
-  const name = e => e.name || (dev(e.device) || {}).name || e.device || '';
+  const name = e => showName(e.name || (dev(e.device) || {}).name || e.device || '');
   // a channel by its label; without one, its code as words ("color_temp" -> "color temp"), translated when the house knows the word
   const ctl = (id, code) => { const c = ((dev(id) || {}).controls || []).find(x => x.code === code); return (c && c.label && c.label !== '-' ? i18n(c.label) : '') || i18n(String(code || '').replace(/_/g, ' ')); };
   const fmt = (v, id) => v === true || v === 'ON' ? i18n('on') : v === false || v === 'OFF' ? i18n('off') : v == null ? '' : typeof v === 'number' ? String(Math.round(v * 100) / 100)
@@ -40,13 +41,13 @@
 
   const openIt = async (into) => {                     // into: a box of a page (Settings -> History); none: the dialog
     try { rooms = (await Home.api('/api/rooms')).map(r => r.name); } catch(e){ rooms = []; }
-    const devs = Home.devices().slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const devs = Home.devices().slice().sort((a, b) => String(showName(a.name)).localeCompare(String(showName(b.name))));
     const html = `<div style="padding:${into ? '0' : '14px 16px'};min-width:min(720px,92vw)" data-h="box">
       ${into ? '' : `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0;font-size:19px">${esc(i18n('History'))}</h2><button class="dlg-btn" data-h="close">&times;</button></div>`}
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0">
         <select class="askin" data-h="kind" style="width:auto;flex:1 1 130px"><option value="">${esc(i18n('Everything'))}</option><option value="states">${esc(i18n('States'))}</option><option value="commands">${esc(i18n('Commands'))}</option><option value="rules">${esc(i18n('Rules'))}</option><option value="errors">${esc(i18n('Errors'))}</option></select>
-        <select class="askin" data-h="room" style="width:auto;flex:1 1 130px"><option value="">${esc(i18n('All rooms'))}</option>${rooms.map(r => `<option>${esc(r)}</option>`).join('')}</select>
-        <select class="askin" data-h="device" style="width:auto;flex:1 1 160px"><option value="">${esc(i18n('All devices'))}</option>${devs.map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select>
+        <select class="askin" data-h="room" style="width:auto;flex:1 1 130px"><option value="">${esc(i18n('All rooms'))}</option>${rooms.map(r => `<option value="${esc(r)}">${esc(showName(r))}</option>`).join('')}</select>
+        <select class="askin" data-h="device" style="width:auto;flex:1 1 160px"><option value="">${esc(i18n('All devices'))}</option>${devs.map(d => `<option value="${esc(d.id)}">${esc(showName(d.name))}</option>`).join('')}</select>
         <input class="askin" data-h="q" placeholder="${esc(i18n('Search'))}" style="width:auto;flex:2 1 160px">
         <label class="bindcaption">${esc(i18n('From'))} <input class="askin" type="datetime-local" data-h="since" style="width:auto"></label>
         <label class="bindcaption">${esc(i18n('To'))} <input class="askin" type="datetime-local" data-h="until" style="width:auto"></label>
@@ -58,15 +59,18 @@
     if(into) into.innerHTML = html; else Home.openModal(html, '__history__');
     const md = into || document.getElementById('md'), q = k => md.querySelector(`[data-h="${k}"]`);
     let last = 0, more = false, timer = null;
+    // the server searches the stored names: one typed as drawn is asked for as stored (a room first: it finds its devices too)
+    const stored = t => { const l = t.toLowerCase(), hit = [...rooms, ...devs.map(d => d.name)].find(n => n !== showName(n) && String(showName(n)).toLowerCase().includes(l)); return hit || t; };
     const params = () => {
       const p = new URLSearchParams();
-      for(const k of ['kind', 'room', 'device', 'q']) if(q(k).value.trim()) p.set(k, q(k).value.trim());
+      for(const k of ['kind', 'room', 'device']) if(q(k).value.trim()) p.set(k, q(k).value.trim());
+      if(q('q').value.trim()) p.set('q', stored(q('q').value.trim()));
       for(const k of ['since', 'until']) if(q(k).value) p.set(k, String(new Date(q(k).value).getTime() / 1000));
       return p;
     };
     const rowHtml = e => `<div data-dev="${esc(e.device)}" style="display:flex;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);${dev(e.device) ? 'cursor:pointer' : ''}">
       <span style="flex:none;width:9px;height:9px;border-radius:50%;margin-top:6px;background:${e.level === 'alert' ? '#ff5c5c' : e.level === 'warn' ? '#ffd24d' : CAT[e.cat] || '#999'}"></span>
-      <div style="flex:1"><div>${esc(line(e))}</div><div class="bindcaption">${esc([when(e.ts), e.room, source(e.source)].filter(Boolean).join(' \u00b7 '))}</div></div></div>`;
+      <div style="flex:1"><div>${esc(line(e))}</div><div class="bindcaption">${esc([when(e.ts), showName(e.room), source(e.source)].filter(Boolean).join(' \u00b7 '))}</div></div></div>`;
     const load = async (append) => {
       const p = params(); p.set('limit', '50');
       if(append && last) p.set('before', String(last));

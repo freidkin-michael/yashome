@@ -15,19 +15,19 @@ function ruleTitle(r){
   if(r.kind === 'binding'){
     const g = whenGesture(w.gesture, w.device, w.type === 'sensor' ? w.code : '');
     const wc = w.type === 'sensor' ? ((BY_ID[w.device] || {}).controls || []).find(x => x.code === w.code) : null;
-    const who = w.device_name + (wc && wc.label ? ' \u00b7 ' + wc.label : '');
+    const who = showName(w.device_name) + (wc && wc.label ? ' \u00b7 ' + wc.label : '');
     if(t.type && t.type !== 'device'){
       const pa = HomePlugins.ruleAction(t.type);
       return `${who}${g.startsWith('=') ? ' ' : ': '}${g} \u2192 ${(pa && pa.title && HomePlugins.safe(pa.title, t)) || pluginThenTitle(t)}`;
     }
-    return `${who}${g.startsWith('=') ? ' ' : ': '}${g} \u2192 ${t.device_name} ${ACT_LABELS[t.action] || t.action}` + (t.for ? ` ${i18n('for')} ${durWords(t.for)}` : '');
+    return `${who}${g.startsWith('=') ? ' ' : ': '}${g} \u2192 ${showName(t.device_name)} ${ACT_LABELS[t.action] || t.action}` + (t.for ? ` ${i18n('for')} ${durWords(t.for)}` : '');
   }
   if(r.kind === 'schedule'){
     const tm = (w.times && w.times[0]) || {}, days = tm.days || [];
     const dl = days.length === 7 ? '' : ' (' + days.map(d => DOW[d - 1]).join(',') + ')';
-    return `${t.device_name}: ${i18n(t.action === 'on' ? 'on' : 'off')} ${i18n('at')} ${tm.time}${dl}`;
+    return `${showName(t.device_name)}: ${i18n(t.action === 'on' ? 'on' : 'off')} ${i18n('at')} ${tm.time}${dl}`;
   }
-  if(r.kind === 'inching') return `${t.device_name}: ${i18n('auto-off')} ${t.after}${i18n('s')} ${i18n('after turning on')}`;
+  if(r.kind === 'inching') return `${showName(t.device_name)}: ${i18n('auto-off')} ${t.after}${i18n('s')} ${i18n('after turning on')}`;
   return r.title || r.id;
 }
 let RULES = [];
@@ -114,25 +114,25 @@ function whenGesture(g, dev, code){
   return gestureLabel(g);
 }
 function whenChip(w){
-  if(w.type === 'button') return `${escapeHtml(w.device_name)}: ${escapeHtml(whenGesture(w.gesture, w.device))}`;
+  if(w.type === 'button') return `${escapeHtml(showName(w.device_name))}: ${escapeHtml(whenGesture(w.gesture, w.device))}`;
   if(w.type === 'sensor'){
     const g = whenGesture(w.gesture, w.device, w.code);
     const ctl = ((BY_ID[w.device] || {}).controls || []).find(x => x.code === w.code);
     const chan = ctl && ctl.label ? ` \u00b7 ${ctl.label}` : '';
     const t = (w.threshold!=null) ? ` ${g} ${w.threshold}` : ` ${g}`;
-    return `${escapeHtml(w.device_name + chan)}${escapeHtml(t)}`;
+    return `${escapeHtml(showName(w.device_name) + chan)}${escapeHtml(t)}`;
   }
   if(w.type === 'time'){
     const tm = (w.times && w.times[0]) || {}, days = tm.days || [];
     const dl = days.length === 7 ? '' : ' (' + days.map(d => DOW[d - 1]).join(',') + ')';
     return `${icon('clock', 13)} ${escapeHtml((tm.time || w.label || '') + dl)}`;
   }
-  if(w.type === 'state') return `${escapeHtml(w.device_name)} ${escapeHtml(i18n(w.label || ''))}`;
+  if(w.type === 'state') return `${escapeHtml(showName(w.device_name))} ${escapeHtml(i18n(w.label || ''))}`;
   return escapeHtml(i18n(w.label || ''));
 }
 function condChip(c){
   const op = (COND_OPS.find(o=>o[0]===c.op)||[])[1] || c.op;
-  const dn = (BY_ID[c.device]||{}).name || c.device;
+  const dn = showName((BY_ID[c.device]||{}).name) || c.device;
   return (c.op==='on'||c.op==='off') ? `${escapeHtml(dn)} ${escapeHtml(op)}`
                                      : `${escapeHtml(dn)} ${escapeHtml(op)} ${escapeHtml(String(c.value))}`;
 }
@@ -145,7 +145,7 @@ function thenChip(t){
   let act = t.after!=null ? `${i18n('off after')} ${t.after}${i18n('s')}`
           : (ACT_LABELS[t.action]||t.action);
   if(t.for) act += ` ${i18n('for')} ${durWords(t.for)}`;
-  return `${escapeHtml(t.device_name)} ${escapeHtml(act)}`;
+  return `${escapeHtml(showName(t.device_name))} ${escapeHtml(act)}`;
 }
 function ruleFlowHtml(r){
   let h = r.when.map(w=>`<span class="rule-chip when">${whenChip(w)}</span>`).join('');
@@ -256,7 +256,7 @@ function optsHtml(pairs, sel){
     String(v)===String(sel)?' selected':''}>${escapeHtml(l)}</option>`).join('');
 }
 function devOpts(list, sel){
-  return (sel ? '' : `<option value="">${i18n('\u2014 choose \u2014')}</option>`) + optsHtml(list.map(d=>[d.id, d.name]), sel);
+  return (sel ? '' : `<option value="">${i18n('\u2014 choose \u2014')}</option>`) + optsHtml(list.map(d=>[d.id, showName(d.name)]), sel);
 }
 function switchTargetOpts(sel){ return devOpts(switchTargetsList(), sel); }
 function codeOptsFor(devId, kinds, sel){

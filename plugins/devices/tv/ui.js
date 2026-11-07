@@ -2,6 +2,7 @@
 (() => {
   const SPK = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06A9 9 0 0 0 14 3.23z"/></svg>';
   const MUTED = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12a9 9 0 0 0-7-8.77v2.06A7 7 0 0 1 19 12zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-8.5-8.5L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></svg>';
+  const showName = s => (Home.showName ? Home.showName(s) : s);     // for drawing only: a name stays the key everywhere else
   const css = document.createElement('style');
   css.textContent = `.acrow{display:flex;flex-wrap:wrap;gap:6px}
     .aclbl{font-size:12px;color:var(--dim);text-transform:uppercase;margin-top:4px}
@@ -19,8 +20,8 @@
   const stop = ev => ev.stopPropagation();
 
   function render(c, d){
-    c.append(Home.el('div', 'name', (Home.devIcon ? Home.devIcon(d) : '') + Home.escapeHtml(d.name)));
-    c.append(Home.el('div', 'info', `<div class="meta">${Home.escapeHtml((Home.roomOf && Home.roomOf(d.id)) || i18n('TV'))}</div>`));
+    c.append(Home.el('div', 'name', (Home.devIcon ? Home.devIcon(d) : '') + Home.escapeHtml(showName(d.name))));
+    c.append(Home.el('div', 'info', `<div class="meta">${Home.escapeHtml((Home.roomOf && showName(Home.roomOf(d.id))) || i18n('TV'))}</div>`));
     // power: its name and the one power button of the dashboard (on = filled); the word is its tooltip
     const row = Home.el('div', 'tvpowrow', `<span>${Home.escapeHtml(i18n('Power'))}</span>`);
     const pw = Home.el('div', 'toggle');
@@ -109,7 +110,7 @@
     const card = () => { const sc = Home.el('section', 'tvset'); sc.innerHTML = '<div></div>'; box.append(sc); return sc.lastElementChild; };
     const head = (into, title, id, plug, ip) => {                // the first row's label: the name over where, plug-in, address, state
       const lb = into.querySelector('.row .rlabel'), was = lb ? lb.innerHTML.trim() : '';
-      const meta = E([Home.roomOf(id), plug, ip].filter(Boolean).join(' \u00b7 ')) + (was ? ' \u00b7 ' + was : '');
+      const meta = E([showName(Home.roomOf(id)), plug, ip].filter(Boolean).join(' \u00b7 ')) + (was ? ' \u00b7 ' + was : '');
       const html = `<b style="font-size:16px">${E(title)}</b><br><span class="bindcaption">${meta}</span>`;
       if(lb){ lb.classList.remove('bindcaption'); lb.innerHTML = html; }
       else into.insertAdjacentHTML('afterbegin', `<div class="row"><span class="rlabel">${html}</span></div>`);
@@ -125,9 +126,9 @@
         const dev = Home.devices().find(d => d.id === t.id) || {};                       // the house's name is the one shown
         const into = card();
         HomePlugins.safe(p.card, t, into, reload);
-        head(into, dev.name || t.name || t.id, t.id, p.transport, t.live_host || t.host);
+        head(into, showName(dev.name || t.name) || t.id, t.id, p.transport, t.live_host || t.host);
         const ir = (dev.parts || {}).ir;                                                  // its IR remote, a part of the same TV
-        if(ir) into.insertAdjacentHTML('beforeend', `<div class="row"><span class="rlabel bindcaption">${E(i18n('IR remote: {0}, through {1}', ir.remote_name || ir.remote || '\u2014', (Home.devices().find(x => x.id === ir.blaster || x.ir_blaster === ir.blaster) || {}).name || ir.blaster || '\u2014'))}</span>
+        if(ir) into.insertAdjacentHTML('beforeend', `<div class="row"><span class="rlabel bindcaption">${E(i18n('IR remote: {0}, through {1}', showName(ir.remote_name) || ir.remote || '\u2014', showName((Home.devices().find(x => x.id === ir.blaster || x.ir_blaster === ir.blaster) || {}).name) || ir.blaster || '\u2014'))}</span>
           <span style="display:flex;gap:6px"><button class="dlg-btn" data-tvir="keys">${E(i18n('Keys'))}</button><button class="dlg-btn" data-tvir="bind">${E(i18n('Change remote'))}</button></span></div>`);
         irButtons(into, ir.remote, ir.appliance);
       }
@@ -136,7 +137,7 @@
       const b = card();
       b.innerHTML = `<div class="row"><span class="rlabel bindcaption">${E(i18n(d.transport === 'ir' ? 'Its remote and keys are on the IR page.' : 'Nothing to set up here.'))}</span>
         ${d.transport === 'ir' ? `<button class="dlg-btn" data-tvir="1">${E(i18n('Open'))}</button>` : ''}</div>`;
-      head(b, d.name, d.id, d.transport || 'ir', d.host);
+      head(b, showName(d.name), d.id, d.transport || 'ir', d.host);
       irButtons(b, null, d.transport === 'ir' ? d.id : null);
     }
     if(!box.querySelector('.tvset')) box.insertAdjacentHTML('afterbegin', `<div class="bindcaption">${E(i18n('No TV yet.'))}</div>`);
@@ -171,7 +172,7 @@
       else if(adders[r.platform] && r.supported) act = `<button class="dlg-btn primary" data-tvw-add="${E(r.host)}">${E(i18n('Add'))}</button>`;
       else if(r.platform) act = `<span class="bindcaption">${E(i18n('Not over the network yet: add it by IR'))}</span><button class="dlg-btn" data-tvw-ir="1">${E(i18n('IR'))}</button>`;
       else act = `<span class="bindcaption">${E(i18n('No answer: switch the TV on and try again'))}</span>`;
-      return `<div class="row"><span class="rlabel">${E(r.house_name || r.name || r.model || r.host)}<br><span class="bindcaption">${E([what, r.host].filter(Boolean).join(' \u00b7 '))}</span></span>
+      return `<div class="row"><span class="rlabel">${E(showName(r.house_name) || r.name || r.model || r.host)}<br><span class="bindcaption">${E([what, r.host].filter(Boolean).join(' \u00b7 '))}</span></span>
         <span style="display:flex;gap:6px;align-items:center">${act}</span></div>`;
     };
     const wire = (box, rows) => {

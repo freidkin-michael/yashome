@@ -158,6 +158,7 @@ const Home = {
     renderTabs(); render();
   },
   tabForCategory: cat => tabForCategory(cat),
+  showName: s => showName(s),              // a device's or a room's name as drawn: for the screen only, every other use keeps the name itself
   roomOf: id => roomNameOf(id),            // the room a device is in, '' when none
   servedRoomOf: id => servedRoomOf(id),    // the room a device serves (its Serves pick, else where it stands), '' when none
   rooms: () => ROOMS.map(r => ({id: r.id, name: r.name})),   // the rooms of the house: [{id, name}]
@@ -180,7 +181,7 @@ const Home = {
   roomClimate: id => { const r = roomById(id), c = r ? roomClimate(r) : null; return c ? {value: c.value, humidity: c.humidity, note: c.note} : null; },     // the temperature the room's tab shows (same rule), or null
   // what a device does when it is pressed or fires (its bindings and the rules it triggers), each runnable now
   triggersOf: async id => (await api(`/api/devices/${encodeURIComponent(id)}/rules`)).filter(r => (r.roles || []).includes('trigger'))
-    .map(r => { const t = ruleTitle(r), who = (((r.when || [])[0] || {}).device_name || '') + ': ';
+    .map(r => { const t = ruleTitle(r), who = showName(((r.when || [])[0] || {}).device_name || '') + ': ';
                 const x = t.startsWith(who) ? t.slice(who.length) : t;
                 return {id: r.id, text: x.charAt(0).toUpperCase() + x.slice(1), enabled: r.enabled !== false}; }),
   runRule: id => api('/api/rules/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})}),

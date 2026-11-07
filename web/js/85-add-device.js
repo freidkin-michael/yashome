@@ -124,7 +124,7 @@ function renderEsphomeList(nodes){
       <span class="rlabel">${icon('warn', 14)} ${escapeHtml(n.title)}${dim(i18n('Not answering: it was taken away. Forget it so it is not listed again.'))}</span>
       <button class="dlg-btn esp-purge" data-node="${escapeHtml(n.node)}">${i18n('Forget')}</button></div>`;
     if(n.registered) return `<div class="row">
-      <span class="rlabel">${icon('check', 14)} ${escapeHtml((BY_ID[n.device_id] || {}).name || n.title)}${dim(i18n('already on the dashboard'))}</span>
+      <span class="rlabel">${icon('check', 14)} ${escapeHtml(showName((BY_ID[n.device_id] || {}).name) || n.title)}${dim(i18n('already on the dashboard'))}</span>
       ${iconBtn('trash', i18n('Remove'), {class: 'delbtn esp-del', 'data-node': n.node, 'data-id': n.device_id || ''})}</div>`;
     if(!n.n_controls) return `<div class="row">
       <span class="rlabel">${escapeHtml(n.title)}${dim(i18n('nothing on it the house can show or switch'))}</span></div>`;

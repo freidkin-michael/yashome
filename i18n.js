@@ -99,6 +99,8 @@ const I18N = {
     "the link to the Yash! phones: messages and who is home": "связь с телефонами Yash!: сообщения и кто дома",
     "Restart the house. If it stays red, check the Family page.": "Перезапустите дом. Если останется красным, проверьте страницу «Семья».",
     "Restart the house.": "Перезапустите дом.",
+    "This screen only. The words of the dashboard and the names of this flat change; a name a guest typed stays.": "Только этот экран. Меняются слова панели и имена в этой квартире; имя, которое ввёл гость, остаётся.",
+    "The words of the dashboard and the names of this flat change; a name a guest typed stays.": "Меняются слова панели и имена в этой квартире; имя, которое ввёл гость, остаётся.",
     "Check that the tablet is on and the panel app is open.": "Проверьте, что планшет включён и приложение панели открыто.",
     "the helper on the computer that sees the phones on the Wi-Fi": "помощник на компьютере, который видит телефоны в Wi-Fi",
     "Restart the house's computer. If it stays red, the helper there needs a look.": "Перезапустите компьютер дома. Если останется красным, нужно посмотреть помощника на нём.",
@@ -1139,10 +1141,25 @@ function i18nLabel(s) {
   }
   return s;
 }
+// a name of the house as drawn. A restricted house that opened this language shows its own names in it: one exact key, else as
+// typed (never a prefix: a guest's "Kitchen lamp 2" stays). A real house never translates a name. For drawing only: the name stays the key.
+function showName(s) {
+  if (!window.RESTRICTED || !(window.RESTRICTED_LANGS || []).includes(LANG)) return s;
+  const t = (I18N[LANG] || {})[s];
+  return typeof t === 'string' ? t : s;                     // not a string: "constructor", a guest's name
+}
+// the names of the house change with the screen's language: only in a restricted house that opened one
+function namesFollow() { return !!window.RESTRICTED && (window.RESTRICTED_LANGS || []).length > 0; }
+// what is saved for a channel: its real label, and in a restricted house, shared by all, no word of this screen
+function savedLabel(c, real, shown) { return c.label_real || (window.RESTRICTED && !c.label ? real : shown); }
 function localizeDevices(list) {
   for (const d of list || []) {
-    if (['presence', 'nfc'].includes(d.transport)) d.name = i18nLabel(d.name);   // a plug-in's own device, named in English
-    for (const c of d.controls || []) c.label = i18nLabel(c.label);
+    // a restricted house is shared and a name is a key: d.name stays, showName draws it; a label keeps its real text for what is saved
+    if (['presence', 'nfc'].includes(d.transport) && !window.RESTRICTED) d.name = i18nLabel(d.name);   // a plug-in's own device, named in English
+    for (const c of d.controls || []) {
+      if (window.RESTRICTED && c.label_real === undefined) c.label_real = c.label;
+      c.label = i18nLabel(c.label);
+    }
   }
   return list;
 }
@@ -1165,9 +1182,9 @@ function translateDom(root) {
     }
   }
   if (document.title && table[document.title] !== undefined) document.title = table[document.title];
-  const b = document.getElementById('langbtn'); if (b) { b.textContent = LANG === 'ru' ? 'EN' : 'RU'; b.hidden = !!window.RESTRICTED && !(window.RESTRICTED_LANGS || []).length; }
+  const b = document.getElementById('langbtn'); if (b) { b.textContent = LANG === 'ru' ? 'EN' : 'RU'; b.hidden = !!window.RESTRICTED; }
 }
 function toggleLang() { localStorage.setItem('lang', LANG === 'ru' ? 'en' : 'ru'); location.reload(); }
 function setLang(l) { if (l) localStorage.setItem('lang', l); else localStorage.removeItem('lang'); location.reload(); }   // '' = as the house
-window.i18n = i18n; window.i18nPlural = i18nPlural; window.i18nLabel = i18nLabel; window.localizeDevices = localizeDevices;
+window.i18n = i18n; window.i18nPlural = i18nPlural; window.i18nLabel = i18nLabel; window.showName = showName; window.savedLabel = savedLabel; window.namesFollow = namesFollow; window.localizeDevices = localizeDevices;
 window.translateDom = translateDom; window.toggleLang = toggleLang; window.setLang = setLang; window.I18N_NAMES = I18N_NAMES; window.I18N_LANG = LANG; window.I18N = I18N;

@@ -1,7 +1,9 @@
 // The first screen's strip: who is home (the family and presence devices) and each room with its temperature
+// a favourite's label as drawn: the name it was given, or "device \u00b7 channel" (the picker's): each part on its own, the stored one stays
+const favShown = a => (a || '').split(' \u00b7 ').map(showName).join(' \u00b7 ');
 function homeStripHtml(){
   const people = DEVICES.filter(d => d.transport === 'family' && String(d.id).startsWith('person_'))
-    .filter(d => (STATE[d.id] && STATE[d.id].values || {}).home === true).map(d => d.name);
+    .filter(d => (STATE[d.id] && STATE[d.id].values || {}).home === true).map(d => showName(d.name));
   const presence = DEVICES.find(d => d.transport === 'presence');
   const someone = people.length || (presence && (STATE[presence.id] && STATE[presence.id].values || {}).home === true);
   const who = people.length ? `${i18n('At home:')} <b>${people.map(escapeHtml).join(', ')}</b>`
@@ -88,7 +90,7 @@ function favCard(f){
     c.classList.add('selectable');
     if(favSelected.has(key)) c.classList.add('selected');
     c.append(el('div','selmark', favSelected.has(key) ? icon('check', 14) : ''));
-    c.append(el('div','alias', escapeHtml(f.alias || f.code)));
+    c.append(el('div','alias', escapeHtml(favShown(f.alias) || f.code)));
     if(!d) c.append(el('div','orphan',i18n('\u2014 device is gone \u2014')));
     c.onclick = ()=>{
       if(favSelected.has(key)) favSelected.delete(key); else favSelected.add(key);
@@ -103,7 +105,7 @@ function favCard(f){
   }
   if(favEditMode) c.classList.add('editing');
 
-  const alias = el('div','alias', devIcon(d) + escapeHtml(f.alias));
+  const alias = el('div','alias', devIcon(d) + escapeHtml(favShown(f.alias)));
   c.append(alias);
 
   const dot = el('div','bigdot');

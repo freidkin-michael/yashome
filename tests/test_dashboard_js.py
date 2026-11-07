@@ -22,7 +22,7 @@ const BY_ID = {dim1: {controls: [{code: 'power', kind: 'switch', confirm: true},
                                   {code: 'brightness', kind: 'bright', min: 0, max: 255, confirm: true}]},
                lamp1: {controls: [{code: 'level', kind: 'setting_num'}]}};
 const HomePlugins = {holdMs: () => 0};
-const i18n = s => s;
+const i18n = s => s, showName = s => s;
 let onCards = () => {};
 function expireWaitLater(){} function updateCards(){ onCards(); } function notifyFail(m){ fails.push(m); }
 async function api(path, opts){

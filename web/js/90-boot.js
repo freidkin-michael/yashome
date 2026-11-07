@@ -32,8 +32,11 @@ async function softReload(){
   if (now - _lastSoftReload < 3000) return;
   _lastSoftReload = now;
   try {
-    DEVICES = localizeDevices(await api('/api/devices'));
-    BY_ID = Object.fromEntries(DEVICES.map(d => [d.id, d]));
+    const gen = devicesGen, list = await api('/api/devices');
+    if (gen === devicesGen) {                 // renamed meanwhile: this list has the old name, the next one comes
+      DEVICES = localizeDevices(list);
+      BY_ID = Object.fromEntries(DEVICES.map(d => [d.id, d]));
+    }
     await loadFavorites();
     try { RULES = await api('/api/rules'); } catch(e){ }
     await HomePlugins.reload();

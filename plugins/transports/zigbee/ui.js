@@ -1,6 +1,7 @@
 // Zigbee on the dashboard: "Add" -> pairing, and in a z2m device's modal the rename of its key.
 (function(){
   const H = Home, esc = s => Home.escapeHtml(s), T = s => i18n(s);
+  const showName = s => (Home.showName ? Home.showName(s) : s);     // for drawing only: a name stays the key everywhere else
   const MODAL = '__zigbee_pair__';
   let poll = null;
   const post = (path, body) => H.api(path, {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -58,7 +59,7 @@
       const shown = raw(f.name) ? kindName(f) : f.name;
       const cur = typed[f.ieee] !== undefined ? typed[f.ieee] : shown;
       return `<div class="row" style="flex-wrap:wrap;gap:8px">
-        <span class="rlabel">${H.icon ? H.icon('check', 14) : ''} ${esc(shown)}
+        <span class="rlabel">${H.icon ? H.icon('check', 14) : ''} ${esc(showName(shown))}
           <span style="color:var(--dim);font-weight:400">\u2192 ${esc(H.tabForCategory(f.category))} ${T('\u00b7 added')}</span>
           ${f.unsupported ? `<br><span style="color:var(--warn,#e0a030);font-weight:400;font-size:12px">${T(UNKNOWN)}</span>` : ''}</span>
         <span style="display:flex;gap:6px">${nameInput(f, cur)}
@@ -73,12 +74,12 @@
     return `<div class="row" style="flex-wrap:wrap;gap:8px">
       <span class="rlabel">${esc(kindName(f))}</span>
       <span style="display:flex;gap:6px">${rooms.length ? `<select class="zb-room" data-ieee="${esc(f.ieee)}" aria-label="${T('Room')}">
-        <option value="">${T('No room')}</option>${rooms.map(r => `<option value="${esc(r.id)}"${picked[f.ieee] === r.id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>` : ''}
+        <option value="">${T('No room')}</option>${rooms.map(r => `<option value="${esc(r.id)}"${picked[f.ieee] === r.id ? ' selected' : ''}>${esc(showName(r.name))}</option>`).join('')}</select>` : ''}
         ${nameInput(f, dflt)}
         <button class="dlg-btn primary zb-add" data-ieee="${esc(f.ieee)}">${T('Add')}</button></span></div>`;
   }
 
-  const orphanName = o => raw(o.name) ? T('Unknown device') : o.name;
+  const orphanName = o => raw(o.name) ? T('Unknown device') : showName(o.name);
   function rowOrphan(o){
     return `<div class="row">
       <span class="rlabel">${esc(orphanName(o))}${dimLine(T(UNKNOWN))}</span>
@@ -251,8 +252,8 @@
     ],
     settings: [{subject: 'zigbee', title: 'Zigbee', tabs: [                 // Settings -> Zigbee: its devices, pairing, the gateway
       {id: 'devices', title: 'Devices', render: box => {
-        const list = Home.devices().filter(d => d.transport === 'z2m').sort((a, b) => String(a.name).localeCompare(String(b.name)));
-        box.innerHTML = list.map(d => `<div class="row" data-z="${Home.escapeHtml(d.id)}" style="cursor:pointer"><span class="rlabel">${Home.escapeHtml(d.name)}</span><span class="rval">${Home.escapeHtml(Home.roomOf(d.id) || '')}</span></div>`).join('') || `<div class="bindcaption">${Home.escapeHtml(i18n('No Zigbee device yet'))}</div>`;
+        const list = Home.devices().filter(d => d.transport === 'z2m').sort((a, b) => String(showName(a.name)).localeCompare(String(showName(b.name))));
+        box.innerHTML = list.map(d => `<div class="row" data-z="${Home.escapeHtml(d.id)}" style="cursor:pointer"><span class="rlabel">${Home.escapeHtml(showName(d.name))}</span><span class="rval">${Home.escapeHtml(showName(Home.roomOf(d.id)) || '')}</span></div>`).join('') || `<div class="bindcaption">${Home.escapeHtml(i18n('No Zigbee device yet'))}</div>`;
         box.querySelectorAll('[data-z]').forEach(r => r.onclick = () => Home.openDevice(r.dataset.z)); }},
       {id: 'pair', title: 'Pairing', render: box => {
         box.innerHTML = `<div class="bindcaption">${Home.escapeHtml(i18n('Lets new Zigbee devices join for about 4 minutes: each one that joins is listed and gets a name.'))}</div>`;
