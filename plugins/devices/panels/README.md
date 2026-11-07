@@ -278,7 +278,8 @@ tap within 5 s confirms; Undo brings them back), the widget's Page field moves i
 so a reorder moves none. The
 limit is `pages_max`: an ESP board's profile (none = 1), `_ANDROID_PAGES_MAX` for Android. It stays 1 until that panel's renderer
 draws pages, because a renderer that does not know them shows every widget on one screen: Android and the 3.5 in screen take 3, the 7 in
-screen 1 until the 3.5 in has proved them on the wall, the knob 1.
+screen 2 (proved on the 3.5 in, nexton4 with 2 pages since 06.11: a page costs about 1000 B of heap and 2 KB of the largest block),
+the knob 1.
 On Android `view.html` draws the open page only. With 2+ pages their names are in the status line, right of the launcher's corner, and a
 tap opens one; 2 minutes without a touch bring the first page back. On a page out of sight a camera stops and the microphone is
 told to stop, a touch-mouse widget is taken down, and its devices are not polled. The panel's card on the dashboard shows the first page.

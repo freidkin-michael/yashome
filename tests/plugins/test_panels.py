@@ -1075,13 +1075,22 @@ def three(monkeypatch):
 
 
 def test_a_screen_without_a_page_renderer_proved_takes_one():
-    me._layouts["p"] = {"hw": "waveshare7", "w": 800, "h": 480, "widgets": []}
+    me._layouts["p"] = {"hw": "knob128", "w": 800, "h": 480, "widgets": []}
     r = _put("p", widgets=[], pages=TWO)
     assert r.status_code == 400 and "at most 1" in r.text
     assert "pages" not in me._layouts["p"]
     assert _put("q", widgets=[], pages=TWO).status_code == 200
     hw = {h["hw"]: h for h in TestClient(core.app).get("/api/panels/hw", headers=HOUSE).json()}
-    assert {k: h["pages_max"] for k, h in hw.items()} == {"knob128": 1, "onx35": 3, "waveshare7": 1} and me._pages_max("android") == 3
+    assert {k: h["pages_max"] for k, h in hw.items()} == {"knob128": 1, "onx35": 3, "waveshare7": 2} and me._pages_max("android") == 3
+
+
+def test_panel7_takes_two_pages_and_no_third():
+    me._layouts["w7"] = {"hw": "waveshare7", "w": 800, "h": 480, "widgets": []}
+    assert _put("w7", widgets=[], pages=TWO).status_code == 200
+    assert [p["id"] for p in me._layouts["w7"]["pages"]] == ["a", "b"]
+    r = _put("w7", widgets=[], pages=TWO + [{"id": "c", "name": "More"}])
+    assert r.status_code == 400 and "at most 2" in r.text
+    assert [p["id"] for p in me._layouts["w7"]["pages"]] == ["a", "b"]
 
 
 def test_view_html_stays_in_what_the_oldest_tablet_webview_runs():

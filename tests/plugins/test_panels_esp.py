@@ -263,7 +263,7 @@ def test_missing_secrets_are_named(house, monkeypatch):
 def test_the_hardware_list_comes_from_the_profiles():
     hw = {h["hw"]: h for h in TestClient(core.app).get("/api/panels/hw", headers=HOUSE).json()}
     assert {"waveshare7", "onx35"} <= set(hw) and (hw["onx35"]["w"], hw["onx35"]["h"]) == (480, 320)
-    assert hw["onx35"]["pages_max"] == 3 and hw["waveshare7"]["pages_max"] == hw["knob128"]["pages_max"] == 1     # no key = 1
+    assert hw["onx35"]["pages_max"] == 3 and hw["waveshare7"]["pages_max"] == 2 and hw["knob128"]["pages_max"] == 1     # no key = 1
 
 
 @pytest.mark.parametrize("text,want", [("", 1), ("pages_max: 3\n", 3), ("pages_max: 0\n", None), ("pages_max: x\n", None),
