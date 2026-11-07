@@ -172,6 +172,21 @@ def health_row(rid: str, state: str, title: str, detail: str = "", fix: str = ""
             "detail": detail, "fix": fix, "args": [str(a) for a in args], "link": link, "cmd": cmd}
 
 
+
+def owner_notice(key: str, title: str, text: str, args=()) -> None:
+    """Something the owners must hear of now, not when they next open the health page (a border router lost its radio):
+    every OWNER_NOTICE hook gets {key, title, text, args} (the family plug-in puts it on the administrators' phones).
+    English words with {0}... for args, as health_row; the same key again replaces the earlier notice (its "back" one).
+    Nothing secret in it. A hook that raises is logged, never stops the caller."""
+    n = {"key": str(key), "title": str(title), "text": str(text), "args": [str(a) for a in args]}
+    log.warning(f"[notice] {n['key']}: " + re.sub(r"\{(\d+)\}", lambda m: n["args"][int(m[1])] if int(m[1]) < len(n["args"]) else m[0], n["text"]))
+    for fn in list(OWNER_NOTICE):
+        try:
+            fn(n)
+        except Exception:                         # noqa: BLE001  one hook never stops the others
+            log.exception("[notice] an OWNER_NOTICE hook failed")
+
+
 def _core_health() -> list:
     rows = []
     cli = _mqtt_client

@@ -106,6 +106,8 @@
     "a native router is built without NAT64: the other border routers translate for the nodes": "нативный маршрутизатор собран без NAT64: за узлы транслируют другие пограничные маршрутизаторы",
     "A new data folder: the border router starts empty and joins the house network again; nothing is moved.": "Новая папка данных: маршрутизатор начнёт с пустой и снова войдёт в сеть дома; ничего не переносится.",
     "Reinstall": "Переустановить",
-    "Installing again: the border router restarts": "Устанавливается заново: маршрутизатор перезапустится"
+    "Installing again: the border router restarts": "Устанавливается заново: маршрутизатор перезапустится",
+    "{0}: no radio (RCP) for {1} min. Unplug the radio and plug it in again: the house restarts the border router when it is back": "{0}: нет радио (RCP) уже {1} мин. Выньте радио и вставьте снова: когда оно вернётся, дом перезапустит пограничный маршрутизатор",
+    "{0}: the radio is back": "{0}: радио снова на месте"
   }
 }

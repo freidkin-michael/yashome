@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- thread: a border router whose radio is gone (a nice!nano RCP hangs after a warm reboot of its computer, error -110):
+  after 2 min the house power-cycles the hub it sits behind (`ctl.sh kick`, at most 3 times 5 min apart; the dock on
+  the Dell; only a hub that is itself behind a hub: a first hub's root port carries the whole dock and its network adapter), after 10 min the owners hear of it on their phones, and once more when it is back. Core: `core.owner_notice`
+  and the hook `OWNER_NOTICE`; family sends it to the administrators' phones (Yash! 0.38.14, notice "House problems").
 - family: Yash! 0.38.13 - room finding after every pull of every phone (Firebase or not, on a charger or not), at most
   once a minute; Settings shows its state under the switch (the last room and time, or why it does not run);
   phones_in_rooms() for the map. provision firmware: beacon.yaml uses fwgen's yash_beacon (own iBeacon, always on air).

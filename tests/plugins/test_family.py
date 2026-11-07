@@ -1315,6 +1315,35 @@ def test_an_entry_request_reaches_the_family_plug_in_through_the_core_hook(phone
     assert sent == [{"id": "r2", "code": "000001", "ua": "Firefox"}]
 
 
+def test_an_owner_notice_goes_to_administrators_in_the_house_language_and_its_key_replaces_the_waiting_one(phones, monkeypatch):
+    live = []
+    _make_admin()
+    monkeypatch.setattr(me.threading, "Thread", lambda target, args, **kw: type("T", (), {"start": lambda self: target(*args)})())
+    monkeypatch.setattr(core, "house_lang", lambda: "ru")
+    monkeypatch.setattr(me._ui, "_table", lambda lang: {"{0}: the radio is back": "{0}: back (ru)"} if lang == "ru" else {})
+    monkeypatch.setattr(me, "_send_live", lambda uid, msg: live.append((uid, msg)) or True)
+    monkeypatch.setattr(me, "_tickle", lambda uid, high=False: True)
+    assert me._owner_notice in core.OWNER_NOTICE
+    core.owner_notice("thread.bedroom.radio", "Thread", "{0}: the radio is back", ("Bedroom",))
+    assert live == [("adult", {"cmd": "notice", "key": "thread.bedroom.radio", "title": "Thread", "text": "Bedroom: back (ru)"})]
+    monkeypatch.setattr(me, "_send_live", lambda uid, msg: False)                                      # no live link: queued
+    me._pending_cmds.clear()
+    core.owner_notice("thread.bedroom.radio", "Thread", "{0}: no radio (RCP) for {1} min", ("Bedroom", 10))
+    core.owner_notice("thread.dell.radio", "Thread", "{0}: no radio (RCP) for {1} min", ("Dell", 10))
+    core.owner_notice("thread.bedroom.radio", "Thread", "{0}: the radio is back", ("Bedroom",))
+    q = me._pending_cmds["adult"]
+    assert [(c["key"], c["text"]) for c in q] == [("thread.dell.radio", "Dell: no radio (RCP) for 10 min"),
+                                                  ("thread.bedroom.radio", "Bedroom: back (ru)")]
+    assert "kid" not in me._pending_cmds                                                                # administrators only
+
+
+def test_an_owner_notice_hook_that_raises_stops_nobody(monkeypatch):
+    heard = []
+    monkeypatch.setattr(core, "OWNER_NOTICE", [lambda n: 1 / 0, heard.append])
+    core.owner_notice("k", "T", "{0} and {2}", ("a",))
+    assert heard == [{"key": "k", "title": "T", "text": "{0} and {2}", "args": ["a"]}]
+
+
 def test_only_an_administrator_phone_answers_entry_requests(phones, monkeypatch):
     monkeypatch.setattr(me, "_guest_send", lambda req: None)
     core._guest_reqs.clear(), core._guest_hits.clear()

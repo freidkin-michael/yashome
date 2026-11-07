@@ -150,7 +150,7 @@ def net(monkeypatch, tmp_path):
     otbrs = {1: Otbr(EXT_DELL), 2: Otbr(EXT_BED)}
     status = {"192.0.2.10": {"running": "true", "state": "leader", "leaderweight": "255", "trel_peers": "1"},
               "192.0.2.33": {"running": "true", "state": "router", "leaderweight": "64", "trel_peers": "1"}}
-    calls, caps = [], {}             # caps: {host: the TX power its radio stops at}
+    calls, caps, kicks = [], {}, {}  # caps: {host: the TX power its radio stops at}; kicks: {host: what ctl.sh kick says}
 
     def helper(method, path, body=None, timeout=15):
         calls.append((path, body))
@@ -167,6 +167,8 @@ def net(monkeypatch, tmp_path):
             if body["cmd"] == "nat64":
                 status[body["host"]]["nat64"] = "on" if body["on"] else "off"
                 return {"rc": 0, "out": {"nat64": status[body["host"]]["nat64"]}}
+            if body["cmd"] == "kick":
+                return {"rc": 0, "out": {"kick": kicks.get(body["host"], "gone")}}
             return {"rc": 0, "out": {}}
         return {}
     pcs = sys.modules["yashome_plugins.computers"]
@@ -182,7 +184,7 @@ def net(monkeypatch, tmp_path):
     c = TestClient(core.app)
     c.auto_pair = me._auto_pair
     monkeypatch.setattr(me, "_auto_pair", lambda started: None)     # no pair requests of its own in the tests
-    c.otbrs, c.status, c.calls, c.caps = otbrs, status, calls, caps
+    c.otbrs, c.status, c.calls, c.caps, c.kicks = otbrs, status, calls, caps, kicks
     yield c
     for o in otbrs.values():
         o.srv.shutdown()
@@ -360,6 +362,86 @@ def test_a_router_whose_radio_is_gone_is_not_restarted_and_says_so(net, agent, r
     row = next(r for r in me._health() if r["id"] == "thread:bedroom")
     assert (row["state"], row["detail"]) == ("bad", "no radio (RCP)") and "When it is back" in row["fix"]
     assert me._routers["bedroom"]["why"] == "no radio (RCP)" and me._routers["bedroom"]["bad"] == 0
+
+
+def test_a_radio_gone_ten_minutes_reaches_the_owners_once_and_its_return_too(net, monkeypatch):
+    """07.11: both nice!nano RCPs hung after a warm reboot and nobody heard of it for 10 h. The owners' phones hear of a
+    radio gone NO_RADIO_TELL_S once; a check that cannot tell (no radio= from ctl.sh) keeps the count; back: once more."""
+    told = []
+    monkeypatch.setattr(core, "owner_notice", lambda *a: told.append(a))
+    _two_up(net)
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(agent="down", radio="no")
+    me.tick()
+    me.tick()
+    assert told == [] and me._routers["bedroom"]["radio_gone"] is True               # not yet: a replug at hand is no news
+    me._routers["bedroom"]["radio_since"] -= me.NO_RADIO_TELL_S - 1
+    me.tick()
+    assert told == []
+    me._routers["bedroom"]["radio_since"] -= 1
+    me.tick()
+    assert told == [("thread.bedroom.radio", "Thread", me.RADIO_LOST, ("Bedroom", 10))]
+    since = me._routers["bedroom"]["radio_since"]
+    net.status["192.0.2.33"].pop("radio")                                             # the computer cannot tell
+    me.tick()
+    net.status["192.0.2.33"]["radio"] = "no"
+    me.tick()
+    assert len(told) == 1 and me._routers["bedroom"]["radio_since"] == since          # told once, the count goes on
+    assert me._routers["dell"]["radio_since"] is None and me._routers["dell"]["radio_told"] is None
+    net.otbrs[2].up = True
+    net.status["192.0.2.33"].update(agent="up", radio="yes")
+    me.tick()
+    me.tick()
+    assert told[1:] == [("thread.bedroom.radio", "Thread", me.RADIO_BACK, ("Bedroom",))]
+    assert me._routers["bedroom"]["radio_since"] is None and me._routers["bedroom"]["radio_told"] is None
+
+
+def _radio_gone(net):
+    _two_up(net)
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(agent="down", radio="no")
+    me.tick()
+
+
+def test_a_radio_gone_two_minutes_gets_its_hub_power_cycled_three_times_at_most(net):
+    """07.11: the dock's nice!nano came back only when the hub it sits behind was power-cycled (ctl.sh kick)."""
+    _radio_gone(net)
+    assert _asked(net, "kick") == []                                                  # the kernel's own tries first
+    me._routers["bedroom"]["radio_since"] -= me.KICK_AFTER_S
+    me.tick()
+    me.tick()
+    assert len(_asked(net, "kick")) == 1                                               # KICK_GAP_S apart
+    for _ in range(4):
+        me._routers["bedroom"]["kicked"] -= me.KICK_GAP_S
+        me.tick()
+    assert len(_asked(net, "kick")) == me.KICK_MAX and _asked(net, "kick", "192.0.2.10") == []
+    net.otbrs[2].up = True
+    net.status["192.0.2.33"].update(agent="up", radio="yes")
+    me.tick()
+    assert (me._routers["bedroom"]["kicks"], me._routers["bedroom"]["kicked"]) == (0, None)   # back: a next loss starts over
+
+
+def test_a_radio_seen_again_before_its_router_answers_starts_the_count_over(net):
+    _radio_gone(net)
+    me._routers["bedroom"]["radio_since"] -= me.KICK_AFTER_S
+    me.tick()
+    assert len(_asked(net, "kick")) == 1 and me._routers["bedroom"]["kicks"] == 1
+    net.status["192.0.2.33"].update(radio="yes")                                       # back on USB, its agent not up yet
+    me.tick()
+    assert (me._routers["bedroom"]["radio_since"], me._routers["bedroom"]["kicks"], me._routers["bedroom"]["kicked"]) == (None, 0, None)
+    net.status["192.0.2.33"].update(radio="no")                                        # gone again: the 2 minutes again
+    me.tick()
+    assert len(_asked(net, "kick")) == 1 and me._routers["bedroom"]["radio_since"] is not None
+
+
+def test_a_radio_with_no_hub_to_cycle_is_kicked_once(net):
+    net.kicks["192.0.2.33"] = "none"                                                   # a root port (the n150), a native router
+    _radio_gone(net)
+    me._routers["bedroom"]["radio_since"] -= me.KICK_AFTER_S
+    me.tick()
+    me._routers["bedroom"]["kicked"] -= me.KICK_GAP_S
+    me.tick()
+    assert len(_asked(net, "kick")) == 1
 
 
 def test_a_radio_gone_while_the_rest_answers_is_seen_at_the_next_check_and_stops_the_restarts(net):
@@ -1038,6 +1120,91 @@ def test_ctl_status_lets_the_nodes_mqtt_through_docker_forward_drop_once(tmp_pat
     assert r.returncode == 0 and sum(x.startswith("-D") for x in (tmp_path / "ipt").read_text().splitlines()) == 2
 
 
+NANO = "usb-Nordic_Semiconductor_ASA_Yashome_Thread_RCP_B96B1655B5A14C86-if00"
+
+
+def _usb_world(tmp_path, place="3-2.3.1"):
+    """ctl.sh against a made-up /dev/serial/by-id and /sys: the nano at USB place `place`; stub logger, docker, sleep.
+    sleep logs itself with the hub port's disable value, and brings the radio back once that port is on again (BACK=1)."""
+    assert _render(tmp_path, radio=NANO, baud="1000000").returncode == 0
+    byid, sys_ = tmp_path / "by-id", tmp_path / "sys"
+    ctl = tmp_path / "opt" / "ctl.sh"
+    text = ctl.read_text().replace('"/dev/serial/by-id/$', f'"{byid}/$')
+    ctl.write_text(text.replace("/sys/class/", f"{sys_}/class/").replace("/sys/bus/", f"{sys_}/bus/"))
+    dev = sys_ / "devices" / "usb3" / place / f"{place}:1.0"
+    dev.mkdir(parents=True)
+    (sys_ / "class" / "tty" / "ttyACM0").mkdir(parents=True)
+    (sys_ / "class" / "tty" / "ttyACM0" / "device").symlink_to(dev)
+    (tmp_path / "ttyACM0").touch()
+    (byid / NANO).unlink()
+    (byid / NANO).symlink_to(tmp_path / "ttyACM0")
+    port = sys_ / "bus" / "usb" / "devices" / "3-2:1.0" / "3-2-port3"
+    port.mkdir(parents=True)
+    (port / "disable").write_text("0\n")
+    b = tmp_path / "ubin"
+    b.mkdir()
+    (b / "logger").write_text(f'#!/bin/sh\ncat >> {tmp_path / "journal"}\n')
+    (b / "docker").write_text("#!/bin/sh\necho false\n")
+    (b / "ip").write_text("#!/bin/sh\nexit 0\n")
+    (b / "sleep").write_text(f'#!/bin/sh\nd=$(cat {port / "disable"})\necho "sleep $1 disable=$d" >> {tmp_path / "sleeps"}\n'
+                             f'[ "$BACK" = 1 ] && [ "$d" = 0 ] && ln -sf {tmp_path / "ttyACM0"} {byid / NANO}\nexit 0\n')
+    for f in b.iterdir():
+        f.chmod(0o755)
+    run = lambda cmd, **env: subprocess.run(["sh", str(ctl), cmd], capture_output=True, text=True,    # noqa: E731
+                                            env={"PATH": f"{b}:/usr/bin:/bin", **env})
+    return run, byid, port
+
+
+def test_ctl_status_keeps_the_radio_usb_place_and_kick_power_cycles_its_hub(tmp_path):
+    """07.11 on the Dell: the nano behind the dock hub 3-2.3 came back only when 3-2-port3 (the hub's own port) was off a
+    few seconds; kick does that when the radio is gone, waits for it, and says what came of it."""
+    run, byid, port = _usb_world(tmp_path)
+    assert run("status").stdout.splitlines() == ["routes_fixed=0", "running=false", "radio=yes"]
+    assert (tmp_path / "opt" / "radio-usb").read_text() == "3-2.3.1\n"
+    assert run("kick").stdout == "kick=present\n" and not (tmp_path / "sleeps").exists()       # there: nothing is touched
+    (byid / NANO).unlink()                                                                   # hung after a warm reboot
+    r = run("kick", BACK="1")
+    assert r.returncode == 0 and r.stdout == "kick=back\n"
+    assert (tmp_path / "sleeps").read_text().splitlines() == ["sleep 5 disable=1", "sleep 1 disable=0"]
+    assert (port / "disable").read_text() == "0\n" and "hub 3-2.3 off for 5 s" in (tmp_path / "journal").read_text()
+    (byid / NANO).unlink()
+    r = run("kick")                                                                          # it does not come back
+    assert r.stdout == "kick=gone\n" and (port / "disable").read_text() == "0\n"
+
+
+def test_ctl_kick_leaves_a_radio_on_a_root_port_alone(tmp_path):
+    """The n150's nano sits on root port 1-9: the kernel's power cycle of that port did not help and there is no hub."""
+    run, byid, port = _usb_world(tmp_path, "1-9")
+    run("status")
+    (byid / NANO).unlink()
+    assert run("kick").stdout == "kick=none\n" and not (tmp_path / "sleeps").exists()
+
+
+@pytest.mark.parametrize("place", ["3-2.1", "1-4.2"])
+def test_ctl_kick_never_cycles_a_root_port(tmp_path, place):
+    """A hub straight on a root port: that root port is the whole dock, its SuperSpeed twin the house's network adapter
+    (the Dell's ethusb0 on 2-2.4). The radio on it is left alone."""
+    run, byid, _ = _usb_world(tmp_path, place)
+    b = place.split("-")[0]
+    root = tmp_path / "sys" / "bus" / "usb" / "devices" / f"{b}-0:1.0" / f"usb{b}-port{place.split('-')[1].split('.')[0]}"
+    root.mkdir(parents=True)
+    (root / "disable").write_text("0\n")
+    run("status")
+    assert (tmp_path / "opt" / "radio-usb").read_text() == place + "\n"
+    (byid / NANO).unlink()
+    assert run("kick").stdout == "kick=none\n" and not (tmp_path / "sleeps").exists()
+    assert (root / "disable").read_text() == "0\n" and not (tmp_path / "journal").exists()
+
+
+def test_ctl_kick_waits_a_minute_for_the_radio(tmp_path):
+    run, byid, port = _usb_world(tmp_path)
+    run("status")
+    (byid / NANO).unlink()
+    assert run("kick").stdout == "kick=gone\n"
+    s = (tmp_path / "sleeps").read_text().splitlines()
+    assert s[0] == "sleep 5 disable=1" and s[1:] == ["sleep 1 disable=0"] * 60
+
+
 def test_ctl_pair_posts_the_form_from_stdin_to_the_node_over_ipv6(tmp_path):
     """ctl.sh pair <IPv6>: the house's form (stdin, never argv) to the node's /yash/pair; its status and answer come back;
     a node that does not answer is status 0; anything but an IPv6 address is refused."""
@@ -1123,6 +1290,9 @@ def test_the_helper_runs_only_the_fixed_ctl_commands(monkeypatch, tmp_path):
     assert seen[-1][0][-1] == h.THREAD_CTL + h.priv('"$C" leaderweight 255', 30)
     h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "joiner", "pskd": "PSKD0AAA11", "eui": "*"})
     assert seen[-1][0][-1] == h.THREAD_CTL + h.priv('"$C" joiner', 40) and seen[-1][1] == "* PSKD0AAA11\n"   # never on a command line
+    monkeypatch.setattr(h, "run", lambda cmd, cfg, timeout=10, input=None: seen.append((cmd, input)) or subprocess.CompletedProcess(cmd, 0, "kick=back\n", ""))
+    assert h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "kick"})[1] == {"rc": 0, "out": {"kick": "back"}}
+    assert seen[-1][0][-1] == h.THREAD_CTL + h.priv('"$C" kick', 90)
     monkeypatch.setattr(h, "run", lambda cmd, cfg, timeout=10, input=None: seen.append((cmd, input)) or
                         subprocess.CompletedProcess(cmd, 0, 'pair_status=200\npair_reply={"ok":true,"node":"node-a-0a0b0c","hash":"0123456789ab","x":{"y":1}}\n', ""))
     form = {"house_id": "yashome", "mqtt_host": "192.0.2.10", "mqtt_port": "1883", "mqtt_user": "dev-node-a", "mqtt_password": "pw not real",

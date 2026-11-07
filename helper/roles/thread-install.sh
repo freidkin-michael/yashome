@@ -167,6 +167,8 @@ print("pair_status=%d" % c)
 print("pair_reply=" + b.decode("utf-8", "replace").replace("\n", " "))' "$2" ;;
 unforward|routes|forward)
     exit 0 ;;
+kick)
+    echo "kick=none" ;;
 leaderweight)
     case "${2:-}" in ''|*[!0-9]*) echo "a number 0-255" >&2; exit 1 ;; esac
     [ "$2" -le 255 ] || { echo "a number 0-255" >&2; exit 1; }
@@ -189,7 +191,7 @@ joiner)
     for _ in 1 2 3 4 5 6 7 8 9 10; do ot commissioner state | grep -q '^active' && break; sleep 1; done
     ot commissioner joiner add "$eui" "$pskd" 180 | grep -q '^Done' && echo "joiner added" ;;
 *)
-    echo "status | restart | leaderweight <n> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
+    echo "status | restart | kick | leaderweight <n> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
 esac
 EOF
 chmod 700 "$N/ctl.sh"
@@ -352,6 +354,39 @@ forward() {
     iptables -C DOCKER-USER -i "$bb" -o wpan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null ||
         { iptables -I DOCKER-USER -i "$bb" -o wpan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT && echo "forward: answers to wpan0 let through"; }
 }
+# The radio's USB place (3-2.3.1: bus 3, port 2, hub port 3, port 1), kept in radio-usb while it is there: kick needs it
+# when it is gone. A nice!nano RCP hangs after a warm reboot of this computer (descriptor read error -110, 07.11) until
+# its power goes: the kernel's power cycle of its own port does not cut it behind a dock hub, a power cycle of that hub's
+# port does (it re-enumerates the hub and what is on it).
+usb_place() {
+    [ -n "$1" ] && [ -e "/dev/serial/by-id/$1" ] || return 0
+    t=$(basename "$(readlink -f "/dev/serial/by-id/$1")")
+    u=$(basename "$(dirname "$(readlink -f "/sys/class/tty/$t/device")")")
+    echo "$u" | grep -Eq '^[0-9]+-[0-9]+([.][0-9]+)*$' || return 0
+    [ "$u" = "$(cat radio-usb 2>/dev/null)" ] || echo "$u" > radio-usb
+}
+# kick: the radio is gone and sits behind a hub that is itself behind a hub (radio-usb 3-2.3.1: hub 3-2.3 on hub 3-2):
+# that hub's port on its parent hub is off 5 s, then on; waits up to 60 s for the radio (07.11: 19 s).
+# A hub straight on a root port (3-2, 1-4) is never cycled: its root port carries the whole dock, and its SuperSpeed twin
+# the house's network adapter (the Dell's ethusb0 on 2-2.4); so a radio on a root port or on a first hub: kick=none.
+# kick=present | none (nothing safe to cycle) | back | gone
+kick() {
+    rad=$1
+    [ -e "/dev/serial/by-id/$rad" ] && { echo "kick=present"; return 0; }
+    u=$(cat radio-usb 2>/dev/null)
+    echo "$u" | grep -Eq '^[0-9]+-[0-9]+([.][0-9]+){2,}$' || { echo "kick=none"; return 0; }   # no hub behind a hub
+    hub=${u%.*}
+    up=${hub%.*}
+    f=/sys/bus/usb/devices/$up:1.0/$up-port${hub##*.}/disable
+    [ -w "$f" ] || { echo "kick=none"; return 0; }
+    echo "radio $rad gone: hub $hub off for 5 s" | logger -t yashome-thread
+    echo 1 > "$f"; sleep 5; echo 0 > "$f"
+    for _ in $(seq 1 60); do
+        [ -e "/dev/serial/by-id/$rad" ] && { echo "kick=back"; echo "radio $rad back after the hub $hub power cycle" | logger -t yashome-thread; return 0; }
+        sleep 1
+    done
+    echo "kick=gone"
+}
 case "${1:-}" in
 status)
     fixed=$(sh ./routes.sh; forward)
@@ -361,6 +396,7 @@ status)
     echo "running=$r"
     rad=$(sed -n 's|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p' entry.sh | head -1)
     echo "radio=$( [ -n "$rad" ] && [ -e "/dev/serial/by-id/$rad" ] && echo yes || echo no)"
+    usb_place "$rad"
     [ "$r" = true ] || exit 0
     # the agent may die while its container runs (its radio unplugged: "RCP device disconnected"): with its radio there
     # the house restarts at once; with none it waits for the radio
@@ -381,6 +417,8 @@ status)
         /addresses:/ && h != "" {gsub(/[][,]/, " "); for (i = 2; i <= NF; i++) print "srp=" h " " $i}' ;;
 restart)
     timeout 120 docker compose restart && echo restarted ;;
+kick)
+    kick "$(sed -n 's|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p' entry.sh | head -1)" ;;
 pair)
     # pair <IPv6>: the house's pair request (a form on stdin, docs/pairing.md) to a Thread node's /yash/pair; prints
     # pair_status=<HTTP code, 0 = not reached> and pair_reply=<its answer>. The form is never on a command line.
@@ -424,7 +462,7 @@ joiner)
     for _ in 1 2 3 4 5 6 7 8 9 10; do ot commissioner state | grep -q '^active' && break; sleep 1; done
     ot commissioner joiner add "$eui" "$pskd" 180 | grep -q '^Done' && echo "joiner added" ;;
 *)
-    echo "status | restart | leaderweight <n> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
+    echo "status | restart | kick | leaderweight <n> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
 esac
 EOF
 chmod 700 ctl.sh routes.sh entry.sh

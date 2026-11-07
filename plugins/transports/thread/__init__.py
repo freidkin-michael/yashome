@@ -46,6 +46,10 @@ MAIN_WEIGHT, OTHER_WEIGHT = 255, 64
 NATIVE_NO_NAT64 = "a native router is built without NAT64: the other border routers translate for the nodes"
 IMAGE_NAMES = "fixed by the image: its agent has these names built in"
 NO_RADIO = "no radio (RCP)"
+NO_RADIO_TELL_S = 600              # a router without its radio this long: the owners' phones hear of it, and again once it is back
+RADIO_LOST = "{0}: no radio (RCP) for {1} min. Unplug the radio and plug it in again: the house restarts the border router when it is back"
+RADIO_BACK = "{0}: the radio is back"
+KICK_AFTER_S, KICK_GAP_S, KICK_MAX = 120, 300, 3   # a radio gone this long (the kernel's own tries take 2 min): its hub power-cycled, so often
 DEFAULTS = {"main": "", "slots": {}, "network": {"name": "Yashome", "channel": 15}, "names": {}, "labels": {}, "told": {},
             "routers": {}}
 # One router's settings (Settings -> Thread): what its installer and ctl.sh are given; a missing one has its default.
@@ -432,6 +436,36 @@ def _stuck(st: dict) -> str:
     return ""
 
 
+def _kick(r: dict, st: dict, old: dict, now: float) -> None:
+    """A nice!nano RCP hangs after a warm reboot of its computer until its power goes (07.11). ctl.sh kick power-cycles the
+    hub it sits behind (a dock): after KICK_AFTER_S without it, at most KICK_MAX times KICK_GAP_S apart; "none" (on a
+    root port or a first hub, a native router) is not asked again; ctl.sh seeing the radio again starts the count over.
+    The next check sees it back and restarts the router."""
+    st["kicks"], st["kicked"] = (0, None) if st["rcp"] or st["radio_here"] else (old.get("kicks") or 0, old.get("kicked"))
+    if not st["radio_gone"] or st["kicks"] >= KICK_MAX or now - st["radio_since"] < KICK_AFTER_S or now - (st["kicked"] or 0) < KICK_GAP_S:
+        return
+    st["kicks"], st["kicked"] = st["kicks"] + 1, now
+    try:
+        k = (_ctl(r, "kick", timeout=90).get("out") or {}).get("kick") or "?"
+    except HTTPException as e:
+        k = f"failed: {e.detail}"
+    core.log.warning(f"[thread] {r['name']}: its radio is gone; the power cycle of its hub, try {st['kicks']}: {k}")
+    if k == "none":
+        st["kicks"] = KICK_MAX
+
+
+def _tell_radio(r: dict, st: dict, old: dict, now: float) -> None:
+    """A radio gone NO_RADIO_TELL_S (it hangs after a warm reboot of its computer: nobody is at the plug): the owners hear
+    of it once (core.owner_notice), and once more when it answers again."""
+    st["radio_told"] = None if st["rcp"] else old.get("radio_told")
+    key = "thread." + re.sub(r"[^A-Za-z0-9_.-]", "_", str(r["id"]))[:40] + ".radio"
+    if st["radio_gone"] and not st["radio_told"] and now - st["radio_since"] >= NO_RADIO_TELL_S:
+        core.owner_notice(key, "Thread", RADIO_LOST, (r["name"], int((now - st["radio_since"]) / 60)))
+        st["radio_told"] = now
+    elif st["rcp"] and old.get("radio_told"):
+        core.owner_notice(key, "Thread", RADIO_BACK, (r["name"],))
+
+
 def _check_router(r: dict, now: float) -> dict:
     with _lock:
         old = dict(_routers.get(r["id"]) or {})
@@ -457,6 +491,12 @@ def _check_router(r: dict, now: float) -> dict:
     s = st.get("status") or {}
     # its radio is not on the computer (ctl.sh) and nothing answers for it: a restart cannot bring it back, the house waits
     st["radio_gone"] = s.get("radio") == "no" and not st["rcp"]
+    # since when it is gone; a check that cannot tell (the computer silent) keeps the count going; ctl.sh seeing it again
+    # (its agent not up yet) starts it over, as the RCP answering does
+    st["radio_here"] = s.get("radio") == "yes"
+    st["radio_since"] = None if st["rcp"] or st["radio_here"] else old.get("radio_since") or (now if st["radio_gone"] else None)
+    _kick(r, st, old, now)
+    _tell_radio(r, st, old, now)
     st["rest_down"] = None if st["rest"] else (old.get("rest_down") or now)
     # the REST does not answer but ctl.sh over ssh says the agent runs: the helper's tunnel (it comes back after a helper or
     # home restart), not the router - no restart for TUNNEL_CAP_S; longer than that the agent hangs: restart at once

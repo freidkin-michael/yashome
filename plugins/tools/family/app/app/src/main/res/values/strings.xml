@@ -134,6 +134,7 @@
     <string name="loc_later">Not now</string>
     <string name="bgloc_title">Read the Wi-Fi name in the background</string>
     <string name="bgloc_text">The house reads your Wi-Fi name whenever the phone talks to it, also when the app is closed. Android allows that only with the location access \"Allow all the time\". The location itself is never read or sent. You can decline: the house then tells home from away by the network address alone.</string>
+    <string name="ch_notice">House problems</string>
     <string name="ch_guest">Entry requests</string>
     <string name="guest_title">A browser asks to come in</string>
     <string name="guest_text">Code %1$s \u00b7 %2$s</string>

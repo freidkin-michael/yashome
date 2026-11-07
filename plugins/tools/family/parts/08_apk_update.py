@@ -116,6 +116,23 @@ def _guest_notify(req: dict) -> None:
 core.GUEST_NOTIFY.append(_guest_notify)
 
 
+def _notice_send(n: dict) -> None:
+    """Something the owners must hear of (core.owner_notice): every administrator's phone shows it, in the house's language;
+    a newer notice with the same key replaces the waiting one (and the one on the phone)."""
+    lang = core.house_lang()
+    args = n.get("args") or []
+    word = lambda s: re.sub(r"\{(\d+)\}", lambda m: args[int(m[1])] if int(m[1]) < len(args) else m[0], _ui.tr(s, lang))   # noqa: E731
+    cmd = {"cmd": "notice", "key": str(n.get("key") or "")[:64], "title": word(n.get("title") or "")[:80], "text": word(n.get("text") or "")[:300]}
+    _admin_send(cmd, lambda c: c.get("key") == cmd["key"])
+
+
+def _owner_notice(n: dict) -> None:
+    threading.Thread(target=_notice_send, args=(dict(n),), daemon=True, name="family-notice").start()
+
+
+core.OWNER_NOTICE.append(_owner_notice)
+
+
 _seen_warned: dict = {}
 
 

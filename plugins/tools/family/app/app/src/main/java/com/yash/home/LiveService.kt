@@ -124,6 +124,7 @@ class LiveService : Service() {
                     "stop" -> RingService.stop(this@LiveService)
                     "update" -> AppUpdate.start(this@LiveService, j)
                     "guest" -> GuestNotice.show(this@LiveService, j)
+                    "notice" -> Notice.show(this@LiveService, j)
                     "state" -> j.optJSONObject("values")?.let { WidgetState.apply(this@LiveService, it, j.optLong("t", 0L)) }
                 }
             }
