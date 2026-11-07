@@ -49,6 +49,21 @@ house's own computer is a computer like any other: the role goes there over ssh 
 `helper/roles/thread-remove.sh` takes the container, the folder and the module list away (a data folder of its own,
 `data_path`, stays).
 
+### A new firmware on the radio: `tools/rcp-uf2-flash.sh`
+
+`sudo sh tools/rcp-uf2-flash.sh <image.uf2> [radio by-id name]` on the router's computer (the docker router), for a nice!nano
+RCP whose firmware has the 1200-baud touch (ot-rcp USB guard, 07.11; an older one needs one double-tap of reset by hand). It
+stops the router, sets the radio's port to 1200 baud (the radio goes into its UF2 bootloader), checks the drive's
+`INFO_UF2.TXT` (an nRF52840 UF2 bootloader), copies the image, waits for the radio and starts the router again, also when a
+step failed or it was stopped (TERM, INT: exit 130). While it runs, `$OTBR_DIR/flashing` tells the house to leave that
+router alone (`ctl.sh status` `flashing=1`, for 10 min at most): no restart, no kick of its hub, no count of a gone radio;
+the row says "flashing its radio". No marker written, no flash (exit 2). Exit 0 flashed and back, 1 bad use, 2 no radio /
+no drive / not a UF2 bootloader / no marker, 3 the copy did not take, 4 not back in time.
+Its environment, each with a default for the docker router: `OTBR_DIR` (`/opt/yashome-thread`, where `entry.sh` names the
+radio and `flashing` goes), `BYID` (`/dev/serial/by-id`), `BYLABEL` (`/dev/disk/by-label`) and `UF2_LABEL` (`NICENANO`, the
+bootloader drive's label), `DRIVE_S` (30, seconds for the drive to come), `BACK_S` (60, for the radio to come back),
+`TMPDIR` (`/tmp`, where it mounts the drive). Tests set them to stubs.
+
 ### A native border router (no docker: LibreELEC)
 
 Where the probe sees the pinned native build (`/storage/otbr/bin/otbr-agent`, `thread_native=1`), the role install runs
