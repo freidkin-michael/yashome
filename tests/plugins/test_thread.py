@@ -454,6 +454,22 @@ def test_tx_power_and_nat64_follow_the_settings_and_a_restart(net):
     assert _asked(net, "nat64")[-1]["on"] is True
 
 
+def test_an_empty_tx_power_is_the_radio_s_own_nothing_is_asked_and_the_installer_gets_none(net):
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    net.otbrs[2].dataset, net.otbrs[2].state = NET_A, "router"
+    me.tick()
+    r = net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {"txpower": ""}}})
+    assert r.status_code == 200 and me.router_settings("bedroom")["txpower"] == ""
+    assert me.install_args("bedroom")["txpower"] == ""
+    net.status["192.0.2.33"].update(txpower="0")
+    before = len(_asked(net, "txpower"))
+    for x in me._routers.values():
+        x["status_ts"] = 0
+    me.tick()
+    assert len(_asked(net, "txpower")) == before
+    assert net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {"txpower": "x"}}}).status_code == 400
+
+
 def test_a_radio_that_caps_lower_is_asked_once_until_its_status_changes(net):
     net.status["192.0.2.33"]["txpower"] = "5"
     net.caps["192.0.2.33"] = 19
@@ -594,6 +610,14 @@ def test_a_split_network_warns_however_the_roles_fall(net, main, other):
     net.otbrs[2].partition = 2
     row = _leader_row(net, main, other)
     assert row["state"] == "warn" and "split" in row["detail"] and row["args"] == ["Dell", "Bedroom"]
+
+
+def test_a_router_on_another_dataset_is_no_split_its_own_row_says_what_to_do(net):
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    net.otbrs[2].dataset, net.otbrs[2].state, net.otbrs[2].partition = NET_B, "leader", 2
+    me.tick()
+    rows = {r["id"]: r for r in me._health()}
+    assert rows["thread:leader"]["state"] == "ok" and rows["thread:bedroom"]["detail"] == "on another Thread network"
 
 
 def test_a_router_out_of_the_network_is_no_split(net):

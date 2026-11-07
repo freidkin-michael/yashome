@@ -871,6 +871,22 @@ def test_low_memory_waits_for_both_readings(monkeypatch):
     assert [r["args"][2] for r in esp._health() if r["id"].startswith("panel-heap")] == ["49"]
 
 
+def test_a_panel_s_old_names_lose_their_accounts_and_a_full_disk_leaves_nothing_else_behind(house, monkeypatch):
+    me._layouts["p9"] = {"hw": "android", "w": 480, "h": 320, "widgets": [], "was": ["old1"]}
+    asked, cleared = [], []
+    real = core.use
+    def full(n):
+        asked.append(n)
+        raise OSError("no space")
+    monkeypatch.setattr(core, "use", lambda n: types.SimpleNamespace(revoke_panel=asked.append) if n == "pair" else real(n))
+    assert TestClient(core.app).delete("/api/panels/p9", headers=HOUSE).status_code == 200 and asked == ["p9", "old1"]
+    me._layouts["p9"] = {"hw": "android", "w": 480, "h": 320, "widgets": []}
+    monkeypatch.setattr(core, "use", lambda n: types.SimpleNamespace(revoke_panel=full) if n == "pair" else real(n))
+    monkeypatch.setattr(me, "_clear_retained", lambda name: cleared.append(name) or 0)
+    assert TestClient(core.app, raise_server_exceptions=False).delete("/api/panels/p9", headers=HOUSE).status_code == 500
+    assert cleared == ["p9"] and "p9" not in me._layouts
+
+
 def test_a_deleted_panel_takes_its_paired_account_along(house, monkeypatch):
     me._layouts["p9"] = {"hw": "onx35", "w": 480, "h": 320, "widgets": []}
     asked = []

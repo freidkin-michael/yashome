@@ -92,7 +92,7 @@
     "Model name": "Имя модели",
     "REST port": "Порт REST",
     "Log level": "Уровень журнала",
-    "TX power, dBm": "Мощность передатчика, дБм",
+    "TX power, dBm (empty: the radio's own)": "Мощность передатчика, дБм (пусто: как у радиомодуля)",
     "NAT64": "NAT64",
     "Leader weight": "Вес лидера",
     "the interface of the default route": "интерфейс маршрута по умолчанию",

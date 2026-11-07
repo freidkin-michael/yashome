@@ -126,9 +126,11 @@ def _router_field(k: str, v):
         lo, hi = ROUTER_INTS[k]
         if k == "leader_weight" and v is None:
             return None
+        if k == "txpower" and v == "":                 # the radio's own: the way out for a radio that refuses tx-power at its start
+            return ""
         if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi and not (k == "rest_port" and v == WEB_PORT):
             return v
-        raise ValueError(f"{k}: {lo}-{hi}" + (" or none (by its role)" if k == "leader_weight" else "")
+        raise ValueError(f"{k}: {lo}-{hi}" + (" or none (by its role)" if k == "leader_weight" else "") + (" or empty (the radio's own)" if k == "txpower" else "")
                          + (f", not {WEB_PORT} (its web page)" if k == "rest_port" else ""))
     raise ValueError(f"{k}: not a router setting")
 
@@ -396,7 +398,7 @@ def _run_settings(r: dict, st: dict, old: dict) -> None:
     nat64 = w["nat64"] and s.get("native") != "1"       # its first status: router_settings does not know it is native yet
     for key, want, arg in (("txpower", str(w["txpower"]), {"dbm": w["txpower"]}), ("nat64", "on" if nat64 else "off", {"on": nat64})):
         have = s.get(key)
-        if have in (None, "") or have == want:
+        if have in (None, "") or have == want or want == "":
             asked.pop(key, None)
             continue
         if asked.get(key) == [want, have]:
@@ -1137,7 +1139,8 @@ def _leader_row(main: dict, routers: list) -> dict:
                                "Thread keeps its leader while the network holds; the weight counts only if the network splits or the leader goes away",
                                (main["name"],), link="thread")
     mine = _partition(main)
-    apart = [r["name"] for r in routers if mine is not None and _partition(r) not in (None, mine)]
+    # a router on another dataset is no split: it never joins again, and its own row says what to do
+    apart = [r["name"] for r in routers if mine is not None and r.get("net") != "other" and _partition(r) not in (None, mine)]
     if apart:
         return core.health_row("thread:leader", "warn", "Thread leader", "the network is split: {1} apart from the main border router {0}",
                                "A split usually joins again by itself; if it stays, look at the radios and the channel",

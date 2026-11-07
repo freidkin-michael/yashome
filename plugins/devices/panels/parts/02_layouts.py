@@ -308,7 +308,7 @@ def delete_panel(name: str, request: Request):
     core.house_token_only(request)
     with _lock:
         _need(name)
-        _layouts.pop(name)
+        was = _layouts.pop(name).get("was") or []
         _save_layouts()
         db = _pair_load(PAIR_DB, {})
         gone = sorted(k for k, d in db.items() if isinstance(d, dict) and d.get("panel") == name)
@@ -320,14 +320,15 @@ def delete_panel(name: str, request: Request):
     if _esp._jobs.pop(name, None) is not None:
         _esp._save_jobs()
     _esp._drop_account(name)
-    pm = core.use("pair")
-    if pm is not None:
-        pm.revoke_panel(name)
     keys = _esp._keys()
     if keys.pop(name, None) is not None:
         _esp._save_keys(keys)
     _AWAY.pop(name, None)
     cleared = _clear_retained(name)
+    pm = core.use("pair")
+    if pm is not None:                                # last: a full disk here leaves nothing else behind
+        for n in [name, *was]:                        # a renamed panel's account has its old name
+            pm.revoke_panel(n)
     core.log.info(f"[panels] deleted {name}: unpaired {gone or '-'}, retained {cleared}")
     return {"ok": True, "deleted": name, "unpaired": gone, "retained_cleared": cleared}
 

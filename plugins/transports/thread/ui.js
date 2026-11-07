@@ -27,18 +27,18 @@
   // last three the house applies itself. A setting the router cannot change (settings.fixed: {key: why}) shows why, read-only.
   const FIELDS = [['backbone', 'LAN interface', 'text'], ['trel', 'TREL interface', 'text'], ['data_path', 'Data folder', 'text'],
     ['vendor', 'Vendor name', 'text'], ['model', 'Model name', 'text'], ['rest_port', 'REST port', 'number'], ['debug', 'Log level', 'level'],
-    ['txpower', 'TX power, dBm', 'number'], ['nat64', 'NAT64', 'check'], ['leader_weight', 'Leader weight', 'number']];
+    ['txpower', 'TX power, dBm (empty: the radio\'s own)', 'blank'], ['nat64', 'NAT64', 'check'], ['leader_weight', 'Leader weight', 'number']];
   const REINSTALL = ['backbone', 'trel', 'data_path', 'vendor', 'model', 'rest_port', 'debug'];
   const DEFAULT_EMPTY = {backbone: 'the interface of the default route', trel: 'the LAN interface', data_path: 'the folder of the role'};
-  const fieldVal = (el, kind) => kind === 'check' ? el.checked : kind === 'number' || kind === 'level'
-    ? (el.value.trim() === '' ? null : Number(el.value)) : el.value.trim();
+  const fieldVal = (el, kind) => kind === 'check' ? el.checked : kind === 'blank' ? (el.value.trim() === '' ? '' : Number(el.value))
+    : kind === 'number' || kind === 'level' ? (el.value.trim() === '' ? null : Number(el.value)) : el.value.trim();
   const routerForm = (box, r, redraw) => {
     const w = r.settings, inst = w.installed || {}, fixed = w.fixed || {};
     const shown = (k, v) => v === null || v === undefined || v === '' ? '' : String(v);
     const off = k => fixed[k] ? ' disabled' : '';
     const input = ([k, , kind]) => kind === 'check' ? `<input type="checkbox" data-f="${k}"${w[k] ? ' checked' : ''}${off(k)}>`
       : kind === 'level' ? `<select data-f="${k}"${off(k)}>${[0, 1, 2, 3, 4, 5, 6, 7].map(n => `<option${n === w[k] ? ' selected' : ''}>${n}</option>`).join('')}</select>`
-      : `<input data-f="${k}" type="${kind}" value="${esc(shown(k, w[k]))}" style="width:180px"${off(k)}${
+      : `<input data-f="${k}" type="${kind === 'blank' ? 'number' : kind}" value="${esc(shown(k, w[k]))}" style="width:180px"${off(k)}${
           DEFAULT_EMPTY[k] ? ` placeholder="${esc(i18n(DEFAULT_EMPTY[k]))}"` : ''}>`;
     const row = f => {
       const [k, label] = f, re = REINSTALL.includes(k), has = Object.prototype.hasOwnProperty.call(inst, k);

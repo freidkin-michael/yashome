@@ -81,7 +81,7 @@ D-Bus, web, NAT64 or a compiled-in path; it is copied to `/storage/otbr/bin` by 
 | `vendor`, `model` | `OpenThread`, `BorderRouter` | 1-24 of `A-Z a-z 0-9 . _ : + -` (OTBR's longest is 24); fixed on a router whose agent has them built in (below) |
 | `rest_port` | 8081 | its REST port on its loopback, 1024-65535, not 8089 (its web page) |
 | `debug` | 5 | the agent's log level 0-7 (5: notice and worse) |
-| `txpower` | 20 | dBm, -40 to 30 (20: radios at their most: an EFR32 RCP caps a higher ask at 20, a far one falls back to 5; an nRF52840 RCP keeps the number and sends at its own top, +8) |
+| `txpower` | 20 | empty: the radio's own, nothing is asked of it (the way out for a radio that refuses `tx-power` at its start: save it empty and install again); else dBm, -40 to 30 (20: radios at their most: an EFR32 RCP caps a higher ask at 20, a far one falls back to 5; an nRF52840 RCP keeps the number and sends at its own top, +8) |
 | `nat64` | true | NAT64 on that router (a native router: false and fixed, `router_settings(id)["fixed"]` says why) |
 | `leader_weight` | none | 0-255; none: 255 for the main router, 64 for the others |
 
