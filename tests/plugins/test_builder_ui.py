@@ -123,6 +123,29 @@ async def _pages(ev, press, swipe):
     r["corner"] = await ev("""(() => { const was = layout, hw = panelHw[curPanel], a = {x: 10, y: 10, w: 50, h: 50};
       layout = [a, {...a, x: 300}, {...a, y: 200}]; panelHw[curPanel] = 'android'; const android = inCorner();
       panelHw[curPanel] = 'onx35'; const esp = inCorner(); layout = was; panelHw[curPanel] = hw; return JSON.stringify({android, esp}); })()""")
+    r["corner_keep"] = await ev("""(() => { const was = layout, hw = panelHw[curPanel], wasH = curH, wasW = curW;
+      panelHw[curPanel] = 'android'; layout = []; paintBand();
+      const band = document.getElementById('cornerBand'), bb = band.getBoundingClientRect();
+      const drawn = {hidden: band.hidden, w: Math.round(bb.width / SCALE), h: Math.round(bb.height / SCALE), left: Math.round(bb.left - document.getElementById('statusBand').getBoundingClientRect().left)};   // the stage's border: as the band
+      const a = {x: 10, y: 50, w: 100, h: 40}; belowStatus(a);
+      const tall = {x: 10, y: 50, w: 100, h: curH - 60}; clearCorner(tall);
+      const right = {x: 300, y: 50, w: 100, h: 40}; belowStatus(right); const top = statusTop();
+      const spot = freeSpot(100, 40);
+      const near = {id: 'nz', type: 'label', x: 10, y: 120, w: 100, h: 40}, side = {id: 'sz', type: 'label', x: 240, y: 80, w: 100, h: 40};
+      layout = [near, side]; const key = (id, k) => { sel = id; document.dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true})); };
+      key('nz', 'ArrowUp'); key('sz', 'ArrowLeft'); key('nz', 'ArrowDown');
+      const nudged = [near.y, side.x];
+      const typed = {id: 'tz', type: 'label', x: 10, y: 300, w: 100, h: 40}; layout = [typed]; selectWidget('tz');
+      const fx = document.getElementById('px'), fy = document.getElementById('py'), seen = [];
+      for (const v of ['3', '30']) { fy.value = v; fy.dispatchEvent(new Event('input')); seen.push([typed.x, typed.y]); }
+      fy.value = '50'; fy.dispatchEvent(new Event('input')); seen.push([typed.x, typed.y]);
+      fy.dispatchEvent(new Event('change')); const changed = [typed.x, typed.y, +fy.value];
+      typed.y = 300; selectWidget('tz'); fx.value = '300'; fx.dispatchEvent(new Event('input')); fy.value = '50'; fy.dispatchEvent(new Event('input'));
+      fy.dispatchEvent(new Event('change')); const clear = [typed.x, typed.y];
+      panelHw[curPanel] = 'onx35'; paintBand(); const espHidden = document.getElementById('cornerBand').hidden;
+      const e = {x: 10, y: 50, w: 100, h: 40}; belowStatus(e);
+      layout = was; panelHw[curPanel] = hw; sel = null; paintBand();
+      return JSON.stringify({drawn, a: [a.x, a.y], tall: [tall.x, tall.y], right: [right.x, right.y], top, spot, seen, changed, clear, nudged, espHidden, esp: [e.x, e.y]}); })()""")
     return r
 
 
@@ -314,6 +337,13 @@ def test_touch_adds_and_drags_and_a_phone_hears_it_is_cramped(monkeypatch):
         assert p["tab_through_field"] == {"cur": names[2], "field": False} and p["bin_through_field"] is False, p
         assert p["next_name_free"]["free"] is True, p
         assert p["corner"] == {"android": 1, "esp": 0}, p
+        k = p["corner_keep"]                                                   # the launcher's corner is part of the top band
+        assert k["drawn"] == {"hidden": False, "w": 240, "h": 120, "left": 0} and k["espHidden"] is True, k
+        assert k["a"] == [10, 120] and k["tall"][0] == 240 and k["right"] == [300, max(50, k["top"])], k
+        assert not (k["spot"][0] < 240 and k["spot"][1] < 120) and k["nudged"] == [121, 240] and k["esp"] == [10, 50], k
+        t = k["top"]                                                          # typing moves it nowhere but below the status row
+        assert k["seen"] == [[10, max(3, t)], [10, max(30, t)], [10, max(50, t)]] and k["changed"] == [10, 120, 120], k
+        assert k["clear"] == [300, max(50, t)], k                              # right of the corner: stays where it was typed
         assert p["deleted"]["pages"] == [names[2], names[1]] and p["deleted"]["n"] > 0, p
         assert p["undone"] == {"pages": [names[2], "Kitchen", names[1]], "n": 0, "cur": "Kitchen"}, p
         assert p["last"]["pages"] == [] and p["last"]["sent"] == [] and not any(p["last"]["of"].values()), p

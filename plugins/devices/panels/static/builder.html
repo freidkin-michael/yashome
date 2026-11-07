@@ -53,6 +53,9 @@
   #statusBand { position:absolute; left:0; right:0; top:0; display:flex; align-items:center; justify-content:center; overflow:hidden; white-space:nowrap;
     font-size:12px; color:var(--mut); background:var(--panel); border-bottom:1px dashed var(--line); pointer-events:none; }
   #statusBand[hidden] { display:none; }
+  #cornerBand { position:absolute; left:0; top:0; display:flex; align-items:center; justify-content:center; text-align:center; overflow:hidden;
+    font-size:11px; color:var(--mut); background:var(--panel); border-right:1px dashed var(--line); border-bottom:1px dashed var(--line); pointer-events:none; }
+  #cornerBand[hidden] { display:none; }
   .w { position:absolute; overflow:hidden; cursor:move; border:1px solid transparent; display:flex; align-items:center; justify-content:center; user-select:none; }
   .w.sel { outline:2px solid var(--acc2); outline-offset:-1px; z-index:5; }
   /* on a switched-on tile the fill has the accent colour, so the selection outline turns dark */
@@ -276,13 +279,29 @@ function fitStage(){
 }
 // the top of the panel is its status bar (view.html #st and #brand; gen.py st_wifi and brand_ic, RESET_BTN high): widgets start below it
 function statusTop(){ return isKnob() ? 0 : panelHw[curPanel]==='android' ? brandCorner() : 36; }
-// a widget that was moved: all of it below the status bar, inside the panel
-function belowStatus(w){ const t=statusTop(); w.h=Math.min(w.h,curH-t); w.y=Math.max(t,Math.min(curH-w.h,w.y)); }
+// The launcher's TapCorner (Android) lies over the page's top-left: 240x120 real pixels take every tap there (Launcher.java).
+// The builder knows no tablet's density, so it counts in canvas pixels: exact at one pixel a point, too wide on a denser
+// screen, which only keeps widgets further out than they need. It is part of the top band: drawn, and no widget sits in it.
+const CORNER = {w: 240, h: 120};
+const cornerOn = () => panelHw[curPanel]==='android';
+const inCornerBox = (x,y,w,h) => cornerOn() && x < CORNER.w && y < CORNER.h && x + w > 0 && y + h > 0;
+// a widget in the corner goes below it, or right of it when it is too tall for that
+function clearCorner(w){
+  if(!inCornerBox(w.x, w.y, w.w, w.h)) return;
+  if(CORNER.h + w.h <= curH) w.y = CORNER.h; else if(CORNER.w + w.w <= curW) w.x = CORNER.w;
+}
+// a widget that was moved: all of it below the status bar and out of the launcher's corner, inside the panel
+function belowStatus(w){ const t=statusTop(); w.h=Math.min(w.h,curH-t); w.y=Math.max(t,Math.min(curH-w.h,w.y)); clearCorner(w); }
 function paintBand(){
   let b = document.getElementById('statusBand');
   if(!b){ b = document.createElement('div'); b.id = 'statusBand'; stage.prepend(b); }
   const top = statusTop();
   b.hidden = !top; b.style.height = (top*SCALE)+'px'; b.textContent = T('Status bar: no widgets here');
+  let c = document.getElementById('cornerBand');
+  if(!c){ c = document.createElement('div'); c.id = 'cornerBand'; stage.prepend(c); }
+  c.hidden = !cornerOn();
+  c.style.width = (Math.min(CORNER.w, curW)*SCALE)+'px'; c.style.height = (Math.min(CORNER.h, curH)*SCALE)+'px';
+  c.textContent = T('Launcher corner: no widgets here');
 }
 function gridStep(){ return Math.max(2, Math.min(100, +document.getElementById('gridStep').value||10)); }
 function paintGrid(){
@@ -863,11 +882,13 @@ function addWidget(type){
 const brandCorner = () => Math.round(Math.max(14, curH / 26) * 1.6) + 4;   // the view's icon and its margin
 function freeSpot(ww, hh){
   const st = gridStep(), C = statusTop();
-  const here = shown(), hit = (x,y)=> here.some(o=> x<o.x+o.w && o.x<x+ww && y<o.y+o.h && o.y<y+hh);
+  const here = shown(), hit = (x,y)=> inCornerBox(x,y,ww,hh) || here.some(o=> x<o.x+o.w && o.x<x+ww && y<o.y+o.h && o.y<y+hh);
   for(let y=Math.ceil(C/st)*st; y+hh<=curH; y+=st) for(let x=st; x+ww<=curW; x+=st) if(!hit(x,y)) return [x,y];
   let x=st, y=C;
   while(here.some(o=> o.x===x && o.y===y) && x+20+ww<=curW && y+20+hh<=curH){ x+=20; y+=20; }
-  return [Math.max(0, Math.min(curW-ww, x)), Math.max(C, Math.min(curH-hh, y))];
+  const spot = {x: Math.max(0, Math.min(curW-ww, x)), y: Math.max(C, Math.min(curH-hh, y)), w: ww, h: hh};
+  clearCorner(spot);
+  return [spot.x, spot.y];
 }
 
 function rowBindLabel(w){
@@ -1115,7 +1136,13 @@ function onDrag(e){
   else { drag.w.x=snap(drag.ox+dx); drag.w.y=Math.abs(dy)<3 ? drag.oy : Math.max(statusTop(),snap(drag.oy+dy)); }   // a click's jitter moves nothing
   positionEl(drag.el,drag.w); if(drag.w.id===sel) syncProps();
 }
-function endDrag(e){ if(!drag) return; drag.el.removeEventListener('pointermove',onDrag); drag.el.removeEventListener('pointerup',endDrag); drag=null; commit(); }
+function endDrag(e){
+  if(!drag) return;
+  drag.el.removeEventListener('pointermove',onDrag); drag.el.removeEventListener('pointerup',endDrag);
+  const w = drag.w, el = drag.el; drag = null;
+  clearCorner(w); positionEl(el, w); if(w.id===sel) syncProps();   // dropped in the launcher's corner: put just out of it
+  commit();
+}
 function positionEl(el,w){ el.style.left=(w.x*SCALE)+'px'; el.style.top=(w.y*SCALE)+'px'; el.style.width=(w.w*SCALE)+'px'; el.style.height=(w.h*SCALE)+'px'; }
 
 function selectWidget(id){
@@ -1181,8 +1208,13 @@ document.getElementById('pcam').onchange=()=>{
 };
 document.getElementById('prcv').onchange=()=>{ const w=cur(); if(!w) return; w.receiver=document.getElementById('prcv').value; render(); commit(); };
 document.getElementById('pwmode').onchange=()=>{ const w=cur(); if(!w) return; w.mode=document.getElementById('pwmode').value; render(); commit(); };
-['px','py','pw','ph'].forEach(id=> document.getElementById(id).oninput=()=>{ const w=cur(); if(!w) return; w.x=+px.value;if(id==='py') w.y=Math.max(statusTop(),+py.value);w.w=+pw.value;w.h=+ph.value; render(); });
-document.getElementById('py').onchange=syncProps;     // a typed y in the status bar: the box shows where it went
+['px','py','pw','ph'].forEach(id=>{
+  const f=document.getElementById(id);
+  f.oninput=()=>{ const w=cur(); if(!w) return; w.x=+px.value;if(id==='py') w.y=Math.max(statusTop(),+py.value);w.w=+pw.value;w.h=+ph.value; render(); };
+  // out of the launcher's corner once the number is in (change), never while it is typed: 3, 30, 300 must not move it on the way
+  // a typed y in the status bar: the box shows where it went (syncProps)
+  f.onchange=()=>{ const w=cur(); if(!w) return; const x=w.x, y=w.y; clearCorner(w); if(w.x!==x || w.y!==y) render(); syncProps(); };
+});
 ptext.oninput=()=>{ const w=cur(); if(w){ w.text=ptext.value; render(); } };
 pfit.onchange=()=>{ const w=cur(); if(w){ w.fit=pfit.checked; psize.disabled=pfit.checked; render(); } };
 psize.oninput=()=>{ const w=cur(); if(!w) return; const mx=FONT_MAX(w); let v=+psize.value; if(v>mx){ v=mx; psize.value=mx; } if(v>0) w.size=v; else delete w.size; render(); };
@@ -1548,9 +1580,10 @@ document.addEventListener('keydown',e=>{
       return;
     }
     const w=cur(); if(!w) return;
-    const s=e.shiftKey?gridStep():1;
+    const s=e.shiftKey?gridStep():1, ox=w.x, oy=w.y;
     w.x=Math.round(w.x+NUDGE[e.key][0]*s);
     w.y=Math.max(statusTop(),Math.round(w.y+NUDGE[e.key][1]*s));
+    if(inCornerBox(w.x,w.y,w.w,w.h) && !inCornerBox(ox,oy,w.w,w.h)){ w.x=ox; w.y=oy; }   // an arrow stops at the launcher's corner
     render(); syncProps(); commitSoon();   // key auto-repeat = one history step
   }
 });
@@ -1574,9 +1607,8 @@ for(const id of ['panelW','panelH','panelRot','panelTitle','barTm'])
   document.getElementById(id).addEventListener('change',()=>setDirty(true));
 stage.addEventListener('pointerdown',e=>{ if(e.target===stage) selectWidget(null); });
 
-// The launcher's TapCorner lies over the page's top-left: 240x120 real pixels. The builder knows no tablet's density, so it
-// counts in canvas pixels: exact at one pixel a point, too wide on a denser screen, which only warns of more than there is
-const inCorner=()=>panelHw[curPanel]==='android' ? layout.filter(w=>w.x<240 && w.y<120).length : 0;
+// an older layout may still have widgets in the launcher's corner: Save says how many
+const inCorner=()=>layout.filter(w=>inCornerBox(w.x, w.y, w.w, w.h)).length;
 document.getElementById('save').onclick=async()=>{
   if(!curPanel){ setStatus(T('Pick or create a panel first'),true); return; }
   if(panelHw[curPanel]!=='android' && JSON.stringify(layout).includes('$')){ setStatus(T('A text on this screen cannot hold $'),true); return; }
