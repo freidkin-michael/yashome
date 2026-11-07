@@ -22,8 +22,6 @@ _KNOB_HWS = {k for k, v in _HW.items() if v["kind"] == "list"}
 _KNOB_WIDGETS = {"toggle", "dimmer", "climate"}
 _KNOB_ONLY = {"climate"}
 _KNOB_MAX_ROWS = 4
-_ANDROID_PAGES_MAX = 3       # an ESP board's limit is its profile's pages_max; each rises only with the renderer of its pages
-_PAGE_NAME_MAX = 16
 _WIDGET_TYPES = {"clock", "date", "temp", "label", "toggle", "dimmer", "button", "sensor",
                  "camera", "voice", "climate", "weather", "ac", "remote", "touchmouse"}
 _ANDROID_ONLY = {"camera", "voice", "touchmouse"}
@@ -82,13 +80,13 @@ def list_panels():
 
 @core.app.get("/api/panels/hw")
 def list_hw():
-    return [{"hw": k, **v} for k, v in _HW.items()]
+    return [{"hw": k, **v, "pages_max": _pages_max(k), "page_rules": _pages().RULES} for k, v in _HW.items()]
 
 
 @core.app.get("/api/panels/{name}/layout")
 def get_layout(name: str):
     with _lock:
-        return _need(_resolve(name))
+        return {**_need(_resolve(name)), "page_rules": _pages().RULES}     # view.html turns pages by the engine's rules
 
 
 class BarItem(core.Body):
@@ -116,43 +114,29 @@ class LayoutBody(core.Body):
     pages: Optional[list] = None       # one page or none is no pages at all; None on a panel with pages: an old builder tab, refused
 
 
+def _pages():
+    """The one page engine of every panel (firmware/page_engine.py): limit, idle, swipe, names; _esp comes in 07_views."""
+    return _esp.gen.pages
+
+
 def _pages_max(hw: str) -> int:
-    return _ANDROID_PAGES_MAX if hw == "android" else _HW.get(hw, {}).get("pages_max", 1)
+    return _pages().pages_max("android" if hw == "android" else _HW.get(hw, {}).get("kind", ""))
 
 
 def _clean_pages(pages: list, hw: str) -> list:
-    """The [{id, name}] of a request, checked, names trimmed."""
-    most = _pages_max(hw)
-    if len(pages) > most:
-        raise HTTPException(400, f"this panel takes at most {most} page(s)")
-    out = []
-    for p in pages:
-        pid, pname = (p.get("id"), p.get("name")) if isinstance(p, dict) else (None, None)
-        if not (isinstance(pid, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,16}", pid)):
-            raise HTTPException(400, "page id: 1-16 latin letters, digits, - or _")
-        pname = pname.strip() if isinstance(pname, str) else ""
-        if not 0 < len(pname) <= _PAGE_NAME_MAX or not pname.isprintable():
-            raise HTTPException(400, f"page name: 1-{_PAGE_NAME_MAX} printable characters")
-        if "$" in pname and hw != "android":          # ESPHome would put its own value there, it has no way to escape one
-            raise HTTPException(400, "page name: no $ on an ESP screen")
-        if hw != "android" and not _esp.gen.PAGE_NAME_LETTERS.fullmatch(pname):     # the font has no such letter: the build fails
-            raise HTTPException(400, "page name: a letter the ESP screen's font does not have")
-        out.append({"id": pid, "name": pname})
-    if len({p["id"] for p in out}) != len(out) or len({p["name"].casefold() for p in out}) != len(out):
-        raise HTTPException(400, "page id or name duplicated")
-    return out
+    """The [{id, name}] of a request, checked by the page engine, names trimmed."""
+    try:
+        return _pages().clean(pages, "android" if hw == "android" else _HW.get(hw, {}).get("kind", ""),
+                            None if hw == "android" else _esp.gen.PAGE_NAME_LETTERS)
+    except _pages().PageError as e:
+        raise HTTPException(400, str(e)) from None
 
 
 def _on_pages(widgets: list, pages: list) -> list:
-    """Every widget's `page` is one of pages (none = the first page), or a 400: a widget is never dropped or moved here.
-    Fewer than 2 pages are stored as no pages, so such a panel's layout and firmware stay what they were: `page` goes."""
-    ids = {p["id"] for p in pages}
-    for w in widgets:
-        if "page" in w and not (isinstance(w["page"], str) and w["page"] in ids):
-            raise HTTPException(400, f"widget {w.get('id')}: page is not on this panel")
-    if len(pages) > 1:
-        return widgets
-    return [{k: v for k, v in w.items() if k != "page"} for w in widgets]
+    try:
+        return _pages().on_pages(widgets, pages)
+    except _pages().PageError as e:
+        raise HTTPException(400, str(e)) from None
 
 
 def _strings(v):

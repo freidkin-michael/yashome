@@ -23,6 +23,9 @@ from pathlib import Path
 import yaml
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import page_engine as pages  # noqa: E402  the one page engine of every panel (page_engine.py, next to this file)
 PROFILES_DIR = HERE.parent / "profiles"
 ICONS_DIR = HERE / "icons"
 
@@ -160,11 +163,9 @@ for _t in STRINGS.values():
 
 RESET_BTN = (0, 0, 36, 36)      # hold the brand icon RESET_HOLD_S s -> factory reset
 RESET_HOLD_S = 10
-PAGE_IDLE_MS = 120000           # 2+ pages: this long without a touch brings the first page back
 PAGE_NAMES_X = RESET_BTN[2] + 4     # the names start right of the brand icon's hold zone...
 STATUS_W = 140                  # ...and end left of Wi-Fi at 100 %, the link dot and the motion dot
 SWIPE_TOP = 40                  # 2+ pages: a swipe from below the status row turns the page...
-SWIPE_PART = 8                  # ...over this part of the screen's width (LVGL takes at most 255 px)
 PAGE_CHAR_PX = 11               # Roboto 500 at 20 px: Latin and Cyrillic words measured 9.7-11.1 px a letter
 PAGE_NAME_LETTERS = re.compile("[ -~\u00a0-\u017f\u0391-\u03a1\u03a3-\u03ce\u0400-\u0486\u0488-\u0513"     # i18n
                                "\u2013\u2014\u2018-\u201e\u2022\u2026\u20ac\u2116]*")     # i18n: all in Roboto, read from its cmap
@@ -923,7 +924,7 @@ GEN_KEYS = {"substitutions", "esphome", "logger", "button", "script", "ota", "wi
             "safe_mode", "globals", "debug", "sensor", "mqtt", "text_sensor", "time", "font", "image",
             "i2c", "binary_sensor", "lvgl", "interval", "touchscreen", "api"}
 LIST_KEYS = ("i2c", "sensor", "binary_sensor", "interval")
-PROFILE_KEYS = {"label", "kind", "chip", "native", "rotation", "console", "lvgl_buffer", "can", "pages_max",
+PROFILE_KEYS = {"label", "kind", "chip", "native", "rotation", "console", "lvgl_buffer", "can",
                 "yaml", "lists", "touch", "options"}
 
 
@@ -949,9 +950,6 @@ def load_profile(hw):
     unknown = set(prof) - PROFILE_KEYS
     if unknown:
         raise ValueError(f"profile {hw}: unknown keys {sorted(unknown)}")
-    pm = prof.get("pages_max", 1)
-    if isinstance(pm, bool) or not isinstance(pm, int) or pm < 1:
-        raise ValueError(f"profile {hw}: pages_max must be an int of at least 1")
     if prof["kind"] != "canvas":
         raise ValueError(f"profile {hw}: kind {prof['kind']!r} is not supported by this generator (needs canvas)")
     nat = prof["native"]
@@ -980,7 +978,8 @@ def _knob():
 
 
 def profiles():
-    """{hw: {label, kind, chip, w, h, can, pages_max}} for every profile; w/h at the default rotation, no pages_max = 1."""
+    """{hw: {label, kind, chip, w, h, can, pages_max}} for every profile; w/h at the default rotation; pages_max from the
+    page engine (page_engine.py) by the profile's kind: no board has a number of its own."""
     out = {}
     for hw in list_profiles():
         prof = load_profile(hw)
@@ -988,7 +987,7 @@ def profiles():
         if int(prof.get("rotation") or 0) % 180 == 90:
             nw, nh = nh, nw
         out[hw] = {"label": prof["label"], "kind": prof["kind"], "chip": prof.get("chip"), "w": nw, "h": nh,
-                   "can": list(prof.get("can") or []), "pages_max": prof.get("pages_max", 1)}
+                   "can": list(prof.get("can") or []), "pages_max": pages.pages_max(prof["kind"])}
     return out
 
 
@@ -1887,9 +1886,7 @@ def _page_names(g, pad):
             g.A(pad + ln)
 
 
-def swipe_px(w):
-    """How far a finger goes across a screen w wide to turn the page."""
-    return min(255, w // SWIPE_PART)
+swipe_px = pages.swipe_px
 
 
 def _page_swipes(g, n):
@@ -1908,7 +1905,7 @@ def _page_swipes(g, n):
                    "          lv_point_t p;",
                    "          lv_indev_get_point(in, &p);",
                    "          int dx = p.x - id(g_sw_x), dy = p.y - id(g_sw_y);",
-                   f"          if (!id(g_sw_ok) || {far % swipe_px(g.W)} || abs(dx) < 2 * abs(dy)) return false;",
+                   f"          if (!id(g_sw_ok) || {far % swipe_px(g.W)} || abs(dx) < %d * abs(dy)) return false;" % pages.RULES["swipe_ratio"],
                    "          lv_indev_wait_release(in);",
                    "          id(g_touch_t) = millis();",
                    "          return true;",
@@ -2021,7 +2018,7 @@ def _lvgl(g):
         A("    then:")
         A("      - if:")
         A("          condition:")
-        A(f"            lambda: 'return id(g_page) != 1 && millis() - id(g_touch_t) > {PAGE_IDLE_MS};'")
+        A(f"            lambda: 'return id(g_page) != 1 && millis() - id(g_touch_t) > {pages.RULES["idle_ms"]};'")
         A("          then:")
         A("            - lvgl.page.show: main_page")
         A("            - lambda: 'id(g_page) = 1;'")

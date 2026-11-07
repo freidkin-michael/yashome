@@ -346,9 +346,13 @@ function devStatus() {
   return DEV;
 }
 // ---- pages: the panel shows one page at a time and comes back to the first by itself. One page or none: nothing here shows.
-const PAGE_IDLE_MS = 120000, CORNER_PX = 240;   // CORNER_PX: the launcher's TapCorner, real pixels: a name there would never get its tap
+// The rules are the house's page engine's (firmware/page_engine.py, the same for the ESP screens), in the layout as page_rules;
+// these stand in only until the first layout came.
+const CORNER_PX = 240;   // CORNER_PX: the launcher's TapCorner, real pixels: a name there would never get its tap
+let RULES = {idle_ms: 120000, swipe_part: 8, swipe_ratio: 2, swipe_ms: 1000};
 let PAGES = [], curPage = null, lastTouch = Date.now();
 function setPages(o) {
+  if (o.page_rules) RULES = Object.assign({}, RULES, o.page_rules);
   PAGES = o.pages && o.pages.length > 1 ? o.pages : [];
   if (!PAGES.some(p => p.id === curPage)) curPage = PAGES.length ? PAGES[0].id : null;
 }
@@ -362,15 +366,15 @@ function showPage(id) {
 }
 for (const n of ['pointerdown', 'touchstart', 'keydown']) document.addEventListener(n, () => { lastTouch = Date.now(); }, true);
 function backToFirst() {
-  if (!PAGES.length || curPage === PAGES[0].id || Date.now() - lastTouch < PAGE_IDLE_MS) return;
+  if (!PAGES.length || curPage === PAGES[0].id || Date.now() - lastTouch < RULES.idle_ms) return;
   showPage(PAGES[0].id);
 }
 // A horizontal swipe turns the page: to the left the next one, to the right the one before; it stops at the first and the last.
-// Over an eighth of the width, at least twice as far across as up or down, one finger, within a second. Not from what takes a
+// By the engine's rules (an eighth of the width, twice as far across as up or down, within a second), one finger. Not from what takes a
 // drag or a touch of its own (the AC slider, a dimmer, a camera, a touch mouse, the status line) nor from the launcher's corner.
-const SWIPE_MS = 1000, NOSWIPE = 'input, textarea, select, .nosw, .tmw, #st';
+const NOSWIPE = 'input, textarea, select, .nosw, .tmw, #st';
 function swipeTo(ids, cur, dx, dy, width) {
-  if (ids.length < 2 || Math.abs(dx) < width / 8 || Math.abs(dx) < 2 * Math.abs(dy)) return null;
+  if (ids.length < 2 || Math.abs(dx) < width / RULES.swipe_part || Math.abs(dx) < RULES.swipe_ratio * Math.abs(dy)) return null;
   const i = ids.indexOf(cur) + (dx < 0 ? 1 : -1);
   return i >= 0 && i < ids.length ? ids[i] : null;
 }
@@ -385,7 +389,7 @@ document.addEventListener('touchmove', e => { if (e.touches.length > 1) swipe = 
 document.addEventListener('touchcancel', () => { swipe = null; }, {passive: true});
 document.addEventListener('touchend', e => {
   const s = swipe; swipe = null;
-  if (!s || e.touches.length || Date.now() - s.t > SWIPE_MS) return;
+  if (!s || e.touches.length || Date.now() - s.t > RULES.swipe_ms) return;
   const t = e.changedTouches[0], to = swipeTo(PAGES.map(p => p.id), curPage, t.clientX - s.x, t.clientY - s.y, innerWidth);
   if (to === null) return;
   swipeEat = Date.now() + 1000;                   // the tile the finger left from takes no tap from this touch

@@ -6,7 +6,6 @@ rotation: 0
 console: USB_SERIAL_JTAG
 lvgl_buffer: 10%
 can: []
-pages_max: 3
 
 yaml: |
   esp32:

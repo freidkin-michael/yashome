@@ -276,9 +276,13 @@ put every widget on the first page. The builder always sends `pages`. Where the 
 tap opens a page, a tap on the open one renames it, a drag reorders, + adds, the bin deletes the page with its widgets (a second
 tap within 5 s confirms; Undo brings them back), the widget's Page field moves it. With 2+ pages every widget carries its `page`,
 so a reorder moves none. The
-limit is `pages_max`: an ESP board's profile (none = 1), `_ANDROID_PAGES_MAX` for Android. It stays 1 until that panel's renderer
-draws pages, because a renderer that does not know them shows every widget on one screen: Android and both ESP screens take 3 (the 7 in
-proved with 2 pages on the wall 07.11, after the 3.5 in: a page costs about 1000 B of heap and 2 KB of the largest block), the knob 1.
+limit and every other page rule come from ONE page engine, `firmware/page_engine.py` (Michael 07.11: one mechanism, not one per
+panel): `RULES` = the limit (3), the idle time that brings the first page back (2 min), what a swipe is (1/8 of the width, twice
+as far across as up or down, within 1 s on Android), the name length; `clean()` and `on_pages()` check a layout's pages. A
+panel kind says only whether its renderer draws pages (canvas ESP screens and Android: yes, the knob: no, so 1); a profile has
+no `pages_max` of its own (refused). The server hands the rules out: `pages_max` and `page_rules` in `GET /api/panels/hw`,
+`page_rules` in a layout (served, never stored); `gen.py` reads them when it writes the firmware, `view.html` from the layout.
+A page costs an ESP screen about 1000 B of heap and 2 KB of the largest block (nexton4, panel7 on the wall 07.11).
 Every clock and every date on every page has the time: one subscription per topic updates all of its labels.
 On Android `view.html` draws the open page only. With 2+ pages their names are in the status line, right of the launcher's corner, and a
 tap opens one; 2 minutes without a touch bring the first page back. A swipe turns the page too: to the left the next one, to the

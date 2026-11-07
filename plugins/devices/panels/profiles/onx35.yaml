@@ -6,7 +6,6 @@ rotation: 90
 console: UART0
 lvgl_buffer: 25%
 can: []
-pages_max: 3
 
 yaml: |
   esp32:

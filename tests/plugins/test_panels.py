@@ -1071,7 +1071,7 @@ TWO = [{"id": "a", "name": "Home"}, {"id": "b", "name": "Lights"}]
 
 @pytest.fixture
 def three(monkeypatch):
-    monkeypatch.setattr(me, "_ANDROID_PAGES_MAX", 3)
+    monkeypatch.setitem(me._pages().RULES, "max", 3)
 
 
 def test_a_screen_without_a_page_renderer_proved_takes_one():
@@ -1094,6 +1094,34 @@ def test_panel7_takes_three_pages_and_no_fourth():
     assert [p["id"] for p in me._layouts["w7"]["pages"]] == ["a", "b", "c"]
 
 
+def test_one_page_engine_for_every_panel(monkeypatch):
+    """Michael 07.11: one mechanism for the pages, not one per panel. Every panel kind gets its rules from
+    firmware/page_engine.py: the builder's list, the hardware list and the layout view.html reads; a change there is a
+    change everywhere (here: the limit), a renderer without pages (the knob) takes 1."""
+    eng = me._pages()
+    c = TestClient(core.app)
+    for most in (3, 2, 5):
+        monkeypatch.setitem(eng.RULES, "max", most)
+        hw = {h["hw"]: h for h in c.get("/api/panels/hw", headers=HOUSE).json()}
+        assert {k: h["pages_max"] for k, h in hw.items() if k in ("knob128", "onx35", "waveshare7")} == {"knob128": 1, "onx35": most, "waveshare7": most}
+        assert all(h["page_rules"] == eng.RULES for h in hw.values()) and me._pages_max("android") == most
+        me._layouts["eng"] = {"hw": "waveshare7", "w": 800, "h": 480, "widgets": []}
+        many = [{"id": f"p{i}", "name": f"P{i}"} for i in range(most + 1)]
+        assert _put("eng", widgets=[], pages=many[:most]).status_code == 200
+        r = _put("eng", widgets=[], pages=many)
+        assert r.status_code == 400 and f"at most {most}" in r.text
+    lay = c.get("/api/panels/eng/layout", headers=HOUSE).json()
+    assert lay["page_rules"] == eng.RULES and "page_rules" not in me._layouts["eng"]       # served, never stored
+    me._layouts.pop("eng", None)
+
+
+def test_view_html_has_no_page_rules_of_its_own():
+    src = open(os.path.join(os.path.dirname(me.__file__), "static", "view.html"), encoding="utf-8").read()
+    fn = src[src.index("function swipeTo("):src.index("let swipe = null")]
+    assert "PAGE_IDLE_MS" not in src and "SWIPE_MS" not in src and "/ 8" not in fn and "2 * Math" not in fn
+    assert "RULES = Object.assign({}, RULES, o.page_rules)" in src
+
+
 def test_view_html_stays_in_what_the_oldest_tablet_webview_runs():
     import re
     src = open(os.path.join(os.path.dirname(me.__file__), "static", "view.html"), encoding="utf-8").read()
@@ -1112,7 +1140,7 @@ def test_a_swipe_turns_one_page_across_and_stops_at_the_ends():
     cases = {"left": ("b", -200, 0), "right": ("b", 200, 0), "first_right": ("a", 200, 0), "last_left": ("c", -200, 0),
              "short": ("a", -99, 0), "eighth": ("a", -100, 0), "slanted": ("a", -200, 101), "steep_ok": ("a", -200, 100),
              "up": ("a", 0, -300)}
-    js = fn + "\nconst ids = ['a', 'b', 'c'], C = " + json.dumps(cases) + ";\nconst out = {};\n" \
+    js = "const RULES = " + json.dumps(me._pages().RULES) + ";\n" + fn + "\nconst ids = ['a', 'b', 'c'], C = " + json.dumps(cases) + ";\nconst out = {};\n" \
         "for (const k in C) out[k] = swipeTo(ids, C[k][0], C[k][1], C[k][2], 800);\n" \
         "out.one = swipeTo(['a'], 'a', -200, 0, 800);\nconsole.log(JSON.stringify(out));"
     r = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=20)

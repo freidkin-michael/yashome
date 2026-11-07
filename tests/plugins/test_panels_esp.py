@@ -266,17 +266,24 @@ def test_the_hardware_list_comes_from_the_profiles():
     assert hw["onx35"]["pages_max"] == 3 and hw["waveshare7"]["pages_max"] == 3 and hw["knob128"]["pages_max"] == 1     # no key = 1
 
 
-@pytest.mark.parametrize("text,want", [("", 1), ("pages_max: 3\n", 3), ("pages_max: 0\n", None), ("pages_max: x\n", None),
-                                       ("pages_max: true\n", None)])
-def test_a_profile_may_raise_its_page_limit(monkeypatch, tmp_path, text, want):
-    src = (me._esp.gen.PROFILES_DIR / "onx35.yaml").read_text(encoding="utf-8").replace("pages_max: 3\n", "")
+@pytest.mark.parametrize("text", ["pages_max: 3\n", "pages_max: 1\n"])
+def test_a_profile_has_no_page_limit_of_its_own(monkeypatch, tmp_path, text):
+    """The page engine (firmware/page_engine.py) sets the limit for every panel: a profile's own number is refused."""
+    src = (me._esp.gen.PROFILES_DIR / "onx35.yaml").read_text(encoding="utf-8")
     (tmp_path / "onx35.yaml").write_text(text + src, encoding="utf-8")
     monkeypatch.setattr(me._esp.gen, "PROFILES_DIR", tmp_path)
-    if want is None:
-        with pytest.raises(ValueError, match="pages_max"):
-            me._esp.gen.load_profile("onx35")
-    else:
-        assert me._esp.gen.profiles()["onx35"]["pages_max"] == want
+    with pytest.raises(ValueError, match="pages_max"):
+        me._esp.gen.load_profile("onx35")
+
+
+def test_the_esp_screens_turn_pages_by_the_engine(monkeypatch):
+    eng = me._esp.gen.pages
+    monkeypatch.setitem(eng.RULES, "idle_ms", 45000)
+    monkeypatch.setitem(eng.RULES, "swipe_part", 4)
+    monkeypatch.setitem(eng.RULES, "swipe_ratio", 3)
+    y = _pages_yaml("waveshare7")
+    assert "millis() - id(g_touch_t) > 45000;" in y and "lv_indev_set_gesture_min_distance(i, 120);" in y
+    assert "abs(dx) < 3 * abs(dy)) return false;" in y and "dx > -120 ||" in y
 
 
 def test_one_page_changes_neither_what_a_screen_gets_nor_its_firmware(monkeypatch):
