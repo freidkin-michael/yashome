@@ -142,7 +142,8 @@ them, and the computers plug-in picks the radio as on its card).
 One row per router: its REST answers, its radio (RCP) answers (`/node/coprocessor/version`), it is in the house's network,
 and with more than one router it sees another over the LAN (TREL peers > 0); a native router whose kernel is not the one
 it was installed on (its system updated) is a warning to check it. One row "Thread leader": who leads. Any router or device may lead,
-so it warns only when the main router is outside the network, or a border router is in another partition than the main one.
+so it warns only when the main router is outside the network, or a border router is in another partition than the main one
+2 checks in a row (one such check is a merge, or a router that just started and formed alone).
 A router whose agent does not answer while its container runs, whose radio is there but does not answer, or that left the
 network, is restarted (`docker compose restart` through ctl.sh) after 2 checks in a row (a check a minute), at most once in 3
 minutes; a dead agent with its radio there at the first check. The restart and its cause stay on its row for 30 minutes.
@@ -169,8 +170,9 @@ router gets a "T" mark on the home map (`window.MapMarks`, `GET /api/thread/mark
 
 The last list is kept in `plugin-state/thread/nodes.json`. After a restart of the house it stands in, stale, until the first
 fresh read: the home map gets its bare routers from it (`core.MAP_THINGS`, no online state), the Nodes page shows it with a
-line saying so. The first check (20 s after the start) reads the list. A main router that restarted too holds only itself
-until its first device collection: such a list replaces a longer kept one only when the next collection is due.
+line saying so. The first check (20 s after the start) reads the list. A main router that restarted, with the house or
+alone, holds only itself until its first device collection: such a list replaces a longer one, kept or fresh, only a whole
+collection time later, and the collection is asked as soon as the house sees it.
 
 ## Pairing
 

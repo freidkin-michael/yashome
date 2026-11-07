@@ -34,6 +34,7 @@ SLOTS = 8
 CHECK_S = 60                       # every router's REST read this often
 STATUS_S = 300                     # ctl.sh status (leader weight, TREL peers) this often; at once when the REST or the radio fails
 NODES_S = 300                      # the node list asked anew this often
+SPLIT_CHECKS = 2                   # a router in another partition this many checks in a row is a split: a merge or a start passes
 STUCK_CHECKS = 2                   # checks in a row a router is stuck before it is restarted
 TUNNEL_CAP_S = 600                 # REST silent while ssh says the agent runs: the tunnel, no restart - until this long (a hung agent)
 TUNNEL = "the house does not reach its REST; its agent runs (the tunnel?)"      # the note for that time
@@ -435,7 +436,7 @@ def _check_router(r: dict, now: float) -> dict:
     with _lock:
         old = dict(_routers.get(r["id"]) or {})
     st = {"id": r["id"], "name": r["name"], "host": r["host"], "user": r["user"], "slot": r["slot"], "main": r["main"], "ts": now, "error": None,
-          "restarted": old.get("restarted"), "restart_why": old.get("restart_why"), "net": old.get("net")}
+          "restarted": old.get("restarted"), "restart_why": old.get("restart_why"), "net": old.get("net"), "apart": old.get("apart") or 0}
     node = _json(r["slot"], "/node")
     st["rest"] = isinstance(node, dict)
     st["node"] = {k: node.get(k) for k in ("state", "extAddress", "extPanId", "networkName", "rloc16", "leaderData")} if st["rest"] else {}
@@ -496,6 +497,7 @@ def tick() -> None:
     done = {}
     for r in sorted(routers, key=lambda r: not r["main"]):      # the main router first: it has the network the others get
         done[r["id"]] = _check_router(r, now)
+    _count_apart(done)
     with _lock:
         _routers.clear()
         _routers.update(done)
@@ -692,9 +694,16 @@ def _ask_diagnostics(slot: int, devs: list, main_ext: str) -> None:
 
 
 def _only_itself(devs: list, now: float) -> bool:
-    """A router that just started holds only itself until its first device collection: no read of the network. Before the
-    first fresh read the kept list stands then, until the next collection is due (a network that really is one router)."""
-    return len(devs) == 1 and not _nodes["ts"] and len(_nodes.get("kept") or []) > 1 and now - (_nodes["asked"] or now) < NODES_S
+    """A router that just started holds only itself until its first device collection: no read of the network. The longer
+    list stands then, and a collection is asked at once; a list of one is taken when the next one is due (a network that
+    really is one router)."""
+    had = _nodes["list"] if _nodes["ts"] else _nodes.get("kept") or []
+    if len(devs) != 1 or len(had) < 2:
+        _nodes.pop("held", None)
+        return False
+    if not _nodes.get("held"):
+        _nodes.update(held=True, asked=0.0)
+    return now - (_nodes["asked"] or now) < NODES_S
 
 
 def _read_nodes(main: dict, now: float) -> None:
@@ -911,7 +920,8 @@ def api_pair(body: PairBody, request: Request):
         if _pair.get("state") == "open" and time.time() < _pair["until"]:
             raise HTTPException(409, "a pairing is open already")
     p = {"state": "open", "eui": eui or None, "router": main["name"], "slot": main["slot"], "started": time.time(),
-         "until": time.time() + PAIR_S, "task": None, "known": [d["ext"] for d in _nodes["list"]], "node": None}
+         "until": time.time() + PAIR_S, "task": None, "node": None,
+         "known": [d["ext"] for d in (_nodes["list"] if _nodes["ts"] else _nodes.get("kept") or [])]}     # before the first fresh read: the kept list
     if eui:
         code, text = _rest(main["slot"], "POST", "/api/actions", {"data": [{"type": "addThreadDeviceTask",
                                                                            "attributes": {"eui": eui, "pskd": pskd, "timeout": PAIR_S}}]},
@@ -1131,6 +1141,18 @@ def _partition(r: dict):
     return (node.get("leaderData") or {}).get("partitionId") if node.get("state") in ("leader", "router", "child") else None
 
 
+def _is_apart(r: dict, mine) -> bool:
+    """In another partition than the main router's; a router on another dataset is no split: it never joins again, and its
+    own row says what to do."""
+    return mine is not None and r.get("net") != "other" and _partition(r) not in (None, mine)
+
+
+def _count_apart(done: dict) -> None:
+    mine = next((_partition(r) for r in done.values() if r["main"]), None)
+    for r in done.values():
+        r["apart"] = r["apart"] + 1 if _is_apart(r, mine) else 0
+
+
 def _leader_row(main: dict, routers: list) -> dict:
     """Any router, or a device, may lead a whole network: worth a look only when the main router is outside it or the network split."""
     state = (main.get("node") or {}).get("state")
@@ -1138,9 +1160,7 @@ def _leader_row(main: dict, routers: list) -> dict:
         return core.health_row("thread:leader", "warn", "Thread leader", "the main border router {0} is not in the network",
                                "Thread keeps its leader while the network holds; the weight counts only if the network splits or the leader goes away",
                                (main["name"],), link="thread")
-    mine = _partition(main)
-    # a router on another dataset is no split: it never joins again, and its own row says what to do
-    apart = [r["name"] for r in routers if mine is not None and r.get("net") != "other" and _partition(r) not in (None, mine)]
+    apart = [r["name"] for r in routers if r.get("apart", 0) >= SPLIT_CHECKS]
     if apart:
         return core.health_row("thread:leader", "warn", "Thread leader", "the network is split: {1} apart from the main border router {0}",
                                "A split usually joins again by itself; if it stays, look at the radios and the channel",

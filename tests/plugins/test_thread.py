@@ -608,13 +608,27 @@ def test_a_main_router_that_a_house_router_leads_gets_an_ok_row_with_no_hint(net
 @pytest.mark.parametrize("main,other", [("router", "leader"), ("leader", "leader"), ("leader", "router")])
 def test_a_split_network_warns_however_the_roles_fall(net, main, other):
     net.otbrs[2].partition = 2
+    assert _leader_row(net, main, other)["state"] == "ok"            # one check: a merge, or a router that just formed alone
     row = _leader_row(net, main, other)
     assert row["state"] == "warn" and "split" in row["detail"] and row["args"] == ["Dell", "Bedroom"]
+
+
+def test_a_partition_that_merged_between_two_checks_never_warns_and_counts_anew(net):
+    net.otbrs[2].partition = 2
+    assert _leader_row(net, "leader", "router")["state"] == "ok"
+    net.otbrs[2].partition = 1
+    assert _leader_row(net, "leader", "router")["state"] == "ok"
+    net.otbrs[2].partition = 2
+    assert _leader_row(net, "leader", "router")["state"] == "ok"
+    assert _leader_row(net, "leader", "router")["state"] == "warn"
+    net.otbrs[2].partition = 1
+    assert _leader_row(net, "leader", "router")["state"] == "ok"
 
 
 def test_a_router_on_another_dataset_is_no_split_its_own_row_says_what_to_do(net):
     net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
     net.otbrs[2].dataset, net.otbrs[2].state, net.otbrs[2].partition = NET_B, "leader", 2
+    me.tick()
     me.tick()
     rows = {r["id"]: r for r in me._health()}
     assert rows["thread:leader"]["state"] == "ok" and rows["thread:bedroom"]["detail"] == "on another Thread network"
@@ -622,6 +636,7 @@ def test_a_router_on_another_dataset_is_no_split_its_own_row_says_what_to_do(net
 
 def test_a_router_out_of_the_network_is_no_split(net):
     net.otbrs[2].partition = 2
+    _leader_row(net, "leader", "detached")
     assert _leader_row(net, "leader", "detached")["state"] == "ok"
 
 
@@ -1285,6 +1300,23 @@ def test_a_main_router_that_holds_only_itself_after_its_start_leaves_the_kept_li
     assert not any(n.get("stale") for n in me._view()["nodes"])
 
 
+def test_a_pairing_opened_while_the_kept_list_stands_takes_no_old_node_for_the_new_one(net, monkeypatch, tmp_path):
+    """The real route, no EUI: the first fresh read brings the routers the house knew; only a node outside the kept list joined."""
+    _restarted(net, monkeypatch, tmp_path)
+    net.otbrs[1].devices = [_dev(EXT_DELL, "threadBorderRouter", state="leader")]
+    me.tick()
+    assert me._nodes["ts"] is None and not me._nodes["list"]
+    assert net.post("/api/thread/pair", headers=HOUSE, json={"pskd": "PSKD0BBB22"}).status_code == 200
+    old = [_dev(EXT_DELL, "threadBorderRouter", state="leader"), _dev(EXT_BENCH), _dev(EXT_KITCHEN)]
+    net.otbrs[1].devices = old
+    me.tick()
+    assert me._nodes["ts"] and net.get("/api/thread/pair", headers=HOUSE).json()["state"] == "open"
+    net.otbrs[1].devices = old + [{"id": "0011223344556688", "type": "threadDevice", "attributes": {"extAddress": "0011223344556688", "hostname": "kitchen-c6.local", "role": "router"}}]
+    me.tick()
+    p = net.get("/api/thread/pair", headers=HOUSE).json()
+    assert p["state"] == "joined" and p["node"] == "kitchen-c6"
+
+
 def test_a_network_that_really_is_one_router_ends_the_stale_list_when_the_next_collection_is_due(net, monkeypatch, tmp_path):
     """The kept routers are gone for good: the list of one is taken after one whole collection time, never held for ever."""
     _restarted(net, monkeypatch, tmp_path)
@@ -1306,15 +1338,70 @@ def test_a_house_with_a_kept_list_of_one_takes_the_first_read_at_once(net, monke
     assert me._nodes["ts"]
 
 
-def test_after_the_first_fresh_read_the_list_follows_the_router_even_down_to_itself(net, monkeypatch, tmp_path):
-    """The hold is for the time after a start only: once the house has read the network, a shorter list is what it reads."""
-    _restarted(net, monkeypatch, tmp_path)
-    net.otbrs[1].devices = [_dev(EXT_DELL, "threadBorderRouter", state="leader"), _dev(EXT_BENCH)]
+def _read_three(net, monkeypatch, tmp_path):
+    """A house up with a fresh list of three, its last collection asked a while ago."""
+    ids = _restarted(net, monkeypatch, tmp_path)
+    net.otbrs[1].devices = [_dev(EXT_DELL, "threadBorderRouter", state="leader"), _dev(EXT_BENCH), _dev(EXT_KITCHEN)]
     me.tick()
-    assert len(me._nodes["list"]) == 2
+    assert len(me._nodes["list"]) == 3
+    me._nodes["asked"] -= me.NODES_S - 60
+    for o in net.otbrs.values():
+        o.calls.clear()
+    return ids
+
+
+def _collections(net):
+    return [c for c in net.otbrs[1].calls if c[:2] == ("POST", "/api/actions") and "updateDeviceCollectionTask" in c[3]]
+
+
+def test_a_main_router_restarted_alone_keeps_the_list_and_the_collection_is_asked_at_once(net, monkeypatch, tmp_path):
+    """The house stays up, its main router restarts and holds only itself: the map, the file and the list stand, also when
+    the next collection was due a minute later, which would come too soon to count."""
+    ids = _read_three(net, monkeypatch, tmp_path)
+    ts = me._nodes["ts"]
     net.otbrs[1].devices = [_dev(EXT_DELL, "threadBorderRouter", state="leader")]
     me.tick()
+    assert len(_collections(net)) == 1
+    assert me._nodes["ts"] == ts and len(me._nodes["list"]) == 3 and len(me._kept_nodes()) == 3
+    assert sorted(r["id"] for r in me._map_things()) == ids
+    me._nodes["asked"] -= me.NODES_S - 30
+    me.tick()
+    assert len(_collections(net)) == 1 and len(me._nodes["list"]) == 3
+    net.otbrs[1].devices = [_dev(EXT_DELL, "threadBorderRouter", state="leader"), _dev(EXT_BENCH), _dev(EXT_KITCHEN)]     # the collection came
+    me.tick()
+    assert me._nodes["ts"] > ts and len(me._nodes["list"]) == 3 and "held" not in me._nodes
+
+
+def test_a_router_restarted_again_after_it_came_back_asks_its_collection_again(net, monkeypatch, tmp_path):
+    _read_three(net, monkeypatch, tmp_path)
+    alone = [_dev(EXT_DELL, "threadBorderRouter", state="leader")]
+    net.otbrs[1].devices = alone
+    me.tick()
+    net.otbrs[1].devices = alone + [_dev(EXT_BENCH), _dev(EXT_KITCHEN)]
+    me.tick()
+    net.otbrs[1].devices = alone
+    me.tick()
+    assert len(_collections(net)) == 2 and len(me._nodes["list"]) == 3
+
+
+def test_a_network_that_shrank_to_one_router_is_read_a_whole_collection_time_later(net, monkeypatch, tmp_path):
+    """The hold ends: the others are gone for good, and the list of one is taken and kept."""
+    _read_three(net, monkeypatch, tmp_path)
+    net.otbrs[1].devices = [_dev(EXT_DELL, "threadBorderRouter", state="leader")]
+    me.tick()
+    assert len(me._nodes["list"]) == 3
+    me._nodes["asked"] -= me.NODES_S
+    me.tick()
     assert [n["ext"] for n in me._nodes["list"]] == [EXT_DELL] and [n["ext"] for n in me._kept_nodes()] == [EXT_DELL]
+    me.tick()
+    assert "held" not in me._nodes
+
+
+def test_a_list_that_shrinks_but_not_to_one_follows_the_router_at_once(net, monkeypatch, tmp_path):
+    _read_three(net, monkeypatch, tmp_path)
+    net.otbrs[1].devices = [_dev(EXT_DELL, "threadBorderRouter", state="leader"), _dev(EXT_BENCH)]
+    me.tick()
+    assert len(me._nodes["list"]) == 2 and len(me._kept_nodes()) == 2 and not _collections(net)
 
 
 def test_the_nodes_page_says_a_kept_list_is_not_a_fresh_read_in_both_languages():
@@ -1942,3 +2029,44 @@ def test_each_file_the_container_reads_makes_it_anew_and_ctl_sh_on_the_host_does
     assert _render(tmp_path).returncode == 0
     assert _render(tmp_path, edit=edit).returncode == 0
     assert (tmp_path / "log").read_text().splitlines()[-1] == f"compose compose up -d {'--force-recreate ' if made_anew else ''}--remove-orphans"
+
+
+def test_a_main_router_that_is_a_child_is_in_the_network(net):
+    row = _leader_row(net, "child", "leader")
+    assert row["state"] == "ok" and row["args"] == ["Bedroom", "Dell"]
+
+
+def test_a_child_in_another_partition_is_a_split(net):
+    net.otbrs[2].partition = 2
+    assert _leader_row(net, "leader", "child")["state"] == "ok"                       # one check apart: a merge or a start passes
+    me.tick()                                                                         # SPLIT_CHECKS in a row: a split
+    row = {r["id"]: r for r in me._health()}["thread:leader"]
+    assert row["state"] == "warn" and "split" in row["detail"] and row["args"] == ["Dell", "Bedroom"]
+
+
+def test_a_main_router_that_tells_no_partition_shows_no_split(net):
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    net.otbrs[2].dataset, net.otbrs[2].state, net.otbrs[2].partition = NET_A, "leader", 2
+    me.tick()
+    k = next(k for k, r in me._routers.items() if r["main"])
+    me._routers[k]["node"] = {"state": "leader"}
+    assert {r["id"]: r for r in me._health()}["thread:leader"]["state"] == "ok"
+
+
+def test_every_router_apart_is_named():
+    node = lambda p: {"state": "router", "leaderData": {"partitionId": p}}      # noqa: E731
+    main = {"name": "Main", "node": node(1)}
+    apart = lambda n, p, k: {"name": n, "node": node(p), "apart": k}      # noqa: E731  k: checks in a row apart (_count_apart)
+    row = me._leader_row(main, [main, apart("A", 2, me.SPLIT_CHECKS), apart("B", 3, me.SPLIT_CHECKS + 1), apart("C", 4, 1)])
+    assert row["state"] == "warn" and row["args"] == ["Main", "A, B"]
+
+
+def test_a_main_router_that_leads_is_named_as_such(net):
+    row = _leader_row(net, "leader", "router")
+    assert row["detail"] == "the main border router {0}" and row["args"] == ["Dell"]
+
+
+@pytest.mark.parametrize("key", ["debug", "rest_port", "leader_weight"])
+def test_empty_is_only_for_the_tx_power(net, key):
+    me.tick()
+    assert net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {key: ""}}}).status_code == 400
