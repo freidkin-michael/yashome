@@ -59,7 +59,7 @@ async def _open(host: str, token: str, wait: float):
     try:
         ws = await asyncio.wait_for(websockets.connect(_url(host, token), ssl=_tls() if WS_SCHEME == "wss" else None,
                                                        ping_interval=None, proxy=None, open_timeout=8, close_timeout=1,
-                                                       logger=_WSLOG), 10)
+                                                       max_queue=None, logger=_WSLOG), 10)   # an open channel is never read: no stall
     except Exception as e:                    # the message of a refused connect may carry the URL: never the token
         raise OSError(f"{host}:{WS_PORT}: {type(e).__name__}") from None
     try:
@@ -94,22 +94,40 @@ async def pair(host: str, wait: float = 30) -> str:
 
 
 async def keys(host: str, token: str, *names: str):
-    """Press these keys (KEY_...), in order, over one connection; the whole exchange within 15 s."""
+    """Press these keys (KEY_...), in order, over a connection of its own; the whole exchange within 15 s."""
     await asyncio.wait_for(_keys(host, token, *names), 15)
 
 
 async def _keys(host: str, token: str, *names: str):
+    check_keys(*names)
+    socks = await open_channel(host, token)
+    try:
+        await send_keys(socks, *names)
+        await asyncio.sleep(0.15)
+    finally:
+        await _close(socks[0])
+
+
+def check_keys(*names: str):
     for k in names:
         if not _KEY.fullmatch(k):
             raise ValueError(f"not a key: {k!r}")
+
+
+async def open_channel(host: str, token: str) -> list:
+    """[the remote-control channel], connected and accepted: what a press needs, kept open by the plug-in."""
     ws, _ = await _open(host, token, 8)
-    try:
-        for k in names:
-            await ws.send(json.dumps({"method": "ms.remote.control", "params": {
-                "Cmd": "Click", "DataOfCmd": k, "Option": "false", "TypeOfRemote": "SendRemoteKey"}}))
+    return [ws]
+
+
+async def send_keys(socks: list, *names: str):
+    """Click these keys in order on the channel of open_channel(), 0.15 s apart."""
+    check_keys(*names)
+    for i, k in enumerate(names):
+        if i:
             await asyncio.sleep(0.15)
-    finally:
-        await _close(ws)
+        await socks[0].send(json.dumps({"method": "ms.remote.control", "params": {
+            "Cmd": "Click", "DataOfCmd": k, "Option": "false", "TypeOfRemote": "SendRemoteKey"}}))
 
 
 def mac(host: str) -> str:

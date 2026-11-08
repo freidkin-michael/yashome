@@ -48,9 +48,9 @@ def test_commands_reach_the_tv(ssap):
 def test_the_remote_s_keys_are_tv_key_presses_that_reach_the_pointer_socket(ssap, monkeypatch):
     pressed = []
 
-    async def button(ip, key, name):
+    async def press(dev_id, ip, key, name):
         pressed.append((ip, name))
-    monkeypatch.setattr(me.webos, "button", button)
+    monkeypatch.setattr(me, "_webos_press", press)
     tv = core.DEVICES["tv_test"]
     keys = {x["code"]: x for x in tv["controls"] if x["kind"] == "tv_key"}
     assert {"key_up", "key_ok", "key_back", "key_home"} <= set(keys) and "key_source" not in keys     # inputs: the input list
@@ -490,3 +490,162 @@ def test_an_lg_tv_merged_into_another_device_is_its_part_also_after_a_restart(ss
     me.tvbase.unpart(me._as_me, "webos", set())
     assert "volume" not in core.DEVICES["media_box"]["_ctl"]
     core._status_cache.pop("tv_test", None)
+
+
+# ---- the live remote session: one SSAP + one pointer connection for many presses ----
+class FakeLG:
+    """A webOS TV's SSAP socket and pointer socket on 127.0.0.1; counts the connections and keeps the buttons."""
+    def __init__(self, close_pointer_after=0):
+        self.main, self.pointer, self.got, self.close_after = 0, 0, [], close_pointer_after
+
+    async def __aenter__(self):
+        import json
+        import websockets
+
+        async def pointer(ws):
+            self.pointer += 1
+            n = 0
+            async for msg in ws:
+                self.got.append(msg.split("name:")[1].strip())
+                n += 1
+                if self.close_after and n >= self.close_after:
+                    return                                        # the TV drops the socket
+
+        async def main(ws):
+            self.main += 1
+            async for msg in ws:
+                m = json.loads(msg)
+                if m["type"] == "register":
+                    await ws.send(json.dumps({"type": "registered", "payload": {"client-key": "k"}}))
+                elif m["uri"].endswith("getPointerInputSocket"):
+                    await ws.send(json.dumps({"type": "response", "payload": {"socketPath": f"ws://127.0.0.1:{self.pp}/x"}}))
+        self._ps = await websockets.serve(pointer, "127.0.0.1", 0)
+        self._ms = await websockets.serve(main, "127.0.0.1", 0)
+        self.pp = self._ps.sockets[0].getsockname()[1]
+        me.webos.PORT = self._ms.sockets[0].getsockname()[1]
+        return self
+
+    async def __aexit__(self, *a):
+        for s in (self._ps, self._ms):
+            s.close()
+            await s.wait_closed()
+
+    async def wait(self, n):
+        for _ in range(150):
+            if len(self.got) >= n:
+                break
+            await asyncio.sleep(0.02)
+        return self.got
+
+
+@pytest.fixture
+def lg(monkeypatch):
+    monkeypatch.setattr(me.webos, "PORT", me.webos.PORT)
+    monkeypatch.setattr(me.tvbase, "_sessions", {})
+    return me.tvbase
+
+
+def _sess(tb):
+    return next(iter(tb._sessions.values()))
+
+
+def test_five_presses_share_one_ssap_and_one_pointer_connection(lg):
+    async def go():
+        async with FakeLG() as tv:
+            for b in ("UP", "DOWN", "LEFT", "RIGHT", "ENTER"):
+                await me._webos_press("tv_test", "127.0.0.1", "k", b)
+            assert await tv.wait(5) == ["UP", "DOWN", "LEFT", "RIGHT", "ENTER"]
+            assert (tv.main, tv.pointer, _sess(lg).opens) == (1, 1, 1)          # one connect for five presses, not 5 + 5
+            await asyncio.gather(*(me._webos_press("tv_test", "127.0.0.1", "k", b) for b in ("HOME", "BACK", "INFO")))
+            assert await tv.wait(8) == ["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "HOME", "BACK", "INFO"]   # one at a time, in order
+            assert (tv.main, tv.pointer) == (1, 1)
+            with pytest.raises(ValueError):
+                await me._webos_press("tv_test", "127.0.0.1", "k", "rm -rf")
+            await _sess(lg).shut()
+    asyncio.run(go())
+
+
+def test_an_idle_session_closes_and_the_next_press_connects_again(lg, monkeypatch):
+    monkeypatch.setattr(lg, "IDLE_S", 0.2)
+    async def go():
+        async with FakeLG() as tv:
+            await me._webos_press("tv_test", "127.0.0.1", "k", "UP")
+            await asyncio.sleep(0.5)
+            assert _sess(lg).socks == []                                          # closed after the idle time
+            await me._webos_press("tv_test", "127.0.0.1", "k", "DOWN")
+            assert await tv.wait(2) == ["UP", "DOWN"] and (tv.main, tv.pointer) == (2, 2)
+            await _sess(lg).shut()
+    asyncio.run(go())
+
+
+def test_a_socket_the_tv_dropped_is_opened_again_and_the_press_lands_once(lg):
+    async def go():
+        async with FakeLG(close_pointer_after=1) as tv:
+            await me._webos_press("tv_test", "127.0.0.1", "k", "UP")
+            await tv.wait(1)
+            await asyncio.sleep(0.1)                                              # the close frame came in
+            await me._webos_press("tv_test", "127.0.0.1", "k", "DOWN")
+            assert await tv.wait(2) == ["UP", "DOWN"] and tv.pointer == 2
+            await _sess(lg).shut()
+    asyncio.run(go())
+
+
+def test_a_reused_session_is_pinged_after_idle_and_one_without_an_answer_is_replaced(lg, monkeypatch):
+    monkeypatch.setattr(lg, "PING_AFTER_S", 0.0)
+    async def go():
+        async with FakeLG() as tv:
+            await me._webos_press("tv_test", "127.0.0.1", "k", "UP")
+            await me._webos_press("tv_test", "127.0.0.1", "k", "DOWN")            # pinged, answered: reused
+            assert (tv.main, tv.pointer) == (1, 1)
+            s = _sess(lg)
+
+            async def silent():
+                return asyncio.get_running_loop().create_future()                 # a pong that never comes
+            s.socks[1].ping = silent
+            monkeypatch.setattr(lg, "PING_S", 0.1)
+            await me._webos_press("tv_test", "127.0.0.1", "k", "LEFT")
+            assert await tv.wait(3) == ["UP", "DOWN", "LEFT"] and (tv.main, tv.pointer, s.opens) == (2, 2, 2)
+            await s.shut()
+    asyncio.run(go())
+
+
+def test_a_tv_that_reads_off_loses_its_session_and_a_new_loop_gets_a_new_one(lg):
+    async def go():
+        async with FakeLG() as tv:
+            await me._webos_press("tv_test", "127.0.0.1", "k", "UP")
+            s = _sess(lg)
+            lg.store("webos", "tv_test", {"online": True, "values": {"power": False}})
+            await asyncio.sleep(0.2)
+            assert s.socks == [] and lg._sessions == {}
+            await me._webos_press("tv_test", "127.0.0.1", "k", "DOWN")
+            assert await tv.wait(2) == ["UP", "DOWN"] and tv.main == 2
+        return tv
+    asyncio.run(go())
+    asyncio.run(go())                                    # the session of the closed loop is replaced, not reused
+
+
+def test_a_resolved_host_is_used_only_when_it_is_an_ipv4_address(monkeypatch, tmp_path):
+    hosts = tmp_path / "webos_hosts.json"
+    monkeypatch.setattr(me, "WEBOS_HOSTS_PATH", hosts)
+    cfg = {"id": "tv_h", "host": "192.0.2.10"}
+    hosts.write_text('{"tv_h": "192.0.2.77"}')
+    assert me._webos_host(cfg) == "192.0.2.77"
+    for bad in ("fe80::6695:6cff:fe1b:fa69", "2001:db8::1", "tv.local"):
+        hosts.write_text('{"tv_h": "%s"}' % bad)
+        assert me._webos_host(cfg) == "192.0.2.10"
+    hosts.unlink()
+    assert me._webos_host(cfg) == "192.0.2.10"
+
+
+def test_power_off_as_a_word_switches_off_and_never_wakes(ssap, monkeypatch):
+    calls, _ = ssap
+    monkeypatch.setitem(me._webos_keys, "tvw", "key")
+    tv = {"id": "tvw", "name": "TV", "mac": "00:11:22:33:44:55", "host": "192.0.2.40"}
+    for v in ("off", "false", False):
+        asyncio.run(me._webos_control(tv, "power", v))
+    assert calls == [("192.0.2.40", "key", "power_off", None)] * 3
+    asyncio.run(me._webos_control(tv, "power", "on"))
+    assert calls[-1] == ("wol", "00:11:22:33:44:55")
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(me._webos_control(tv, "power", "maybe"))
+    assert e.value.status_code == 400

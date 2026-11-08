@@ -1,4 +1,5 @@
-"""panels, the remote widget: a TV gives its one remote (network keys, player, inputs, apps; power and mute as toggles),
+"""panels, the remote widget: a TV gives its one remote (network keys, player, inputs, apps; power and mute as toggles,
+On and Off unpicked),
 the same for every make; an IR appliance its IR keys; a key may carry its own device, control and value, which the ESP
 firmware publishes, the panel's command check lets through and nothing else; a pick of keys is laid out as it is."""
 import os
@@ -56,15 +57,17 @@ def _keys(dev):
 def test_every_tv_gives_the_same_one_remote(house):
     one, two = _keys("tv_one"), _keys("tv_two")
     ids = lambda ks: [k["id"] for k in ks]                                         # noqa: E731
-    head = ["power", "mute"] + NET + ["play", "pause", "stop", "rew", "ff"]
+    head = ["power", "on", "off", "mute"] + NET + ["play", "pause", "stop", "rew", "ff"]
     assert ids(one) == head + ["in_1", "in_2", "app_1"] and ids(two) == head + ["in_1", "in_2", "in_3", "app_1"]
-    assert not {"on", "off", "source", "hdmi1", "tools"} & set(ids(two))          # the network has them, or the card's rows do
+    assert not {"source", "hdmi1", "tools"} & set(ids(two))                        # the network has them, or the card's rows do
     by = {k["id"]: k for k in two}
+    assert [(by[k]["code"], by[k]["value"], by[k]["off"], "dev" in by[k]) for k in ("on", "off")] == [
+        ("power", "on", True, False), ("power", "off", True, False)]               # the power switch itself, not the IR keys
     assert (by["power"]["code"], by["power"]["value"], by["power"]["group"]) == ("power", "toggle", "power")
     assert (by["up"]["code"], by["up"].get("value"), by["up"]["group"]) == ("key_up", None, "nav")
     assert (by["rew"]["code"], by["rew"]["value"], by["rew"]["group"]) == ("media", "rewind", "player")
     assert (by["in_3"]["code"], by["in_3"]["value"], by["in_3"]["label"], by["in_3"]["group"]) == ("input", "AV", "AV", "inputs")
-    assert by["app_1"]["off"] is True and not any(k.get("off") for k in two if k["id"] != "app_1")   # apps: not picked unless chosen
+    assert [k["id"] for k in two if k.get("off")] == ["on", "off", "app_1"]       # On, Off and apps: not picked unless chosen
     assert not any("dev" in k for k in two)                                         # every key is the TV's own
 
 
@@ -153,3 +156,26 @@ def test_a_remote_key_follows_its_device_s_rename(house):
 def test_a_tablet_s_key_may_press_the_device_of_a_remote_key(house):
     me._layouts["tab"] = {"hw": "android", "widgets": [_widget("tv_two", [{"id": "k", "dev": "ir_box", "label": "K"}])]}
     assert {"tv_two", "ir_box"} <= me._refs("tab")[2]
+
+
+def test_on_and_off_are_the_power_switch_with_its_word_on_the_esp(house):
+    keys = [{k: v for k, v in x.items() if k not in ("group", "off")} for x in _keys("tv_two") if x["id"] in ("power", "on", "off")]
+    out = []
+    gen.rm_emit(out.append, _widget("tv_two", keys, keys=["power", "on", "off"]), "0xFFFFFF")
+    text = "\n".join(out)
+    for word in ("toggle", "on", "off"):
+        assert f'publish("panel/${{name}}/cmd/tv_two/power", std::string("{word}"))' in text
+    assert "ic_ir_on" in text and "ic_ac_off" in text and "ic_ac_on" in text      # On a bar, Off a circle, Power the power sign
+    # the bus: home/cmd <dev>/power "on" / "off" is True / False (core mqtt_command), as a switch's own words
+
+
+def test_the_power_row_is_plain_keys_centred_for_a_tv_and_an_ir_remote(house):
+    def row(w):
+        p = gen.rm_plan(w)
+        r = p["secs"][0]["rows"]
+        return [[(c["key"], c["kind"], round(gen.rm_cell_w(c, p["kx"]), 2)) for c in line] for line in r], round(gen.rm_cell_w(gen.rm_cell("k"), p["kx"]), 2)
+    lone, k = row(_widget("ir_box", [{"id": i, "label": i} for i in ("power", "vol_down", "vol_up")], keys=["power", "vol_down", "vol_up"]))
+    assert lone == [[("power", "k", k)]]                                            # a lone power key: one key wide, not the tile's width
+    both, k = row(_widget("ir_box", [{"id": i, "label": i} for i in ("power", "on", "off", "source", "up", "down", "ok")]))
+    assert [c[:2] for line in both for c in line] == [("power", "k"), ("on", "k"), ("off", "k"), ("source", "k")]   # power stays beside On / Off
+    assert all(c[2] == k for line in both for c in line) and max(len(line) for line in both) <= 3, both          # wraps like the keypad

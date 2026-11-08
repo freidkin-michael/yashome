@@ -1,6 +1,7 @@
 """The panel builder's remote widget (the sweep's house plus two TVs, a real page): bound to another TV it draws that TV's
-one remote and its title follows the device; the Keys field picks power and volume only, the tile may shrink to what they
-need and no less, Save stores the pick; a typed title stays and the pick carries over to the next TV."""
+one remote within a second and its title follows the device; no Channel field (the keys say what they send); the Keys
+field picks power and volume only, the tile may shrink to what they need and no less, Save stores the pick; a typed
+title stays and the pick carries over to the next TV."""
 import asyncio
 import json
 import pathlib
@@ -39,9 +40,19 @@ STATE = """JSON.stringify((() => { const w = layout.find(x => x.id === '%s') || 
   return {text: w.text, device: w.device, ids: (w.buttons || []).map(b => b.id), keys: w.keys ?? null, w: w.w, h: w.h,
           min: PW.rmMin(w), drawn: el ? el.querySelectorAll('button[data-code]').length : -1, status: document.getElementById('status').textContent,
           shown: document.getElementById('pkeysRow').style.display !== 'none',
+          chan: document.getElementById('pcode').parentElement.style.display !== 'none',
           groups: [...document.querySelectorAll('#pkeys input[data-g]')].map(i => i.dataset.g), sel: sel}; })())""" % (WID, WID)
 WAIT = """(async () => { const sleep = ms => new Promise(r => setTimeout(r, ms));
   for(let i = 0; i < 50 && !document.querySelector('#pkeys input[data-g]'); i++) await sleep(100); await sleep(300); return '{}'; })()"""
+TIMED = """(async () => { const s = document.getElementById('pdev'), t0 = performance.now(); let d = 0;
+  s.value = '%s'; s.dispatchEvent(new Event('change', {bubbles: true}));
+  for(let i = 0; i < 300; i++){ const w = layout.find(x => x.id === '%s'), e = document.querySelector('#stage [data-id="%s"]');
+    d = e ? e.querySelectorAll('button[data-code]').length : 0;
+    if(w.device === s.value && d > 1 && d === (w.buttons || []).length) break;
+    await new Promise(r => setTimeout(r, 10)); }
+  return JSON.stringify({ms: Math.round(performance.now() - t0), drawn: d}); })()"""
+TOGGLE = """(() => { const t = document.getElementById('ptype'); t.value = 'toggle'; t.dispatchEvent(new Event('change', {bubbles: true}));
+  return JSON.stringify({chan: document.getElementById('pcode').parentElement.style.display !== 'none'}); })()"""
 BIND = """(() => { const s = document.getElementById('pdev'); s.value = '%s'; s.dispatchEvent(new Event('change', {bubbles: true})); return '{}'; })()"""
 ONLY = """(async () => { const sleep = ms => new Promise(r => setTimeout(r, ms));   // one box at a time, as a person ticks them
   const off = async el => { el.checked = false; el.dispatchEvent(new Event('change', {bubbles: true})); await sleep(300); };
@@ -96,7 +107,8 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         if p.get("el"):
             await click(*p["at"])                                             # selected by a real click on the canvas
         out["before"] = await step("'{}'")
-        out["two"] = await step(BIND % "tv_two")
+        out["timed"] = await ev(TIMED % ("tv_two", WID, WID))                  # the pick to the keys drawn
+        out["two"] = await step("'{}'")
         box = "JSON.stringify((() => { const i = document.querySelector('#pkeys input[data-g=\"channels\"]'), b = i.getBoundingClientRect(); " \
               "return {at: [b.x + b.width / 2, b.y + b.height / 2], on: i.checked, open: i.closest('details').open}; })())"
         out["box_before"] = await ev(box)
@@ -112,6 +124,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         out["stored"] = await ev(STORED)
         await ev(TITLE)
         out["back"] = await step(BIND % "tv_one")
+        out["toggle"] = await ev(TOGGLE)
         await ev("(() => { dirty = false; return '{}'; })()")
     return out
 
@@ -132,6 +145,8 @@ def test_a_remote_follows_its_tv_and_draws_only_the_picked_keys(monkeypatch, tmp
     head = ["power", "mute"] + NET + ["play", "pause"]
     assert two["device"] == "tv_two" and two["ids"] == two["keys"] == head + ["in_1", "in_2"], two   # its one remote, exact
     assert two["text"] == "TV_TWO" and two["drawn"] == len(two["ids"]), two          # the title followed; all keys drawn
+    assert r["timed"]["ms"] < 1000 and r["timed"]["drawn"] == len(two["ids"]), r["timed"]     # drawn at once, not at a later refresh
+    assert b["chan"] is two["chan"] is False and r["toggle"]["chan"] is True, (b, r["toggle"])   # no Channel for a remote only
     bb, ba = r["box_before"], r["box_after"]
     assert bb["on"] and not ba["on"] and bb["open"] is ba["open"] is False, (bb, ba)
     assert only["ids"] == ["power", "vol_up", "vol_down"] and only["keys"] == ["power", "vol_up", "vol_down"], only

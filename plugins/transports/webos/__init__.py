@@ -2,6 +2,7 @@
 The TVs are the devices.json entries with transport "webos" (the same file as before the move);
 their SSAP client-keys live in webos_keys.json, their current IPs in webos_hosts.json."""
 import asyncio
+import ipaddress
 import json
 import re
 import threading
@@ -195,10 +196,30 @@ async def _webos_poller():
         await asyncio.sleep(20)
 
 
+_bad_hosts: set = set()            # resolved values already warned about
+
+
 def _webos_host(cfg):
     """Current TV IP: the host resolver maps the MAC to the live IP (the container cannot ARP
-    the LAN) into webos_hosts.json; the configured static IP otherwise."""
-    return _read_json(WEBOS_HOSTS_PATH, {}).get(cfg["id"]) or cfg.get("host")
+    the LAN) into webos_hosts.json, taken when it is an IPv4 address; the configured host otherwise."""
+    got = _read_json(WEBOS_HOSTS_PATH, {}).get(cfg["id"])
+    if got:
+        try:
+            ipaddress.IPv4Address(str(got))
+            return got
+        except ValueError:
+            if got not in _bad_hosts:
+                _bad_hosts.add(got)
+                core.log.warning(f"[webos] {WEBOS_HOSTS_PATH.name}: {cfg['id']} -> {str(got)[:48]!r} is no IPv4 address, "
+                                 "devices.json host used")
+    return cfg.get("host")
+
+
+async def _webos_press(dev_id: str, ip: str, key: str, name: str):
+    """One remote key over the TV's live session (tvbase.press): the first press after idle connects."""
+    webos.check_button(name)
+    await asyncio.wait_for(tvbase.press(("webos", dev_id, ip, key), lambda: webos.open_remote(ip, key),
+                                        lambda socks: webos.send_button(socks, name)), 20)
 
 
 async def _webos_control(cfg, code, val):
@@ -221,6 +242,7 @@ async def _webos_control(cfg, code, val):
                 webos.wol(":".join(hexes[i:i + 2] for i in range(0, 12, 2)).lower())   # one form the relay takes
             else:
                 await webos.command(ip, key, "power_off")
+                tvbase.drop("webos", cfg["id"])
         elif code == "input":
             await webos.command(ip, key, "input", (cfg.get("_webos_inputs") or {}).get(str(val), str(val)))
         elif code == "app":
@@ -228,7 +250,7 @@ async def _webos_control(cfg, code, val):
         elif code in ("volume", "mute", "media"):
             await webos.command(ip, key, code, val)
         elif code.startswith("key_") and code[4:] in webos.BUTTONS:
-            await webos.button(ip, key, webos.BUTTONS[code[4:]])
+            await _webos_press(cfg["id"], ip, key, webos.BUTTONS[code[4:]])
         else:
             raise HTTPException(400, f"unknown webos code {code}")
     except HTTPException:
@@ -246,7 +268,7 @@ _WEBOS_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
 
 def _webos_value(cfg: dict, code: str, val):
     """The value a code takes, or 400: input / app an id (or a name of the device's lists), volume
-    0-100, mute on/off, media one of the player keys; power as given."""
+    0-100, mute and power on/off, media one of the player keys."""
     name = cfg.get("name") or cfg["id"]
     if code in ("input", "app"):
         known = cfg.get("_webos_inputs" if code == "input" else "_webos_apps") or {}
@@ -256,7 +278,7 @@ def _webos_value(cfg: dict, code: str, val):
         raise HTTPException(400, f"{name}: {code} {val!r} is not a known name or an id (letters, digits, _.:-)")
     if code == "volume":
         return tvbase.volume(name, val)
-    if code == "mute":
+    if code in ("mute", "power"):                  # "off" is a string: never truthy here
         return tvbase.on_off(name, code, val)
     if code.startswith("key_"):
         if code[4:] not in webos.BUTTONS:

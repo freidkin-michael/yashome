@@ -778,26 +778,30 @@ function rmNode(w) {
 function render() {
   for (const n of Array.from(stage.children)) if (!n.classList.contains('keep')) n.remove();
   const liveWx = {};
+  // the layout's order is the drawing order: a new node goes right after the previous one, a kept one
+  // (weather, AC, remote, touchmouse) moves only when the order changed (a move would end a slider drag)
+  let prev = null;
+  const place = n => { const at = prev ? prev.nextSibling : stage.firstChild; if (n !== at) stage.insertBefore(n, at); prev = n; };
   for (const w of shown()) {
     if (w.type === 'weather') {
       liveWx[w.id] = true;
-      const b = wxNode(w); if (b.parentNode !== stage) stage.appendChild(b);
+      const b = wxNode(w); place(b);
       continue;
     }
     if (w.type === 'ac') {
       liveWx[w.id] = true;
-      const b = acNode(w); if (b.parentNode !== stage) stage.appendChild(b);
+      const b = acNode(w); place(b);
       lifeOn(b, w);
       continue;
     }
     if (w.type === 'touchmouse') {
       liveWx[w.id] = true;
-      const b = tmwNode(w); if (b.parentNode !== stage) stage.appendChild(b);
+      const b = tmwNode(w); place(b);
       continue;
     }
     if (w.type === 'remote') {
       liveWx[w.id] = true;
-      const b = rmNode(w); if (b.parentNode !== stage) stage.appendChild(b);
+      const b = rmNode(w); place(b);
       lifeOn(b, w);
       continue;
     }
@@ -810,7 +814,7 @@ function render() {
       el.style.overflow = 'hidden';
       el.classList.add('nosw');                     // no page swipe from a camera
       el.appendChild(camNode(w));
-      stage.appendChild(el);
+      place(el);
       continue;
     }
     const tile = ['toggle','dimmer','button','voice'].includes(w.type);
@@ -851,7 +855,7 @@ function render() {
     const life = lifeClass(w);
     if (life) el.classList.add(life);
     if (waitsFor(w)) { el.classList.add('cmdwait'); el.style.animationDelay = -(Date.now() % 1600) + 'ms'; }
-    stage.appendChild(el);
+    place(el);
   }
   for (const id of Object.keys(wxNodes)) if (!liveWx[id]) { wxNodes[id].box.remove(); delete wxNodes[id]; }
   for (const id of Object.keys(acNodes)) if (!liveWx[id]) { acNodes[id].box.remove(); delete acNodes[id]; }

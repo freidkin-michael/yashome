@@ -6,7 +6,10 @@ the lists below or an id: up to 64 letters, digits and `_.:-`, starting with a l
 media keys (`play`, `pause`, `stop`, `volume_up`, `volume_down`). A TV is never "offline" for the
 house, it is off: power-on always goes out; any other command to a TV that is off (its last poll) or
 does not answer gets 409 "the TV is off or unreachable (power it on first)" - at once when the poll
-already saw it off. A value a command does not take is refused with 400 before anything goes to the
+already saw it off. The remote's keys (`key_*`, from the dashboard and the panels alike) go over one live
+session per TV: the SSAP socket and the pointer-input socket stay open between presses, one press at a
+time; the first press after 60 s idle connects again, a socket the TV dropped is opened again for the
+press, and a TV that reads off loses its session (the tv plug-in's `tvbase.press`). A value a command does not take is refused with 400 before anything goes to the
 TV (and before the 409 of a TV that is off).
 
 | file | what |
@@ -22,9 +25,9 @@ TV (and before the 409 of a TV that is off).
 
 - `plugin-data/webos/devices.json`: the TVs (entries with `"transport": "webos"`); a bad entry is skipped
   with a log line, the others stay.
-- `plugin-data/webos/webos_hosts.json` (optional): `{device id: ip}`. Where it exists it wins over the
-  entry's `host`; a helper of yours writes it when the TV's address changes (the container cannot see
-  the LAN's ARP table).
+- `plugin-data/webos/webos_hosts.json` (optional): `{device id: ip}`. Where it holds an IPv4 address it
+  wins over the entry's `host` (anything else, e.g. an IPv6 link-local, is ignored with one warning); a
+  helper of yours writes it when the TV's address changes (the container cannot see the LAN's ARP table).
 - `plugin-state/webos/webos_keys.json` (0600): the client key of each paired TV. A file that does not
   parse turns pairing off (503) until it is fixed or removed.
 

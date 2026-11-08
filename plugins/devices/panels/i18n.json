@@ -40,7 +40,6 @@
     "Auto size": "Авто-размер",
     "Before the value": "До значения",
     "Bound to {0}": "привязано к {0}",
-    "Bring to front": "На передний план",
     "Button": "Кнопка",
     "CH": "CH",
     "VOL": "VOL",
@@ -139,7 +138,6 @@
     "Saving": "сохраняю",
     "Scene": "Сцена",
     "Screen rotation; the size above is the size AFTER rotation": "поворот экрана; размер выше — уже ПОСЛЕ поворота",
-    "Send to back": "На задний план",
     "September": "сентября",
     "Size": "Размер",
     "Snap widgets to the grid while dragging": "прилипание виджетов к сетке при перетаскивании",
@@ -585,6 +583,17 @@
     "pause": "Пауза",
     "stop": "Стоп",
     "rewind": "Перемотка назад",
-    "fast_forward": "Перемотка вперёд"
+    "fast_forward": "Перемотка вперёд",
+    "Layer": "Слой",
+    "Which widget is drawn over which on this page": "Какой виджет рисуется поверх какого на этой странице",
+    "To the front": "На передний план",
+    "One layer up": "На слой выше",
+    "One layer down": "На слой ниже",
+    "To the back": "На задний план",
+    "1 is in front": "1 - самый передний",
+    "{0} of {1}": "{0} из {1}",
+    "Click a selected widget again: the one under it": "Повторный клик по выбранному виджету: тот, что под ним",
+    "On": "Вкл",
+    "Off": "Выкл"
   }
 }

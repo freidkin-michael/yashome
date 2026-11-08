@@ -9,6 +9,7 @@ import os
 import socket
 import sys
 import threading
+import time
 
 import pytest
 import websockets
@@ -36,6 +37,7 @@ class FakeTV:
     def __init__(self):
         self.on, self.volume, self.mute = True, 20, False
         self.keys, self.apps, self.tokens = [], [], set()
+        self.conns = 0                                            # remote-channel connections
         self.allow = True
         self.http_port, self.ws_port = _free(), _free()
         fake = self
@@ -81,6 +83,7 @@ class FakeTV:
         ready = threading.Event()
 
         async def handler(ws):
+            self.conns += 1
             q = ws.request.path.split("?", 1)[1] if "?" in ws.request.path else ""
             tok = dict(p.split("=", 1) for p in q.split("&") if "=" in p).get("token", "")
             if tok and tok not in self.tokens:
@@ -93,16 +96,10 @@ class FakeTV:
                 self.tokens.add(TOKEN)
                 tok = TOKEN
             await ws.send(json.dumps({"event": "ms.channel.connect", "data": {"token": tok}}))
-            async for msg in ws:
-                m = json.loads(msg)
-                if m.get("method") == "ms.channel.emit" and m["params"].get("event") == "ed.installedApp.get":
-                    await ws.send(json.dumps({"event": "ed.installedApp.get", "data": {"data": [
-                        {"appId": "3201907018807", "name": "Netflix"}, {"appId": "bad id!", "name": "x"}, {"appId": "111", "name": "Kino"}]}}))
-                    continue
-                k = m["params"]["DataOfCmd"]
-                self.keys.append(k)
-                if k == "KEY_POWER":
-                    self.on = False
+            try:
+                await self._serve(ws)
+            except websockets.ConnectionClosed:                 # a kept channel dropped when its test loop ended
+                pass
 
         async def serve():
             quiet = logging.getLogger("fake-tv")
@@ -112,6 +109,26 @@ class FakeTV:
                 await asyncio.Future()
         threading.Thread(target=lambda: self.loop.run_until_complete(serve()), daemon=True).start()
         ready.wait(5)
+
+    async def _serve(self, ws):
+        async for msg in ws:
+            m = json.loads(msg)
+            if m.get("method") == "ms.channel.emit" and m["params"].get("event") == "ed.installedApp.get":
+                await ws.send(json.dumps({"event": "ed.installedApp.get", "data": {"data": [
+                    {"appId": "3201907018807", "name": "Netflix"}, {"appId": "bad id!", "name": "x"}, {"appId": "111", "name": "Kino"}]}}))
+                continue
+            k = m["params"]["DataOfCmd"]
+            self.keys.append(k)
+            if k == "KEY_POWER":
+                self.on = False
+
+    def wait_keys(self, n: int) -> list:
+        """The keys once n arrived (the channel stays open after a press: no close waits for them), at most 3 s."""
+        for _ in range(150):
+            if len(self.keys) >= n:
+                break
+            time.sleep(0.02)
+        return self.keys
 
     def close(self):
         self.httpd.shutdown()                                     # the ws thread is a daemon: it ends with the run
@@ -171,7 +188,7 @@ def test_each_control_reaches_the_tv(fake, caplog):
     for code, val in (("media", "pause"), ("input", "HDMI 1"), ("volume", 35), ("mute", True), ("app", "YouTube")):
         r = c.post("/api/devices/tv_t/control", headers=HOUSE, json={"code": code, "value": val})
         assert r.status_code == 200, (code, r.text)
-    assert fake.keys == ["KEY_PAUSE", "KEY_HDMI1"] and (fake.volume, fake.mute) == (35, True) and fake.apps == ["111299001912"]
+    assert fake.wait_keys(2) == ["KEY_PAUSE", "KEY_HDMI1"] and (fake.volume, fake.mute) == (35, True) and fake.apps == ["111299001912"]
     assert TOKEN not in caplog.text                                 # the URL with it is never logged, not even at DEBUG
     for code, val in (("app", "Netflix"), ("input", "HDMI 9"), ("media", "eject")):        # the core clamps a volume itself
         assert c.post("/api/devices/tv_t/control", headers=HOUSE, json={"code": code, "value": val}).status_code == 400
@@ -187,7 +204,7 @@ def test_the_remote_s_keys_are_tv_key_presses_that_reach_the_tv(fake):
     me._store("tv_t", True, {})
     for code in ("key_up", "key_ok", "key_back"):                  # the core's press (CONTROL_KINDS tv_key): test_tv
         asyncio.run(me._control(core.DEVICES["tv_t"], code, True))
-    assert fake.keys == ["KEY_UP", "KEY_ENTER", "KEY_RETURN"]
+    assert fake.wait_keys(3) == ["KEY_UP", "KEY_ENTER", "KEY_RETURN"]
     with pytest.raises(HTTPException) as e:
         asyncio.run(me._control(core.DEVICES["tv_t"], "key_eject", True))
     assert e.value.status_code == 400
@@ -203,7 +220,7 @@ def test_power_off_is_one_key_only_while_on_and_a_bad_token_says_pair_again(fake
     me._tokens["tv_t"] = TOKEN
     fake.tokens.add(TOKEN)
     assert c.post("/api/devices/tv_t/control", headers=HOUSE, json={"code": "power", "value": False}).status_code == 200
-    assert fake.keys == ["KEY_POWER"]
+    assert fake.wait_keys(1) == ["KEY_POWER"]
     me._store("tv_t", False, {})
     me._store("tv_t", False, {})
     assert c.post("/api/devices/tv_t/control", headers=HOUSE, json={"code": "power", "value": False}).status_code == 200
@@ -529,3 +546,21 @@ def test_only_the_dashboard_changes_a_samsung_tv_a_plug_in_key_still_reads(fake)
     finally:
         core.TOKEN_CHECKS.pop()
     assert me._tv("tv_t")["name"] == "Tizen bench TV" and "tv_t" in core.DEVICES
+
+
+def test_five_presses_share_one_channel_and_a_power_off_closes_it(fake, monkeypatch):
+    c = TestClient(core.app)
+    _add(c)
+    me._tokens["tv_t"] = TOKEN
+    fake.tokens.add(TOKEN)
+    monkeypatch.setattr(me.tvbase, "_sessions", {})
+    me._store("tv_t", True, {})
+
+    async def go():
+        for k in ("KEY_UP", "KEY_DOWN", "KEY_LEFT", "KEY_RIGHT", "KEY_ENTER"):
+            await me._press("tv_t", "127.0.0.1", TOKEN, k)
+        assert fake.wait_keys(5) == ["KEY_UP", "KEY_DOWN", "KEY_LEFT", "KEY_RIGHT", "KEY_ENTER"] and fake.conns == 1
+        await me._control(core.DEVICES["tv_t"], "power", False)              # KEY_POWER, then the channel goes
+        await asyncio.sleep(0.2)
+        assert fake.wait_keys(6)[-1] == "KEY_POWER" and me.tvbase._sessions == {}
+    asyncio.run(go())

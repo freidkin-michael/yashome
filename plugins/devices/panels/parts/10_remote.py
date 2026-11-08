@@ -1,8 +1,9 @@
 # ---- The keys of a remote widget: GET /api/panels/remote-keys/<device> (the builder, when it binds one) ----
 # A TV gives its one remote (tv.remote(): network keys, player keys, the IR keys the network lacks) plus what its card has
-# as rows: power, mute, its inputs and apps. Any other device gives its IR keys. A key: {id, label, group, dev?, code?,
-# value?, off?}: id = its place on the remote, code/value = what a press sends (default ir_<id>, true), off = not picked
-# unless chosen. The builder stores the picked keys in the widget's buttons, without group and off.
+# as rows: power (toggle; On and Off unpicked), mute, its inputs and apps. Any other device gives its IR keys. A key:
+# {id, label, group, dev?, code?, value?, off?}: id = its place on the remote, code/value = what a press sends (default
+# ir_<id>, true), off = not picked unless chosen. The builder stores the picked keys in the widget's buttons, without
+# group and off.
 
 _RM_GROUPS = {"power": ("power", "on", "off"), "nav": ("up", "down", "left", "right", "ok", "back", "home"),
               "volume": ("vol_up", "vol_down", "mute"), "channels": ("ch_up", "ch_down"),
@@ -51,8 +52,10 @@ def _tv_keys(d: dict, tv) -> list:
             out.append({"id": bid, "label": str(label)[:32], "group": _rm_group(bid), "code": code,
                         **({"value": value} if value is not None else {}),
                         **({"dev": dev} if dev and dev != d["id"] else {}), **extra})
-    if "power" in ctl:
+    if "power" in ctl:                              # On / Off: the power switch itself (WoL on an LG), picked by hand
         add("power", "Power", "power", "toggle")
+        add("on", "On", "power", "on", off=True)
+        add("off", "Off", "power", "off", off=True)
     if "mute" in ctl:
         add("mute", "Mute", "mute", "toggle")
     for k in tv.remote(d, core.DEVICES):

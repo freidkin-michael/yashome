@@ -105,7 +105,7 @@ async def _open(ip, key, timeout=8, register_timeout=None):
     at once (`timeout`); a fresh pairing waits for the PROMPT on screen (`register_timeout`).
     A TV that accepts the socket and then says nothing is closed, never waited for."""
     ws = await asyncio.wait_for(
-        websockets.connect(f"ws://{ip}:{PORT}", ping_interval=None, proxy=None,
+        websockets.connect(f"ws://{ip}:{PORT}", ping_interval=None, proxy=None, max_queue=None,   # a kept socket is not read
                            max_size=2**22, open_timeout=timeout, close_timeout=1), timeout)
     payload = dict(HELLO)
     if key:
@@ -175,11 +175,8 @@ async def command(ip, key, code, value=None):
         await _close(ws)
 
 
-@bounded(20)
-async def button(ip, key, name):
-    """Press one remote button (a BUTTONS value) through the TV's pointer-input socket, the one its own app uses."""
-    if name not in BUTTONS.values():
-        raise ValueError(f"not a button: {name!r}")
+async def open_remote(ip, key) -> list:
+    """[the registered SSAP socket, the pointer-input socket]: what a press needs, kept open by the plug-in."""
     ws, key = await _open(ip, key)
     try:
         path = str((await _request(ws, "ssap://com.webos.service.networkinput/getPointerInputSocket")).get("socketPath") or "")
@@ -190,15 +187,36 @@ async def button(ip, key, name):
             import ssl
             ctx = ssl.create_default_context()
             ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-        pws = await asyncio.wait_for(websockets.connect(path, ping_interval=None, proxy=None, ssl=ctx,
+        pws = await asyncio.wait_for(websockets.connect(path, ping_interval=None, proxy=None, ssl=ctx, max_queue=None,
                                                         open_timeout=8, close_timeout=1), 8)
-        try:
-            await pws.send(f"type:button\nname:{name}\n\n")
-            await asyncio.sleep(0.1)               # let it leave before the close
-        finally:
-            await _close(pws)
-    finally:
+    except BaseException:
         await _close(ws)
+        raise
+    return [ws, pws]
+
+
+def check_button(name):
+    if name not in BUTTONS.values():
+        raise ValueError(f"not a button: {name!r}")
+
+
+async def send_button(socks, name):
+    """One remote button (a BUTTONS value) on the pointer-input socket of open_remote(), the one the TV's own app uses."""
+    check_button(name)
+    await socks[-1].send(f"type:button\nname:{name}\n\n")
+
+
+@bounded(20)
+async def button(ip, key, name):
+    """Press one remote button over a connection of its own (the CLI; the plug-in keeps a session open instead)."""
+    check_button(name)
+    socks = await open_remote(ip, key)
+    try:
+        await send_button(socks, name)
+        await asyncio.sleep(0.1)                   # let it leave before the close
+    finally:
+        for s in reversed(socks):
+            await _close(s)
 
 
 @bounded(20)

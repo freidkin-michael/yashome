@@ -224,6 +224,13 @@ def _stop_waking(dev_id: str):
         old.cancel()
 
 
+async def _press(dev_id: str, host: str, token: str, key: str):
+    """One key over the TV's live channel (tvbase.press): the first press after idle connects."""
+    tv.check_keys(key)
+    await asyncio.wait_for(tvbase.press((TRANSPORT, dev_id, host, token), lambda: tv.open_channel(host, token),
+                                        lambda socks: tv.send_keys(socks, key)), 15)
+
+
 async def _control(cfg: dict, code: str, val):
     t = _tv(cfg["id"])
     if not t:
@@ -243,7 +250,8 @@ async def _control(cfg: dict, code: str, val):
                 if on:
                     if not token:
                         raise HTTPException(400, f"{name}: not paired (Settings -> TVs -> Pair)")
-                    await tv.keys(host, token, tv.KEYS["power"])    # KEY_POWER toggles: sent only while it is on
+                    await _press(t["id"], host, token, tv.KEYS["power"])    # KEY_POWER toggles: sent only while it is on
+                    tvbase.drop(TRANSPORT, t["id"])
                     _last_off[t["id"]] = time.monotonic()
                     _seen.setdefault(t["id"], {"misses": 0, "off_since": None, "next": 0})["up_since"] = None   # count from the off
             _expect[t["id"]] = bool(val)
@@ -259,7 +267,7 @@ async def _control(cfg: dict, code: str, val):
             else:
                 if not token:
                     raise HTTPException(400, f"{name}: not paired (Settings -> TVs -> Pair)")
-                await tv.keys(host, token, tv.REMOTE[code[4:]] if code.startswith("key_")
+                await _press(t["id"], host, token, tv.REMOTE[code[4:]] if code.startswith("key_")
                               else tv.MEDIA[val] if code == "media" else t["inputs"][val])
     except HTTPException:
         raise

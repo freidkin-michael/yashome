@@ -87,6 +87,129 @@ def apply(control, cfg, code, val):
     return asyncio.run_coroutine_threadsafe(control(cfg, code, val), loop).result(30)
 
 
+# ---- a TV's live remote: its sockets kept open across key presses ----
+# One session per (transport, dev_id, host, secret): opened by the first press, reused by the next ones (one at a time,
+# a lock), pinged before a reuse after PING_AFTER_S idle, closed IDLE_S after the last press and when the TV reads off.
+IDLE_S, PING_AFTER_S, PING_S = 60.0, 10.0, 1.5
+_sessions: dict = {}
+_closing: set = set()           # close tasks, held until done
+
+
+class _Session:
+    def __init__(self, loop):
+        self.loop, self.lock, self.socks, self.used, self.timer = loop, asyncio.Lock(), [], 0.0, None
+        self.opens = 0          # how many times it connected (the tests count)
+
+    def live(self) -> bool:
+        return bool(self.socks) and all(getattr(s, "close_code", None) is None for s in self.socks)
+
+    async def answers(self) -> bool:
+        try:
+            for s in self.socks:
+                await asyncio.wait_for(await s.ping(), PING_S)
+            return True
+        except Exception:                            # noqa: BLE001 - any failure: open a new one
+            return False
+
+    async def close(self):
+        socks, self.socks = self.socks, []
+        for s in socks:
+            try:
+                await s.close()
+            except Exception:                        # noqa: BLE001
+                pass
+            finally:
+                tr = getattr(s, "transport", None)
+                if tr is not None:
+                    tr.abort()
+
+    def abort(self):
+        """Dropped without awaiting (its loop is gone or another one)."""
+        if self.timer:
+            self.timer.cancel()
+        socks, self.socks = self.socks, []
+        for s in socks:
+            tr = getattr(s, "transport", None)
+            try:
+                if tr is not None:
+                    tr.abort()
+            except RuntimeError:                     # its loop is closed: the sockets went with it
+                pass
+
+    async def shut(self):
+        async with self.lock:
+            await self.close()
+
+    def arm(self):
+        if self.timer:
+            self.timer.cancel()
+        self.timer = self.loop.call_later(IDLE_S, lambda: _spawn(self, self._idle()))
+
+    async def _idle(self):
+        async with self.lock:
+            if self.loop.time() - self.used >= IDLE_S * 0.99:
+                await self.close()
+
+
+def _spawn(s: _Session, coro):
+    t = s.loop.create_task(coro)
+    _closing.add(t)
+    t.add_done_callback(_closing.discard)
+
+
+def _session(key: tuple) -> _Session:
+    loop = asyncio.get_running_loop()
+    s = _sessions.get(key)
+    if s is None or s.loop is not loop:
+        if s is not None:
+            s.abort()
+        s = _sessions[key] = _Session(loop)
+    return s
+
+
+async def press(key: tuple, opener, send):
+    """Send over the TV's live session: opener() -> [sockets] connects (and closes what it opened when it fails),
+    send(sockets) writes the press. A reused session that fails on the send is opened again and sent once more."""
+    s = _session(key)
+    async with s.lock:
+        try:
+            await _press(s, opener, send)
+        except asyncio.CancelledError:              # timed out half way: the sockets are in an unknown state
+            s.abort()
+            raise
+
+
+async def _press(s: _Session, opener, send):
+    fresh = not s.live() or (s.loop.time() - s.used > PING_AFTER_S and not await s.answers())
+    if fresh:
+        await s.close()
+        s.socks = list(await opener())
+        s.opens += 1
+    try:
+        await send(s.socks)
+    except Exception:                            # noqa: BLE001 - ConnectionClosed, OSError: the TV dropped it
+        await s.close()
+        if fresh:
+            raise
+        s.socks = list(await opener())
+        s.opens += 1
+        await send(s.socks)
+    s.used = s.loop.time()
+    s.arm()
+
+
+def drop(transport: str, dev_id: str):
+    """Close the TV's sessions (it reads off, was removed, was paired again); safe from any thread."""
+    for key in [k for k in _sessions if k[:2] == (transport, dev_id)]:
+        s = _sessions.pop(key)
+        if s.loop.is_closed() or not s.loop.is_running():
+            s.abort()
+        else:
+            if s.timer:
+                s.timer.cancel()
+            s.loop.call_soon_threadsafe(_spawn, s, s.shut())
+
+
 # ---- the TVs -> devices of the house; a TV merged into another device is its part ----
 def part(as_me, transport: str, dev: dict, host: str):
     """The TV's channels join the device it was merged into (one physical thing = one device); a command to one of
@@ -147,7 +270,10 @@ def sync(as_me, transport: str, tvs: list, device, forget):
 
 
 def store(transport: str, dev_id: str, st: dict):
-    """core.store_status; a TV that is a part also gives its values to its device, for the channels the part owns."""
+    """core.store_status; a TV that is a part also gives its values to its device, for the channels the part owns.
+    A TV that reads off loses its live remote session."""
+    if (st.get("values") or {}).get("power") is False:
+        drop(transport, dev_id)
     core.store_status(dev_id, st)
     host = (_parts.get(transport) or {}).get(dev_id)
     d = core.DEVICES.get(host) if host else None

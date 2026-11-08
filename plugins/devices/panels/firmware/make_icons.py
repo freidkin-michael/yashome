@@ -251,13 +251,17 @@ def dot(d):
     circle(d, 12, 12, 7, fill=True)
 
 
+def on_bar(d):
+    ir_line(d, [(12, 4), (12, 20)], w=2.6)          # IEC 5007 "on": a bar (power is the ac_on symbol)
+
+
 IR_KINDS = {"vol_up": vol_up, "vol_down": vol_down, "mute": mute,
          "ch_up": lambda d: chevron(d, True), "ch_down": lambda d: chevron(d, False),
          "up": lambda d: arrow(d, 0, -1), "down": lambda d: arrow(d, 0, 1), "left": lambda d: arrow(d, -1, 0), "right": lambda d: arrow(d, 1, 0),
          "ok": ok, "back": back, "home": home, "menu": menu, "info": info, "exit": exit_, "source": source, "hdmi": hdmi,
          "hdmi1": hdmi_n(1), "hdmi2": hdmi_n(2), "hdmi3": hdmi_n(3), "hdmi4": hdmi_n(4),
          "play": play, "pause": pause, "stop": stop, "prev": prev_, "next": next_, "rew": rew, "ff": ff,
-         "del": delete, "tools": tools, "guide": guide, "dot": dot}
+         "del": delete, "tools": tools, "guide": guide, "dot": dot, "on": on_bar}
 
 
 WX_N = 96 * S

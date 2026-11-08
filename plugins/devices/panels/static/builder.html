@@ -57,7 +57,8 @@
     font-size:11px; color:var(--mut); background:var(--panel); border-right:1px dashed var(--line); border-bottom:1px dashed var(--line); pointer-events:none; }
   #cornerBand[hidden] { display:none; }
   .w { position:absolute; overflow:hidden; cursor:move; border:1px solid transparent; display:flex; align-items:center; justify-content:center; user-select:none; }
-  .w.sel { outline:2px solid var(--acc2); outline-offset:-1px; z-index:5; }
+  /* an outline only: the selection never changes which widget is drawn over which (the array order) */
+  .w.sel { outline:2px solid var(--acc2); outline-offset:-1px; }
   /* on a switched-on tile the fill has the accent colour, so the selection outline turns dark */
   .w.sel.sel-on { outline-color:#0e1116; }
   /* above the dimmer fill (it is absolute, .9 opacity); line-height above 1 keeps descenders */
@@ -180,11 +181,15 @@
       <button id="alM" title="Center vertically">&#x2B65;</button>
       <button id="alB" title="To the bottom edge">&#x2B73;</button>
       <span class="sep"></span>
-      <button id="zTop" title="Bring to front">&#x2B06;</button>
-      <button id="zBot" title="Send to back">&#x2B07;</button>
-      <span class="sep"></span>
       <button id="dup" title="Duplicate (Ctrl+D)">&#x29C9;</button>
     </div>
+    <div class="fld" id="layerRow"><label title="Which widget is drawn over which on this page" data-t>Layer</label>
+      <span class="iconrow" style="margin:0">
+      <button id="zTop" title="To the front"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M8 8.5l6 3-6 3-6-3z"/><path d="M8 2.5l6 3-6 3-6-3z" fill="currentColor"/></svg></button>
+      <button id="zUp" title="One layer up"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M8 10l5 2.5-5 2.5-5-2.5z"/><path d="M8 8V1.5M5.5 4L8 1.5 10.5 4"/></svg></button>
+      <button id="zDown" title="One layer down"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M8 1l5 2.5-5 2.5-5-2.5z"/><path d="M8 8v6.5M5.5 12L8 14.5 10.5 12"/></svg></button>
+      <button id="zBot" title="To the back"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M8 8.5l6 3-6 3-6-3z" fill="currentColor"/><path d="M8 2.5l6 3-6 3-6-3z" style="fill:var(--tile)"/></svg></button>
+      </span><span class="muted" id="zPos" title="1 is in front"></span></div>
     <div class="grid4">
       <div class="fld"><label>X</label><input id="px" type="number"></div>
       <div class="fld"><label>Y</label><input id="py" type="number"></div>
@@ -558,12 +563,26 @@ function duplicateWidget(){
   c.y+=10; belowStatus(c);
   layout.push(c); render(); selectWidget(c.id); commit();
 }
-// The array order is the drawing order, so z-order is a reorder
-function moveZ(toFront){
-  const i=layout.findIndex(w=>w.id===sel); if(i<0) return;
-  const [w]=layout.splice(i,1);
-  toFront ? layout.push(w) : layout.unshift(w);
+// The array order is the drawing order, so a layer move is a reorder; one step swaps with the next or the
+// previous widget of the same page (the others of the page are what it can cover)
+function moveZ(how){
+  const w=cur(), list=shown(), k=list.indexOf(w); if(k<0) return;
+  const i=layout.indexOf(w);
+  if(how==='top' || how==='bottom'){ layout.splice(i,1); how==='top' ? layout.push(w) : layout.unshift(w); }
+  else {
+    const o=list[how==='up' ? k+1 : k-1]; if(!o) return;
+    const j=layout.indexOf(o); layout[i]=o; layout[j]=w;
+  }
   render(); selectWidget(w.id); commit();
+}
+// "3 of 7": its layer among the widgets of this page, 1 in front; a move that cannot act is off
+function syncLayer(w){
+  const row=document.getElementById('layerRow');
+  row.style.display = isKnob() ? 'none' : '';
+  const list=shown(), k=list.indexOf(w), n=list.length;
+  document.getElementById('zPos').textContent = k<0 ? '' : T('{0} of {1}', n-k, n);
+  for(const [id,off] of [['zTop', k===n-1], ['zUp', k===n-1], ['zDown', k<=0], ['zBot', k<=0]])
+    document.getElementById(id).disabled = off || k<0;
 }
 function alignWidget(mode){
   const w=cur(); if(!w) return;
@@ -690,7 +709,7 @@ let pendingHw = {};        // hw of panels created here and not saved yet -> goe
 function hwEntry(hw){ return HW_LIST.find(h => h.hw === hw); }
 function isKnob(){ const e = hwEntry(panelHw[curPanel]); return e ? e.kind === 'list' : panelHw[curPanel] === KNOB_HW; }
 const TIPS_CANVAS = () => T('New widget is "Text"; pick the type on the right.') + '<hr>'
-  + [T('Drag to move, corner to resize'), T('Arrows: 1 px, with Shift: one grid step'), T('Ctrl+D: duplicate'),
+  + [T('Drag to move, corner to resize'), T('Click a selected widget again: the one under it'), T('Arrows: 1 px, with Shift: one grid step'), T('Ctrl+D: duplicate'),
      T('Ctrl+Z: undo'), T('Del: delete, Esc: clear selection')].map(escapeHtml).join('<br>');
 const TIPS_KNOB = () => T('New row is "Dimmer"; pick the type on the right.') + '<hr>'
   + ['\u25B2\u25BC ' + T('or arrows: row order'), T('Ctrl+Z: undo'), T('Del: delete, Esc: clear selection')].map(escapeHtml).join('<br>');
@@ -1162,9 +1181,9 @@ function previewText(w){
 
 let drag=null;
 function startDrag(e,w,el,handle){
-  e.preventDefault(); selectWidget(w.id);
+  e.preventDefault(); const again = sel===w.id; selectWidget(w.id);
   const resize = e.target===handle;
-  drag={w,el,resize,sx:e.clientX,sy:e.clientY,ox:w.x,oy:w.y,ow:w.w,oh:w.h};
+  drag={w,el,resize,again,sx:e.clientX,sy:e.clientY,ox:w.x,oy:w.y,ow:w.w,oh:w.h};
   el.setPointerCapture(e.pointerId);
   el.addEventListener('pointermove',onDrag); el.addEventListener('pointerup',endDrag);
 }
@@ -1180,9 +1199,19 @@ function onDrag(e){
 function endDrag(e){
   if(!drag) return;
   drag.el.removeEventListener('pointermove',onDrag); drag.el.removeEventListener('pointerup',endDrag);
-  const w = drag.w, el = drag.el; drag = null;
+  const d = drag, w = drag.w, el = drag.el; drag = null;
+  const still = w.x===d.ox && w.y===d.oy && w.w===d.ow && w.h===d.oh;
   clearCorner(w); positionEl(el, w); if(w.id===sel) syncProps();   // dropped in the launcher's corner: put just out of it
   commit();
+  if(still && d.again && !d.resize) selectBelow(w, e);
+}
+// a click on the selected widget selects the next one under the pointer (front to back, then round again):
+// a widget covered by another stays reachable
+function selectBelow(w, e){
+  const r=stage.getBoundingClientRect(), x=(e.clientX-r.left)/SCALE, y=(e.clientY-r.top)/SCALE;
+  const at=shown().filter(o=>x>=o.x && x<o.x+o.w && y>=o.y && y<o.y+o.h).reverse();   // front first
+  if(at.length<2) return;
+  selectWidget(at[(at.indexOf(w)+1) % at.length].id);
 }
 function positionEl(el,w){ el.style.left=(w.x*SCALE)+'px'; el.style.top=(w.y*SCALE)+'px'; el.style.width=(w.w*SCALE)+'px'; el.style.height=(w.h*SCALE)+'px'; }
 
@@ -1227,6 +1256,7 @@ function syncProps(){
   fillDevices(boundDev);
   fillCodes(boundCode(w));
   applyBindVisibility(w);
+  syncLayer(w);
   rmKeysField(w);
   document.getElementById('topicPreview').textContent='';
   fillCams(w);
@@ -1377,7 +1407,9 @@ function applyBindVisibility(w){
   const bindable = keep.length > 0;
   for(const id of ['pdev','pcode']){
     const el = document.getElementById(id);
-    if(el && el.parentElement) el.parentElement.style.display = bindable ? '' : 'none';
+    // a remote's keys say what each one sends (the Keys field): no channel to pick
+    const on = bindable && !(id==='pcode' && w.type==='remote');
+    if(el && el.parentElement) el.parentElement.style.display = on ? '' : 'none';
   }
   const hint = document.getElementById('bindHint');
   if(hint) hint.textContent = BIND_HINT[w.type] ? T(BIND_HINT[w.type]) : '';
@@ -1710,8 +1742,8 @@ document.getElementById('ppage').onchange=e=>{ const w=cur(); if(!w) return; w.p
 document.getElementById('undo').onclick=undo;
 document.getElementById('redo').onclick=redo;
 document.getElementById('dup').onclick=duplicateWidget;
-document.getElementById('zTop').onclick=()=>moveZ(true);
-document.getElementById('zBot').onclick=()=>moveZ(false);
+for(const [id,how] of [['zTop','top'],['zUp','up'],['zDown','down'],['zBot','bottom']])
+  document.getElementById(id).onclick=()=>moveZ(how);
 for(const [id,mode] of [['alL','l'],['alC','c'],['alR','r'],['alT','t'],['alM','m'],['alB','b']])
   document.getElementById(id).onclick=()=>alignWidget(mode);
 // size, rotation, panel name and the status bar go to the server with the layout

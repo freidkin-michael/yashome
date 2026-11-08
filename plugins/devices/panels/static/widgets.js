@@ -376,19 +376,11 @@ const RC_CSS = `
   .rc .rrow > * { margin:calc(var(--g) / 2); }
   .rc .grid3 { display:grid; grid-template-columns:repeat(3, var(--k)); gap:var(--g); }
   .rc .rock { align-items:center; }
-  .rc .rrow.nw { flex-wrap:nowrap; align-self:stretch; }
-  .rc .rrow.nw > .acbtn.k { flex:1 1 0; min-width:0; width:auto; }
   .rc .rock .cap { align-self:center; text-align:center; font-size:.55em; letter-spacing:.06em; color:#8A93A3; }
   .rc .acbtn.k { width:var(--k); height:var(--kh); padding:0; display:flex; align-items:center; justify-content:center; font-size:.72em; font-weight:500; border-radius:calc(var(--u) * .5); }
   .rc .acbtn.k svg { width:calc(var(--u) * 1.05); height:calc(var(--u) * 1.05); display:block; }
   .rc .acbtn.k.ok { border-radius:calc(var(--u) * 1.3); height:var(--ko); }
   .rc .acbtn.k.pon { color:#3CC2B8; } .rc .acbtn.k.poff { color:#FF6B6B; }
-  /* learned On and Off keys: one segmented pair, not two look-alike toggles */
-  .rc .rrow.nw > .pair { flex:2 1 0; min-width:0; display:flex; }
-  .rc .pair > .acbtn.k { flex:1 1 0; min-width:0; width:auto; margin:0; border-radius:0; }
-  .rc .pair > .acbtn.k:first-child { border-radius:calc(var(--u) * .5) 0 0 calc(var(--u) * .5); }
-  .rc .pair > .acbtn.k:last-child { border-radius:0 calc(var(--u) * .5) calc(var(--u) * .5) 0; box-shadow:inset .06em 0 0 #0E1116; }
-  .rc .acbtn.k.wide { width:calc(var(--k) * 2 + var(--g)); }
   /* media: prev | play-pause (two rows high) | next, rew and ff under prev and next */
   .rc .media2 { display:grid; grid-template-columns:repeat(3, var(--k)); grid-template-rows:repeat(2, var(--kh)); gap:var(--g); }
   .rc .media2 .acbtn.k.tall { height:auto; }
@@ -417,10 +409,8 @@ function rmRowsEm(buttons, Wem, kx, exact) {
   const pack = ws => ws.reduce(([n, cur], x) => cur + x > W ? [n + 1, x] : [n, cur + x], [0, Infinity])[0];
   let em = 0, sections = 0;
   const add = h => { em += h; sections++; };
-  if (has('power', 'on', 'off', 'source', 'hdmi')) {
-    const pw = keys.on || keys.off ? ['on', 'off'].filter(k => keys[k]) : ['power'].filter(k => keys[k]);
-    const ex = ['source', 'hdmi'].filter(k => keys[k]), wide = pw.length + ex.length <= 2;
-    const n = pack(pw.map(() => wide ? 2 * K + 0.8 : K + 0.4).concat(ex.map(() => K + 0.4)));
+  if (has(...POWER_ROW)) {
+    const n = pack(POWER_ROW.filter(k => keys[k]).map(() => K + 0.4));
     add(n * 2.1 + (n - 1) * 0.4);
   }
   if (has('up', 'down', 'left', 'right', 'ok')) add(2.1 + 2.6 + 2.1 + 0.8);
@@ -455,9 +445,8 @@ function rmKx(w, fs) {
   const keys = {};
   for (const b of w.buttons || []) { const k = irKey('ir_' + b.id, b.label); if (k) keys[k] = 1; }
   const rows = [[3, 0]];                                   // [keys per row, fixed width in em]
-  const np = (keys.on || keys.off) ? (keys.on ? 1 : 0) + (keys.off ? 1 : 0) : (keys.power ? 1 : 0);
-  const nr = np + (keys.source ? 1 : 0) + (keys.hdmi ? 1 : 0);
-  if (nr) rows.push([nr <= 2 ? nr + np : nr, 0]);   // power keys are double width in a row of <= 2
+  const nr = POWER_ROW.filter(k => keys[k]).length;
+  if (nr) rows.push([Math.min(nr, 3), 0]);                // plain keys; more than three wrap like the keypad's width
   const tallKey = mediaTall(keys), block = tallKey && (keys.prev || keys.next || keys.rew || keys.ff);
   const media = MEDIA.filter(k => keys[k] && !(block && ['prev', 'next', 'rew', 'ff', tallKey].includes(k))).length;
   if (block) rows.push([3, 0]);
@@ -512,6 +501,7 @@ function irVisible(list, hide) {
 // digits, "delete" and the colour keys never make it onto the remote
 const irDropped = k => /^d\d$/.test(k) || k === 'del' || ['red', 'green', 'yellow', 'blue', 'ch_up', 'ch_down'].includes(k);
 const MEDIA = ['prev', 'rew', 'playpause', 'play', 'pause', 'stop', 'ff', 'next'];
+const POWER_ROW = ['power', 'on', 'off', 'source', 'hdmi'];
 // the key that gets the two-row play button: play/pause if learned, else a lone play or pause
 const mediaTall = keys => keys.playpause ? 'playpause' : (keys.play && !keys.pause ? 'play' : (keys.pause && !keys.play ? 'pause' : null));
 // buttons: [{code, label}] -> html, or '' when too few buttons are recognised (keep the list);
@@ -534,12 +524,10 @@ function remoteHtml(buttons, opts) {
   };
   const has = (...ks) => ks.some(k => by[k]);
   let h = '<div class="rc">';
-  if (has('power', 'on', 'off', 'source', 'hdmi')) {
-    // power keys double width only when the row is short, else on/off/input/HDMI share one row of plain keys
-    const w2 = ['on', 'off', 'source', 'hdmi'].filter(k => by[k]).length + (by.on || by.off ? 0 : by.power ? 1 : 0) <= 2 ? ' wide' : '';
-    const pair = by.on && by.off ? '<span class="pair">' + btn('on', 'pon') + btn('off', 'poff') + '</span>' : '';
-    h += '<div class="rrow nw">' + (pair || (by.on || by.off ? (by.on ? btn('on', 'pon' + w2) : '') + (by.off ? btn('off', 'poff' + w2) : '') : (by.power ? btn('power', 'pon' + w2) : '')))
-       + (by.source ? btn('source') : '') + (by.hdmi ? btn('hdmi') : '') + '</div>';
+  if (has(...POWER_ROW)) {
+    // power, on, off, input, HDMI: plain keys of the keypad's size, centred (a lone power key too)
+    const cls = {power: 'pon', on: 'pon', off: 'poff'};
+    h += '<div class="rrow">' + POWER_ROW.filter(k => by[k]).map(k => btn(k, cls[k])).join('') + '</div>';
   }
   if (has('up', 'down', 'left', 'right', 'ok')) {
     h += '<div class="grid3">' + btn('menu') + btn('up') + btn('home') + btn('left') + btn('ok', 'ok') + btn('right') + btn('back') + btn('down') + btn(by.exit ? 'exit' : 'info') + '</div>';

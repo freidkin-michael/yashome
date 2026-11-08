@@ -19,7 +19,7 @@ Setup: turn `panels` on in Settings -> Maintenance -> Plug-ins and update. `make
 
 On top: **Panel builder**, **Pair a panel** (Android tablet or ESP screen) and the launcher row. Each panel is a card with its
 live picture (`/panel-view`); a click on the picture opens the builder (`/panel-builder`) inside the tab,
-"All panels" returns. The top of the canvas is the panel's status bar: the builder keeps new, moved and aligned widgets below it (36 px on an ESP screen, on Android the view's icon and its margin); a widget saved there earlier stays until it is moved. A widget's Icon field is offered on Android panels only (the server refuses an icon elsewhere), and Save leaves an icon out of an ESP screen's layout. The error of a refused Save stays until the next change or Undo. The Panel builder button and the card's pen open the builder in the same tab (no new window: an installed dashboard would open it as another app). Each card has its
+"All panels" returns. The top of the canvas is the panel's status bar: the builder keeps new, moved and aligned widgets below it (36 px on an ESP screen, on Android the view's icon and its margin); a widget saved there earlier stays until it is moved. A widget's Icon field is offered on Android panels only (the server refuses an icon elsewhere), and Save leaves an icon out of an ESP screen's layout. The error of a refused Save stays until the next change or Undo. A widget's **Layer** row says its place on the page ("3 of 7", 1 in front) and moves it to the front, one up, one down or to the back (the layout's order is the drawing order on both kinds of screen; each move is one Undo step); a selected widget only gets an outline and stays in its layer, and a second click on it selects the widget under it. The Panel builder button and the card's pen open the builder in the same tab (no new window: an installed dashboard would open it as another app). Each card has its
 actions as icon buttons with a tooltip: open in the builder, Open beside, Flash (ESP) or Pair again (tablet), the room, Delete;
 under them the tablet's last heartbeat, the ESP screen's MAC confirm and its firmware state. They work for an offline panel too.
 Every card says its kind, with an icon: "Android tablet" (the launcher) or "ESP screen" (its own firmware).
@@ -158,14 +158,17 @@ Keyboard; one without the bridge shows a note to update the app. A panel key may
 ## Remote widget
 
 A **Remote** widget (ESP screens and tablets) draws the keys of one device like a real remote. Bound to a TV it is the TV's one
-remote, the same for every make: power and mute (each press switches them over), the TV's network keys, its player keys, the
+remote, the same for every make: power and mute (each press switches them over; On and Off, the power switch itself - an LG
+wakes by Wake-on-LAN - are offered unpicked), the TV's network keys, its player keys, the
 keys of its IR remote the network lacks, then its inputs and apps as chips (a press picks that input or app). Bound to an IR
 appliance it has that appliance's IR keys. The builder takes the list from `GET /api/panels/remote-keys/<device>`
 (`{keys: [{id, label, group, dev?, code?, value?, off?}]}`; a key presses `dev`/`code` with `value`, by default the widget's
 device, `ir_<id>` and true; `off`: not picked unless chosen, e.g. apps). The **Keys** field picks groups (power, arrows and OK,
 volume, channels, menu/info/exit, inputs and apps, player, number keys, other) or single keys; the widget stores the picked keys
 in `buttons` and their ids in `keys`, and lays out exactly those, so a widget with power and volume only can be small. The tile
-cannot be made smaller than its keys need. A widget without `keys` (an IR tile from before) is drawn as it was. An ESP screen
+cannot be made smaller than its keys need. A widget without `keys` (an IR tile from before) is drawn as it was. Power, On, Off,
+Input and HDMI are plain keys of the keypad's size in one centred row (more than three wrap), on an ESP screen and a tablet alike.
+A remote has no Channel field: each key says what it sends. An ESP screen
 publishes a key on `panel/<name>/cmd/<dev>/<code>` with its value; the house takes only the keys of its widgets.
 
 ## Charge window

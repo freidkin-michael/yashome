@@ -7,6 +7,7 @@ for LG webOS TVs, `tizen` for Samsung Tizen TVs, `androidtv` for Android TV / Go
 |---|---|
 | `__init__.py` | the remote's keys (`tv_key`), `POST /api/tv/search`, `POST /api/tv/probe` (the house token) |
 | `_probe.py` | what TV sits at an address (the port or URL each platform answers on), and the sweep of a /24 |
+| `tvbase.py` | what the TV plug-ins share: pairing files, command values, a TV merged into a device, health rows, and `press()`: a TV's remote sockets kept open across key presses (one press at a time, closed after 60 s idle or when the TV reads off) |
 | `ui.js`, `i18n.json` | the card face of category `tv` (power, volume + mute, inputs), the Appliances tab (`tv` and `media` devices), a 12 s hold of "on" while a TV wakes over Wake-on-LAN (webos, or a device with `wakes`, as tizen), the page Settings -> Devices -> TVs |
 
 ## Settings -> Devices -> TVs

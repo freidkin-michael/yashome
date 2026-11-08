@@ -324,3 +324,30 @@ def test_an_ac_card_needs_the_power_state_or_its_button_could_only_send_on():
     with pytest.raises(ValueError, match="no power_state"):
         gen.check_layout("p1", {"widgets": [w]})
     gen.check_layout("p1", {"widgets": [{**w, "power_state": "home/state/ac/power"}]})
+
+
+def test_a_weather_tile_on_page_two_gets_the_retained_weather_again_after_the_connect_burst():
+    """panel7: the weather tile on the second page kept its placeholders; the retained home/weather was among the
+    last values of the connect burst, which ESPHome's 31-event inbound queue drops. on_connect asks again, one topic
+    a step, for every topic a widget shows (never a service command)."""
+    lay = {"hw": "waveshare7", "w": 800, "h": 480,
+           "pages": [{"id": "main", "name": "Main"}, {"id": "clock", "name": "Clock"}],
+           "widgets": [{"id": "wx", "type": "weather", "x": 0, "y": 36, "w": 800, "h": 440, "page": "clock"},
+                       {"id": "clk", "type": "clock", "x": 0, "y": 0, "w": 300, "h": 100, "page": "main"},
+                       {"id": "t1", "type": "toggle", "x": 0, "y": 200, "w": 100, "h": 60, "text": "L",
+                        "state_topic": "home/state/lamp/state", "cmd_topic": f"panel/{NAME}/cmd/lamp/state",
+                        "cmd_payload": "toggle", "page": "main"}]}
+    files = gen.generate(NAME, lay, service_key="k" * 16)
+    doc = yaml.load(files["main.yaml"].decode(), Loader=EspLoader)
+    on_msg = {m["topic"]: m for m in doc["mqtt"]["on_message"]}
+    assert "id(w_wx_t)" in on_msg["home/weather"]["then"][0]["lambda"]          # page 2's objects, still one subscription
+    steps = doc["mqtt"]["on_connect"]["then"]
+    rep = next(s["repeat"] for s in steps if "repeat" in s)
+    assert steps[steps.index({"repeat": rep}) - 1] == {"delay": gen.RESYNC_AFTER}   # after the burst, not inside it
+    body = rep["then"][0]["lambda"]
+    topics = re.search(r"t\[\] = \{(.*?)\};", body).group(1)
+    want = ["home/state/lamp/state", gen.WORDS_TOPIC, "home/weather", "home/clock/time"]
+    assert all(f'"{t}"' in topics for t in want) and rep["count"] == topics.count('"') // 2
+    assert "restart" not in topics and "safe_mode" not in topics
+    assert "mqtt_resync::again(" in body and rep["then"][1] == {"delay": gen.RESYNC_STEP}
+    assert doc["esphome"]["includes"] == [gen.RESYNC_H] and b"subscribe_" in files[gen.RESYNC_H]

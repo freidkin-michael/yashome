@@ -12,6 +12,7 @@ Each one becomes a device of category `tv` (the TV plug-in's card): power, volum
 | Power off | `KEY_POWER` over the remote channel (wss :8002), only while it is on (the key toggles). After it the state stays off for `hold_off_s` (settings, default 600 s): this model brings its network back about 35-50 s after an off with the screen dark, and UPnP may answer then too; the UPnP phase with a dark screen lasts about 80 s, so only UPnP answering without a gap for `hold_confirm_s` (default 150 s), a power-on command or the end of the hold count as on. With "Power On with Mobile" on, the TV may also come back on by itself about a minute after an off; whether that happens without other connections to it (the plug-in asks only :9197) is not verified. The house then shows it on: `power` is in the device's `no_enforce`, so the watchdog does not switch it off again (it cannot tell that from the remote) |
 | Volume, mute | UPnP `SetVolume` / `SetMute` (absolute) |
 | Media, input | keys (`KEY_PLAY` ...; an input is the key in its settings, e.g. `KEY_HDMI1`) |
+| Keys | the remote channel stays open between presses (the tv plug-in's `tvbase.press`): one press at a time, the first after 60 s idle connects again, a channel the TV dropped is opened again for the press; `KEY_POWER` that switches it off, or a poll that sees it off, closes it |
 | App | `POST :8001/api/v2/applications/<id>` |
 | Adding | the tv plug-in's **Add a TV** finds the TV (the LAN or its address) and opens this plug-in's form; the plug-in tells it which addresses it already has |
 

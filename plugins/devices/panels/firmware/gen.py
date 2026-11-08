@@ -603,15 +603,16 @@ def ac_msgs(w, idx, fg_hex="0xFFFFFF"):
     return out
 
 
-RM_ICONS = ("vol_up", "vol_down", "mute", "ch_up", "ch_down", "up", "down", "left", "right", "ok", "back", "home",
+RM_ICONS = ("on", "vol_up", "vol_down", "mute", "ch_up", "ch_down", "up", "down", "left", "right", "ok", "back", "home",
             "menu", "info", "exit", "source", "hdmi", "hdmi1", "hdmi2", "hdmi3", "hdmi4", "play", "pause", "stop",
             "prev", "next", "rew", "ff", "del", "tools", "guide", "dot")
 RM_DOTS = {"red": "0xE5484D", "green": "0x46A758", "yellow": "0xFFC53D", "blue": "0x3E8DE3"}
 RM_ACCENT = {"pon": "0x3CC2B8", "poff": "0xFF6B6B", "play": "0x3CC2B8", "stop": "0xFF6B6B"}
 RM_KEYS = set(RM_ICONS) | set(RM_DOTS) | {"power", "on", "off"}
 RM_MEDIA = ("prev", "rew", "play", "pause", "stop", "ff", "next")
-RM_W = {"k": 2.6, "ok": 2.6, "wide": 5.6, "cap": 1.6, "blank": 2.6}
-RM_H = {"k": 2.1, "ok": 2.6, "wide": 2.1, "cap": 2.1, "chip": 1.75}
+RM_POWER_ROW = ("power", "on", "off", "source", "hdmi")
+RM_W = {"k": 2.6, "ok": 2.6, "cap": 1.6, "blank": 2.6}
+RM_H = {"k": 2.1, "ok": 2.6, "cap": 2.1, "chip": 1.75}
 RM_GAP, RM_SEC_GAP = 0.4, 0.5
 
 
@@ -631,7 +632,7 @@ def rm_dropped(k):
 
 
 def rm_icon(k):
-    if k in ("power", "on"):
+    if k == "power":
         return "ic_ac_on"
     if k == "off":
         return "ic_ac_off"
@@ -678,17 +679,9 @@ def rm_sections(buttons, exact=False):
     def has(*ks):
         return any(k in by for k in ks)
     secs = []
-    if has("power", "on", "off", "source", "hdmi"):
-        row = []
-        if "on" in by or "off" in by:
-            if "on" in by:
-                row.append(btn("on", "wide", cls="pon"))
-            if "off" in by:
-                row.append(btn("off", "wide", cls="poff"))
-        elif "power" in by:
-            row.append(btn("power", "wide", cls="pon"))
-        row += [btn(k) for k in ("source", "hdmi") if k in by]
-        secs.append({"rows": [row]})
+    if has(*RM_POWER_ROW):          # plain keys, centred; more than fit the width wrap
+        cls = {"power": "pon", "on": "pon", "off": "poff"}
+        secs.append({"rows": [[btn(k, cls=cls.get(k, "")) for k in RM_POWER_ROW if k in by]], "wrap": True, "power": True})
     if has("up", "down", "left", "right", "ok"):
         secs.append({"rows": [[btn("menu"), btn("up"), btn("home")], [btn("left"), btn("ok", "ok"), btn("right")],
                               [btn("back"), btn("down"), btn("exit" if "exit" in by else "info")]]})
@@ -746,8 +739,10 @@ def rm_kx(secs, wem):
         for row in s["rows"]:
             if any(c["kind"] == "chip" for c in row):
                 continue
-            units = sum(2 if c["kind"] == "wide" else 1 for c in row if c["kind"] != "cap")
-            fixed = sum(RM_W["cap"] for c in row if c["kind"] == "cap") + RM_GAP * (len(row) - 1)
+            units = sum(1 for c in row if c["kind"] != "cap")
+            if s.get("power"):                  # it wraps: three keys a line set the stretch, like the keypad
+                units = min(units, 3)
+            fixed = sum(RM_W["cap"] for c in row if c["kind"] == "cap") + RM_GAP * (min(len(row), units) - 1)
             if units:
                 kx = min(kx, (wem * 0.97 - fixed - RM_GAP) / (units * 2.6))
     return min(1.8, max(1.0, kx))
@@ -1113,7 +1108,7 @@ def generate(name, layout, *, starter=False, service_key=None):
         if bad:
             raise ValueError(f"hw {hw} does not support widget types {bad}")
     text, icons = _gen(name, layout, prof, hw, bool(starter), service_key)
-    files = {"main.yaml": text.encode("utf-8")}
+    files = {"main.yaml": text.encode("utf-8"), RESYNC_H: (Path(__file__).parent / RESYNC_H).read_bytes()}
     for f in icons:
         p = ICONS_DIR / f
         if not p.is_file():
@@ -1229,6 +1224,7 @@ def _head(g):
     A("esphome:")
     A("  name: ${name}")
     A("  friendly_name: ${name}")
+    A(f"  includes: [{RESYNC_H}]")
     if g.starter:
         A("  name_add_mac_suffix: true")
     A(prof["yaml"].rstrip("\n"))
@@ -1531,6 +1527,30 @@ def _msg_away(g):
 _MSGS = {"toggle": _msg_toggle, "dimmer": _msg_dimmer, "sensor": _msg_value, "temp": _msg_value}
 
 
+RESYNC_AFTER, RESYNC_STEP = "5s", "250ms"
+RESYNC_H = "mqtt_resync.h"                # mqtt_resync::again(), next to this file
+_NO_RESYNC = re.compile(r"panel/[^/]+/(restart|safe_mode)/command")     # a service command never comes back by itself
+
+
+def _resync(g, topics):
+    """on_connect: subscribe again, one topic a step, to each topic a widget shows, so the broker sends its retained
+    value again. At connect ESPHome subscribes all at once; the SUBACKs and retained values overflow its 31-event
+    inbound queue (one event handled per loop) and the last ones are dropped: a weather tile kept its placeholders."""
+    want = [t for t in dict.fromkeys(topics) if not _NO_RESYNC.fullmatch(t)]
+    for wtype, default in (("clock", "home/clock/time"), ("date", "home/clock/date")):
+        want += [t for t in dict.fromkeys(w.get("state_topic") or default for w in g.of(wtype)) if t not in want]
+    if not want:
+        return []
+    return ["      - delay: " + RESYNC_AFTER,
+            "      - repeat:",
+            f"          count: {len(want)}",
+            "          then:",
+            "            - lambda: |-",
+            f"                static const char *const t[] = {{{', '.join(js(t) for t in want)}}};",
+            "                mqtt_resync::again(id(mqtt_client), t[iteration]);",
+            "            - delay: " + RESYNC_STEP]
+
+
 def _mqtt(g):
     A = g.A
     A("mqtt:")
@@ -1552,6 +1572,7 @@ def _mqtt(g):
         g.out.extend("          " + x for x in _words_apply(g))
     if g.starter:
         g.out.extend(announce_lambda(g.hw, "new_code", "      "))
+    resync_at = len(g.out)          # filled once the topics are known, below
     A("  on_disconnect:")
     A("    then:")
     A("      - lambda: 'lv_led_set_color(id(st_link), lv_color_hex(0xFF6B6B));'")
@@ -1583,6 +1604,7 @@ def _mqtt(g):
         msgs.append(("panel/${name}/away", _msg_away(g)))
     for what in ("restart", "safe_mode") if g.service_key and not g.starter else ():
         msgs.append((f"panel/{g.name}/{what}/command", [f"        - lambda: 'if (x == \"{g.service_key}\") id(btn_{what}).press();'"]))
+    g.out[resync_at:resync_at] = _resync(g, [t for t, _ in msgs])
     A("  on_message:")
     by_topic = {}                   # one subscription a topic: each costs a SUBACK and a retained value
     for st, body in msgs:
