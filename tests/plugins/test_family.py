@@ -1529,3 +1529,22 @@ def test_a_part_runs_in_the_plugin_and_a_traceback_names_its_own_file_and_line()
     last = traceback.extract_tb(e.value.__traceback__)[-1]
     assert last.filename == str(parts / "00_base.py")
     assert "tok.encode()" in (parts / "00_base.py").read_text(encoding="utf-8").splitlines()[last.lineno - 1]
+
+
+def test_a_tv_s_remote_on_the_phone_comes_through_core_use(monkeypatch):
+    """The phone's TV card asks the TV plug-in for its one remote through core.use("tv"); with the TV plug-in off the
+    remote keys fall back to the device's own keys."""
+    import types
+    ui = sys.modules["yashome_plugins.family._ui"]
+    d = {"id": "t9", "category": "tv", "controls": [{"kind": "tv_key", "code": "key_ok", "key": "ok", "label": "OK"}]}
+    seen = []
+
+    def remote(dev, devices):
+        seen.append(dev["id"])
+        return [{"slot": "up", "dev": "t9", "code": "key_up", "label": "Up"}]
+    monkeypatch.setitem(core.PROVIDED, "tv", types.SimpleNamespace(remote=remote))
+    keys = ui._items(d, "en")[-1]["keys"]
+    assert seen == ["t9"] and [(k["slot"], k["code"]) for k in keys] == [("up", "key_up")]
+    monkeypatch.delitem(core.PROVIDED, "tv")
+    keys = ui._items(d, "en")[-1]["keys"]
+    assert ui._tv() is None and seen == ["t9"] and [(k["slot"], k["code"]) for k in keys] == [("ok", "key_ok")]

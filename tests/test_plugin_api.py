@@ -16,7 +16,6 @@ DEBT = {
     "plugins/tools/connect/__init__.py": (0, 7, "d0 (onboarding): zigbee._pairing, panels._pair_load, panels._esp"),
     "plugins/tools/family/parts/03_apk_build.py": (1, 0, "d0: build"),
     "plugins/tools/family/parts/11_beacons.py": (1, 1, "d0: map._load (map offers the placed devices)"),
-    "plugins/tools/family/_ui.py": (1, 0, "d0: tv"),
     "plugins/devices/switchbot/__init__.py": (1, 2, "d0: pair._load, _levels"),
     "plugins/transports/thread/__init__.py": (0, 1, "pair._taken: pair offers it (d0), then thread uses it"),
 }

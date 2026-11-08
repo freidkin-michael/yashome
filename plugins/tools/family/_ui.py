@@ -14,7 +14,6 @@ A card of the phone's own tab carries "my": {dev, code} (code "*ir" / "*ac" = th
 """
 import json
 import re
-import sys
 
 import app as core
 
@@ -74,7 +73,8 @@ def slot(code: str, icon=None) -> str:
 
 
 def _tv():
-    return sys.modules.get(f"{__package__.rsplit('.', 1)[0]}.tv")
+    """What the TV plug-in offers (its one remote), or None when it is off."""
+    return core.use("tv")
 
 
 def _visible(d: dict) -> bool:
@@ -87,7 +87,7 @@ def _items(d: dict, lang: str, codes=None) -> list:
     """The items of a device (or of these codes of it): its controls in order, its keys as one remote."""
     out, keys = [], []
     tvp = _tv() if d.get("category") == "tv" else None
-    remote = tvp.remote(d, core.DEVICES) if tvp else None
+    remote = tvp.remote(d, core.DEVICES) if getattr(tvp, "remote", None) else None
     for c in d.get("controls") or []:
         k, code = c.get("kind"), c.get("code")
         if codes is not None and code not in codes:
