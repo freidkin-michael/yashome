@@ -54,6 +54,21 @@ def test_api_and_compact(fed):
     assert [d["k"] for d in c["dy"]] == ["today", "Fri"] and c["dy"][1]["p"] == 70
 
 
+def test_the_panel_day_names_follow_the_house_language(fed, monkeypatch):
+    monkeypatch.setattr(core, "house_lang", lambda: "ru")
+    c = me.compact()
+    assert [d["k"] for d in c["dy"]] == ["\u0421\u0435\u0433\u043e\u0434\u043d\u044f", "\u041f\u0442"]   # i18n
+    assert [d["wd"] for d in c["dy"]] == [3, 4]                         # the weekday stays a number for any reader
+    monkeypatch.setattr(core, "house_lang", lambda: "en")              # a changed language: the next publish
+    assert [d["k"] for d in me.compact()["dy"]] == ["today", "Fri"]
+    monkeypatch.setattr(core, "house_lang", lambda: "xx")              # a language without words: English
+    assert [d["k"] for d in me.compact()["dy"]] == ["today", "Fri"]
+    words = me._words("ru")
+    assert all(words.get(k) for k in ("today", *me._DOW))
+    panels = json.loads((Path(__file__).parents[2] / "plugins/devices/panels/i18n.json").read_text(encoding="utf-8"))["ru"]
+    assert words["today"] == panels["today"]                           # the web panel view prints the same word
+
+
 def test_published_retained(fed, monkeypatch):
     sent = []
 

@@ -268,14 +268,23 @@ def _fetch():
                          "current": cur, "hourly": d["hourly"], "daily": d["daily"], "now_source": src, "model": s["model"]})
 
 
+def _words(lang: str) -> dict:
+    """This plug-in's words in `lang` (its i18n.json): the panels print the day names as they come."""
+    try:
+        return json.loads((Path(__file__).parent / "i18n.json").read_text(encoding="utf-8")).get(lang) or {}
+    except (OSError, ValueError):
+        return {}
+
+
 def compact() -> dict:
-    """Compact JSON for the ESP panels: current, 8 points 3 hours apart, 7 days."""
+    """Compact JSON for the ESP panels: current, 8 points 3 hours apart, 7 days named in the house language."""
     with _lock:
         c, h, d = (dict(_weather.get(k) or {}) for k in ("current", "hourly", "daily"))
     r = lambda v: int(round(float(v))) if v is not None else 0
     out = {"t": r(c.get("temperature_2m")), "c": int(c.get("weather_code") or 0), "d": int(c.get("is_day", 1) or 0),
            "f": r(c.get("apparent_temperature")), "h": r(c.get("relative_humidity_2m")), "w": r(c.get("wind_speed_10m")),
            "hr": [], "dy": []}
+    words = _words(core.house_lang())
     times = h.get("time") or []
     for i in range(0, min(len(times), 24), 3):
         out["hr"].append({"k": str(times[i])[11:16], "c": int((h.get("weather_code") or [0] * 24)[i] or 0),
@@ -286,7 +295,9 @@ def compact() -> dict:
             wd = datetime.strptime(str(day), "%Y-%m-%d").weekday()
         except ValueError:
             wd = -1
-        out["dy"].append({"k": "today" if i == 0 else (_DOW[wd] if wd >= 0 else ""), "wd": wd,
+        k = "today" if i == 0 else (_DOW[wd] if wd >= 0 else "")
+        w = words.get(k)                                   # a tile starts with it: "today" -> "Today"
+        out["dy"].append({"k": w[:1].upper() + w[1:] if w else k, "wd": wd,
                           "c": int((d.get("weather_code") or [0] * 7)[i] or 0),
                           "hi": r((d.get("temperature_2m_max") or [0] * 7)[i]), "lo": r((d.get("temperature_2m_min") or [0] * 7)[i]),
                           "p": r((d.get("precipitation_probability_max") or [0] * 7)[i])})

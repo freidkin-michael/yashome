@@ -52,7 +52,7 @@ sunset), in the place's own time zone; `now_source` `{kind: "station", name, num
 A compact copy for the ESP panels, published after each fetch, again every 30 s until the broker takes
 it, and at every broker (re)connect: `{t, c, d, f, h, w, hr, dy}` - temperature, weather code, day (1/0),
 feels-like, humidity, wind (m/s); `hr`: 8 points 3 hours apart `{k: "HH:MM", c, d, t, p}`; `dy`: 7 days
-`{k: "today" or Mon..Sun, wd, c, hi, lo, p}` (`wd` = weekday, 0 = Monday, -1 when the date does not
+`{k: "today" or Mon..Sun in the house language, wd, c, hi, lo, p}` (`wd` = weekday, 0 = Monday, -1 when the date does not
 parse; `p` = precipitation probability, %).
 
 The health page warns when there is no forecast yet or it is older than an hour, while the place is only guessed, and while
