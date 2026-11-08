@@ -6,7 +6,7 @@ def map_get(request: Request):
         d = _load()
         d["links"] = _links(d)
     d["load_types"] = list(LOAD_TYPES)
-    d["ui_v"] = int((pathlib.Path(__file__).parent / "ui.js").stat().st_mtime)      # the build of the screen the page should be running
+    d["ui_v"] = core.plugin_ui_v(pathlib.Path(__file__).parent)                     # the build of the screen the page should be running
     d["scheme"] = d.get("canvas") or _scheme() or dict(CANVAS)       # {w, h}: the frame of every coordinate; without a drawing a blank one
     u = d.get("underlay")
     d["scheme_img"] = bool(u.get("show") and _underlay_file(u)) if u else _scheme() is not None   # a drawing is shown (the plan, or a scheme not moved yet)

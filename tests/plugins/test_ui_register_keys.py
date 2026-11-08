@@ -3,6 +3,8 @@ first in ir). Keys are read at the object's own indent, two spaces, as all plug-
 import pathlib
 import re
 
+from tools.webpage import plugin_ui_js
+
 ROOT = pathlib.Path(__file__).resolve().parents[2] / "plugins"
 
 
@@ -25,5 +27,6 @@ def test_the_scan_finds_a_repeated_key():
 
 
 def test_no_plugin_registers_a_key_twice():
-    hits = {str(p.relative_to(ROOT)): d for p in sorted(ROOT.rglob("ui.js")) if (d := _dupes(p.read_text(encoding="utf-8")))}
+    dirs = {p.parent for p in ROOT.rglob("ui.js")} | {p.parent.parent for p in ROOT.rglob("ui/[0-9][0-9]_*.js")}    # ui/ parts: as served
+    hits = {str(q.relative_to(ROOT)): d for q in sorted(dirs) if (d := _dupes(plugin_ui_js(q)))}
     assert hits == {}

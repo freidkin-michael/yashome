@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 from tools import pluginlib
+from tools.webpage import plugin_ui_dirs, plugin_ui_js
 from tools.webpage import page as _dashboard_page   # index.html with web/app.css and web/js/*.js inline
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,12 +43,12 @@ def _bracket(src: str, start: int) -> str:
 def _plugin_help() -> dict:
     """plug-in -> its register({help: [...]}) entries as {field: value} (single-quoted strings)."""
     out = {}
-    for js in sorted(ROOT.glob("plugins/*/*/ui.js")):
-        src = js.read_text(encoding="utf-8")
+    for q in plugin_ui_dirs(ROOT):
+        src = plugin_ui_js(q)
         for m in re.finditer(r"\bhelp: \[", src):
             block = _bracket(src, m.end() - 1)
             for e in re.split(r"\n\s*\{(?=id: ')", "\n" + block)[1:]:
-                out.setdefault(js.parent.name, []).append(
+                out.setdefault(q.name, []).append(
                     {k: _unescape(v) for k, v in re.findall(r"(\w+): '((?:[^'\\]|\\.)*)'", e)})
     return out
 
@@ -56,8 +57,8 @@ def _settings_titles() -> list:
     core = re.findall(r"\{id: '[a-z]+',[^\n]*?title: '([^']+)'", _block("const ST_SUBJECTS = [", "\n];"))       # the subjects of the menu
     own = [m["menu_title"] for q in sorted(ROOT.glob("plugins/*/*")) if (q / "__init__.py").is_file()   # a plug-in's own page (PLUGIN)
            for m in [pluginlib.read_meta(q)] if m.get("menu_title")]
-    plug = [t for js in ROOT.glob("plugins/*/*/ui.js")                  # an entry naming no subject has a page of its own
-            for b in re.finditer(r"settings: \[\{title: '([^']+)'", js.read_text(encoding="utf-8")) for t in [b.group(1)]]
+    plug = [t for q in plugin_ui_dirs(ROOT)                             # an entry naming no subject has a page of its own
+            for b in re.finditer(r"settings: \[\{title: '([^']+)'", plugin_ui_js(q)) for t in [b.group(1)]]
     return core + own + plug
 
 
@@ -71,8 +72,8 @@ def test_a_plug_in_s_help_has_its_fields_and_a_russian_text():
     core = {json.loads(k) for k in re.findall(r'^\s*("(?:[^"\\]|\\.)*")\s*:', (ROOT / "i18n.js").read_text(encoding="utf-8"), re.M)}
     titles = set(_settings_titles())
     for plug, entries in _plugin_help().items():
-        js = next(ROOT.glob(f"plugins/*/{plug}/ui.js"))
-        ru = json.loads((js.parent / "i18n.json").read_text(encoding="utf-8"))["ru"]
+        q = next(q for q in plugin_ui_dirs(ROOT) if q.name == plug)
+        ru = json.loads((q / "i18n.json").read_text(encoding="utf-8"))["ru"]
         for e in entries:
             assert {"id", "screen", "sel", "title", "text"} <= set(e), (plug, e)
             words = [e[k] for k in ("title", "text", "more", "screenName") if e.get(k)]
@@ -103,8 +104,8 @@ def test_every_word_of_the_help_has_a_russian_text():
 
 
 def test_every_plug_in_toolbar_button_has_help_in_both_languages():
-    for js in ROOT.glob("plugins/*/*/ui.js"):
-        src = js.read_text(encoding="utf-8")
+    for q in plugin_ui_dirs(ROOT):
+        src = plugin_ui_js(q)
         for m in re.finditer(r"toolbar: \[", src):
             depth, i = 0, m.end() - 1
             while True:
@@ -115,9 +116,9 @@ def test_every_plug_in_toolbar_button_has_help_in_both_languages():
             block = src[m.end():i]
             labels = re.findall(r"label: '([^']+)'", block)
             texts = [_unescape(t) for t in re.findall(r"help: \{text: '((?:[^'\\]|\\.)*)'\}", block)]
-            assert len(texts) == len(labels), (js, labels)
-            ru = json.loads((js.parent / "i18n.json").read_text(encoding="utf-8"))["ru"]
-            assert not [t for t in texts if t not in ru], js
+            assert len(texts) == len(labels), (q.name, labels)
+            ru = json.loads((q / "i18n.json").read_text(encoding="utf-8"))["ru"]
+            assert not [t for t in texts if t not in ru], q.name
 
 
 def test_every_field_of_the_core_settings_pages_has_an_entry():
@@ -192,7 +193,7 @@ def _controls(src: str, pat: str) -> set:
 def test_every_control_of_a_covered_plug_in_has_an_entry():
     helps = _plugin_help()
     for plug, (pat, built, *least) in COVERED.items():
-        src = next(ROOT.glob(f"plugins/*/{plug}/ui.js")).read_text(encoding="utf-8")
+        src = plugin_ui_js(next(q for q in plugin_ui_dirs(ROOT) if q.name == plug))
         sels = {s for e in helps.get(plug, []) for s in re.findall(r"[#.]([\w-]+)", e["sel"])}
         sels |= {f"{a}:{v}" for e in helps.get(plug, []) for a, v in re.findall(r'data-([a-z-]+)="([\w-]+)"', e["sel"])}
         sels |= {a for e in helps.get(plug, []) for a in re.findall(r"\[data-([a-z-]+)\]", e["sel"])}

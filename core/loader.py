@@ -68,7 +68,7 @@ def _load_plugins(pdir: "Path | None" = None, top: str = _PLUGIN_PKG) -> list:
             _SECTION_FILE[k] = name
         PLUGINS[:] = [m for m in PLUGINS if m["id"] != name]
         PLUGINS.append({"id": name, "name": str(meta.get("name") or name), "version": meta.get("version"),
-                        "ui": f"/plugins/{name}/ui.js" if (q / "ui.js").is_file() else None,
+                        "ui": f"/plugins/{name}/ui.js" if webpage.plugin_ui_files(q) else None,
                         "i18n": i18n,
                         "group": None if q.parent in dirs else q.parent.name, "requires": reqs[name],
                         "icon": str(meta.get("icon") or ""), "menu_group": str(meta.get("menu_group") or ""), "menu": meta.get("menu") is not False,
@@ -127,14 +127,23 @@ def _plugin_i18n(m: dict) -> dict:
     return d
 
 
+def plugin_ui_v(d) -> "int | None":
+    """The build of a plug-in's script: the newest mtime of its ui.js, or of its ui/ parts and the ui/ folder
+    (a part removed or renamed counts too); None without a script."""
+    d = Path(d)
+    files = webpage.plugin_ui_files(d)
+    files += [d / "ui"] if files and files != [d / "ui.js"] else []
+    return int(max(f.stat().st_mtime for f in files)) if files else None
+
+
 @app.get("/api/plugins")
 def api_plugins():
     """What the dashboard loads before its first render (scripts, dictionaries) plus the
     plug-ins that failed, for the Settings screen."""
     def ui_v(m):                                     # script and dictionary as they are now: a file changed after the start must not keep its old one
-        f = PLUGIN_PATHS.get(m["id"], PLUGINS_DIR / m["id"]) / "ui.js"
+        v = plugin_ui_v(PLUGIN_PATHS.get(m["id"], PLUGINS_DIR / m["id"]))
         m = {**m, "i18n": _plugin_i18n(m)}
-        return {**m, "ui_v": int(f.stat().st_mtime)} if m.get("ui") and f.is_file() else m
+        return {**m, "ui_v": v} if m.get("ui") and v is not None else m
     def about(ids):                                  # the title and description of one that is not loaded (the Plug-ins list)
         return {i: _PLUGIN_ABOUT[i] for i in sorted(ids) if i in _PLUGIN_ABOUT}
     if RESTRICTED:                                    # the public demo tells no paths and no error texts
@@ -145,13 +154,19 @@ def api_plugins():
 
 
 def plugin_asset(name: str, path: str):
-    """Public files of a loaded plug-in: ui.js, i18n.json and anything in its static/ folder.
+    """Public files of a loaded plug-in: ui.js (or its ui/ parts joined), i18n.json and anything in its static/ folder.
     Nothing else of the package is served (no source, no config). One answer for every miss,
     so the route does not tell which plug-ins exist."""
     miss = HTTPException(404, "not found")
     if not _OPEN_ASSET.match(f"/plugins/{name}/{path}") or not any(m["id"] == name for m in PLUGINS):
         raise miss
     base = PLUGIN_PATHS.get(name, PLUGINS_DIR / name).resolve()
+    if path == "ui.js" and (base / "ui").is_dir():      # a script split into ui/NN_<name>.js: served joined (tools/webpage.py)
+        if any(base not in f.resolve().parents for f in webpage.plugin_ui_files(base)):
+            raise miss                               # a part linked out of the package
+        js = webpage.plugin_ui_js(base)
+        if js is not None:
+            return Response(js, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
     target = (base / path).resolve()
     if base not in target.parents or not target.is_file() or not target.name.lower().endswith(_PLUGIN_ASSETS):
         raise miss                                   # symlinks out of the package, directories
@@ -233,4 +248,4 @@ __all__ = sorted(PLUGIN_API) + ["app", "log", "DEVICES", "get_status", "get_room
                                 "extend_device", "drop_part", "aliases", "merged", "merge_plan", "PARTS",
                                 "control", "ControlBody", "MQTT_HOST", "MQTT_PORT", "MQTT_NAMESPACES", "CHECKOUT",
                                 "wiring", "wiring_put", "wiring_edit", "wiring_postponed", "wiring_owns", "WiringBroken", "wake_on_lan", "hostsock",
-                                "provide", "use", "run_parts", "PLUGIN_API"] + list(_HOOK_LISTS) + list(_HOOK_DICTS)
+                                "provide", "use", "run_parts", "plugin_ui_v", "PLUGIN_API"] + list(_HOOK_LISTS) + list(_HOOK_DICTS)

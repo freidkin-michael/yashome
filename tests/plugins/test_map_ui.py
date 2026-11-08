@@ -7,8 +7,14 @@ from pathlib import Path
 
 import pytest
 
+from tools.webpage import plugin_ui_js
+
 HERE = Path(__file__).parent
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+
+
+def _map_ui(d):                                                    # what /plugins/map/ui.js serves: its ui/ parts joined
+    (Path(d) / "ui.js").write_text(plugin_ui_js(HERE.parent.parent / "plugins" / "tools" / "map"), encoding="utf-8")
 
 
 @pytest.mark.skipif(CHROME is None, reason="no Chrome here")
@@ -16,7 +22,7 @@ CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.whi
 def test_an_led_strip_is_drawn_edited_and_cancelled_in_the_screen(query, banner, size, rot):
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
         page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", f"--window-size={size}", "--virtual-time-budget=60000",
                                "--dump-dom", f"file://{d}/harness.html{query}"], capture_output=True, text=True, timeout=90).stdout
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
@@ -55,7 +61,7 @@ def test_an_led_strip_is_drawn_edited_and_cancelled_in_the_screen(query, banner,
 def test_a_house_without_a_drawing_gets_a_grid_and_a_working_map():
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
         page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
                                "--dump-dom", f"file://{d}/harness.html?noscheme=1"], capture_output=True, text=True, timeout=90).stdout
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
@@ -67,7 +73,7 @@ def test_a_house_without_a_drawing_gets_a_grid_and_a_working_map():
 def test_the_plan_of_the_flat_is_an_underlay_set_from_its_sheet():
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
         page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
                                "--dump-dom", f"file://{d}/harness.html?underlay=1"], capture_output=True, text=True, timeout=90).stdout
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
@@ -81,7 +87,7 @@ def test_the_plan_of_the_flat_is_an_underlay_set_from_its_sheet():
 def test_wires_and_ir_and_radio_are_two_layers_kept_per_browser(query, first):
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
         page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
                                f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html{query}"], capture_output=True, text=True, timeout=90).stdout
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
@@ -96,7 +102,7 @@ def test_wires_and_ir_and_radio_are_two_layers_kept_per_browser(query, first):
 def test_a_scene_draws_a_copy_and_stores_nothing():
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
         page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=20000",
                                "--dump-dom", f"file://{d}/harness.html?readonly"], capture_output=True, text=True, timeout=90).stdout
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
@@ -110,7 +116,7 @@ def test_a_scene_draws_a_copy_and_stores_nothing():
 def test_a_wire_only_the_wiring_knows_is_drawn_and_a_bound_load_is_its_device():
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
         page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
                                f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html?layers=1&onlywire=1"], capture_output=True, text=True, timeout=90).stdout
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
@@ -123,7 +129,7 @@ def test_a_wire_only_the_wiring_knows_is_drawn_and_a_bound_load_is_its_device():
 def test_a_name_with_no_free_side_drops_its_room_before_it_hides():
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
         page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=2100,1500", "--virtual-time-budget=60000",
                                f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html?labels=1"], capture_output=True, text=True, timeout=90).stdout
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
@@ -135,7 +141,7 @@ def test_a_name_with_no_free_side_drops_its_room_before_it_hides():
 def test_restricted_a_watcher_drags_nothing_the_session_let_edit_moves_and_saves():
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
         page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
                                f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html?restricted=1"], capture_output=True, text=True, timeout=90).stdout
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
@@ -149,7 +155,7 @@ def test_restricted_a_watcher_drags_nothing_the_session_let_edit_moves_and_saves
 def test_a_pan_or_a_zoom_never_takes_the_plan_off_the_pane(query, size):
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
         page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", f"--window-size={size}", "--virtual-time-budget=60000",
                                f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html{query}"], capture_output=True, text=True, timeout=90).stdout
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
@@ -165,7 +171,7 @@ def test_a_pan_or_a_zoom_never_takes_the_plan_off_the_pane(query, size):
 def test_a_card_stays_where_it_opened_while_its_keys_are_switched():
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
         page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
                                f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html?sheetstay=1"], capture_output=True, text=True, timeout=90).stdout
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
@@ -181,7 +187,7 @@ def test_a_card_stays_where_it_opened_while_its_keys_are_switched():
 def test_a_phone_is_drawn_in_its_room_only_with_state_on_and_never_restricted(query, want):
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d); shutil.copy(HERE.parent.parent / "display.js", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
         page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
                                f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html{query}"], capture_output=True, text=True, timeout=90).stdout
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]

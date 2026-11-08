@@ -39,7 +39,7 @@ def test_the_formatter_rounds_and_holds_each_reading():
     assert got["reading"] == [None, "56"]
 
 
-SURFACES = ["index.html", "web/app.css", *sorted(str(p.relative_to(ROOT)) for p in ROOT.glob("web/js/*.js")), "plugins/tools/map/ui.js", "plugins/devices/climate/ui.js", "plugins/devices/panels/static/widgets.js",
+SURFACES = ["index.html", "web/app.css", *sorted(str(p.relative_to(ROOT)) for p in ROOT.glob("web/js/*.js")), *sorted(str(p.relative_to(ROOT)) for p in ROOT.glob("plugins/tools/map/ui/*.js")), "plugins/devices/climate/ui.js", "plugins/devices/panels/static/widgets.js",
             "plugins/devices/panels/static/view.html", "plugins/devices/panels/static/builder.html", "plugins/sources/weather/ui.js"]
 SELF = re.compile(r"toFixed\(1\)|\* ?10\) ?/ ?10|Math\.round\(")
 CLIMATE = re.compile(r"temperature|room_temp|humid|\\u00b0|&deg;", re.I)

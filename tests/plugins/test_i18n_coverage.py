@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tools.webpage import plugin_ui_js
+
 TOOLS = Path(__file__).resolve().parents[2] / "plugins" / "tools"
 PLUGINS = ("map", "voice", "family", "watchdog", "history", "connect")
 
@@ -28,7 +30,7 @@ def _unescape(s: str) -> str:
 
 @pytest.mark.parametrize("plug", PLUGINS)
 def test_every_i18n_key_of_the_screen_has_a_russian_text(plug):
-    js = (TOOLS / plug / "ui.js").read_text(encoding="utf-8")
+    js = plugin_ui_js(TOOLS / plug)
     keys = {_unescape(k) for k in re.findall(r"i18n\('((?:[^'\\]|\\.)*)'\)", js)}
     ru = _ru(plug)
     assert not sorted(k for k in keys if k not in ru and k not in _core_words())
@@ -41,7 +43,7 @@ def _core_words() -> set:
 
 @pytest.mark.parametrize("plug", ("map", "voice", "watchdog", "history"))
 def test_no_user_facing_text_is_written_into_the_screen_code(plug):
-    js = (TOOLS / plug / "ui.js").read_text(encoding="utf-8")
+    js = plugin_ui_js(TOOLS / plug)
     flat = re.sub(r"\$\{(?:[^{}]|\{[^{}]*\})*\}", "", js)                                  # what is left outside the ${...} of a template
     found = set()
     for m in re.finditer(r">([^<>`'\"\n]{2,})<", flat):                                       # a text between two tags

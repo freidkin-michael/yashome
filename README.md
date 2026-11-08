@@ -50,10 +50,10 @@ home they can read end to end, on a Raspberry Pi or an old laptop, with a broker
 - **Token-gated API.** Everything under `/api` and `/ws` requires a bearer token; without one
   configured the backend refuses every request (fail closed).
 - **Plug-ins.** Another transport, a vendor integration, a tab of its own: a Python package plus
-  an optional `ui.js`, loaded at start, and optionally a `setup/` folder with its containers,
-  broker account, secrets and install steps. Zigbee, weather, TVs, IR, cameras, NFC cards and more
-  ship with the core; `PLUGINS` in `.env` switches them on. A broken plug-in is
-  logged and skipped; the house keeps running.
+  an optional `ui.js` (or its `ui/` parts, served joined), loaded at start, and optionally a
+  `setup/` folder with its containers, broker account, secrets and install steps. Zigbee, weather,
+  TVs, IR, cameras, NFC cards and more ship with the core; `PLUGINS` in `.env` switches them on.
+  A broken plug-in is logged and skipped; the house keeps running.
 
 ![Home map](docs/img/map.png)
 The home map: rooms, devices on the plan, the wires between switches and lamps.

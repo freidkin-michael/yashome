@@ -1,7 +1,8 @@
 """The shipped plug-ins: ASCII everywhere except translation files (i18n.json, *.i18n.json, Android
 values-xx/strings.xml); Russian anywhere only in translation files and lines marked i18n;
 i18n.json = {"xx": {"English": "text"}};
-ui.js and static/*.js parse (node --check, when node is there); and nothing of one house in them -
+ui.js (or its ui/NN_<name>.js parts joined, as served) and static/*.js parse (node --check, when node is
+there); and nothing of one house in them -
 no private LAN address, MAC, Zigbee address or home directory outside the documented placeholders, and
 none of the words of your own house: names of hosts, users, rooms, devices, one per line in the
 git-ignored .house-words (or HOUSE_WORDS=a,b,c)."""
@@ -11,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ASCII_ONLY = ("plugins/", "tests/plugins/")                 # the core itself keeps Russian in i18n.js
@@ -109,8 +111,24 @@ for n, why_not in sorted(pluginlib.plan([q for q in PKGS if not q.name.startswit
 dup = sorted(n for n in names if [q.name for q in PKGS].count(n) > 1)
 if dup:
     bad(f"plug-in names must be unique across the group folders: {dup}")
+import webpage  # noqa: E402
 node = shutil.which("node")
-for f in [q / "ui.js" for q in PKGS if (q / "ui.js").is_file()] + [j for q in PKGS for j in sorted([*q.glob("static/*.js"), *q.glob("static/*.mjs")])]:
+for q in PKGS:
+    if (q / "ui.js").is_file() and (q / "ui").is_dir():
+        bad(f"{q.relative_to(ROOT)}: both ui.js and ui/ - keep one")
+    if not node or not webpage.plugin_ui_files(q):
+        continue
+    # ui/ parts are pieces of one script: the served join is checked, an error line is told in its part
+    with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8") as t:
+        t.write(webpage.plugin_ui_js(q))
+        t.flush()
+        r = subprocess.run([node, "--check", t.name], capture_output=True, text=True)
+    if r.returncode:
+        m = re.search(re.escape(t.name) + r":(\d+)", r.stderr)
+        f, n = webpage.plugin_ui_where(q, int(m.group(1))) if m else (None, 0)
+        where = f"{f.relative_to(ROOT)}:{n}" if f else f"{q.relative_to(ROOT)}/ui.js"
+        bad(f"{where}: " + next((x for x in r.stderr.splitlines() if "Error" in x), r.stderr.strip())[:300])
+for f in [j for q in PKGS for j in sorted([*q.glob("static/*.js"), *q.glob("static/*.mjs")])]:
     if node:
         r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
         if r.returncode:

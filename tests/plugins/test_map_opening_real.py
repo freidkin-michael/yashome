@@ -12,6 +12,8 @@ import urllib.request
 
 import pytest
 
+from tools.webpage import plugin_ui_js
+
 websockets = pytest.importorskip("websockets")
 HERE = pathlib.Path(__file__).resolve().parent
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
@@ -141,10 +143,14 @@ async def _drive(ws_url: str, url: str, width: int, touch: bool, scenario: str =
         return out
 
 
+def _map_ui(d):                                                    # what /plugins/map/ui.js serves: its ui/ parts joined
+    (pathlib.Path(d) / "ui.js").write_text(plugin_ui_js(HERE.parent.parent / "plugins" / "tools" / "map"), encoding="utf-8")
+
+
 def _run(width, touch, query, scenario) -> dict:
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(HERE / "map_ui" / "harness.html", d)
-        shutil.copy(HERE.parent.parent / "plugins" / "tools" / "map" / "ui.js", d)
+        _map_ui(d)
         port = _port()
         prof = tempfile.mkdtemp(prefix="opreal")
         p = subprocess.Popen([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", f"--remote-debugging-port={port}", f"--user-data-dir={prof}",

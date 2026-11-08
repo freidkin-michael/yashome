@@ -55,6 +55,7 @@ plugins/
       requires        # optional: plug-ins switched on and loaded before it, one name per line
       after           # optional: plug-ins loaded before it WHEN they load (brings none in), one name per line
       ui.js           # optional, public: the dashboard side
+      ui/             # or instead: ui/NN_<name>.js, served joined in name order as ui.js
       i18n.json       # optional, public: {"ru": {"English text": "translation"}}
       static/         # optional, public: icons, css, pages ... (.js .mjs .css .json .png .svg .html)
       discover.py     # optional, never served: a discovery module for the core's discover container
@@ -63,8 +64,11 @@ plugins/
 ```
 
 Only `ui.js`, `i18n.json` and files in `static/` are served, without the token, at
-`/plugins/<name>/...`. Keep nothing secret there. Everything else a plug-in adds under `/plugins/`
-or elsewhere is a route and needs the token.
+`/plugins/<name>/...`. Keep nothing secret there. A long script may be split for reading into
+`ui/NN_<name>.js` (pieces of the one script, no `ui.js` beside them): `/plugins/<name>/ui.js` serves them
+joined in name order, each after a line `// ui/NN_<name>.js`, and its build `ui_v` is the newest of them;
+`make lint` checks the joined text and names the part and line of an error. The parts are not served alone.
+Everything else a plug-in adds under `/plugins/` or elsewhere is a route and needs the token.
 
 **Code and templates in the package, your house in `plugin-data/`.** The package is the same in
 every house: code, defaults, empty templates (`setup/configuration.example.yaml`,
@@ -118,7 +122,8 @@ PLUGIN = {"name": "Hello", "version": "1.0.0", "icon": "puzzle",  # icon: a name
 | `core.room_refs(rid) -> [{kind, name}]` | what still names a room: a rule of the house and what every plug-in tells through `ROOM_REFS` (a satellite stands there, a panel hangs there) |
 | `core.MAP_THINGS.append(fn() -> [{id, name, kind, room, online, members, detail}])`, `core.MAP_LINKS.append(fn() -> [{from, to, via, note}])` | what of your plug-in the home map may place (a panel, a satellite, a router that is no device of the house: an id with your prefix, `room` a room id or name, `members` the devices it merges) and the links you know (`via` e.g. "ir" or "panel"); the map asks on each read, an exception skips only your rows |
 | `core.provide(name, api)`, `core.use(name) -> api \| None`, `core.PROVIDED` | the one door between plug-ins: a plug-in offers its public functions with `core.provide("<its id>", types.SimpleNamespace(f=f, ...))`; another reaches them with `core.use("<id>")` (None when that plug-in is off, failed or offers nothing) - never through `sys.modules` or its `_private` names (tests/test_plugin_api.py). An entry is taken back with the plug-in when it fails to load. One that uses another at import time names it in its `after` file |
-| `core.run_parts(globals(), __file__, PARTS)` | a plug-in split for reading: its `__init__.py` keeps the imports, `PLUGIN` and `PARTS = ('00_base', ...)`, and this runs `parts/NN_<name>.py` in that order in its one namespace (no loop name of its own lands there); a traceback names the part file and line. `make lint` checks the joined text (tools/plugin_source.py) |
+| `core.run_parts(globals(), __file__, PARTS)` | a plug-in split for reading: its `__init__.py` keeps the imports, `PLUGIN` and `PARTS = ('00_base', ...)`, and this runs `parts/NN_<name>.py` in that order in its one namespace (no loop name of its own lands there); a traceback names the part file and line. `make lint` checks the joined text (tools/plugin_source.py). Its script splits the same way into `ui/NN_<name>.js` (Files above) |
+| `core.plugin_ui_v(dir) -> int \| None` | the build of a plug-in's script: the newest mtime of its `ui.js`, or of its `ui/` parts and that folder; the map compares it with the build a page loaded |
 | `core.is_house_token(headers) -> bool` | the request carries the house token itself, not a token a plug-in issued (a phone, a panel): guard what only the dashboard may do |
 | `core.is_admin_request(request) -> bool`, `core.ADMIN_CHECKS.append(fn(request) -> bool)` | an administrator of the house calls: the house token, or a key an `ADMIN_CHECKS` fn returns True for (the family plug-in: a phone marked Administrator); never a guest `yg_` key, a failing fn counts as no. Guards what lets people in (the guest answers) |
 | `core.RESTRICTED`, `core.RESTRICTED_ALLOW[(method, path)] = "view" \| "control"`, `core.RESTRICTED_ROLE.append(fn(token, method, path) -> "view" \| "control" \| None)`, `core.RESTRICTED_LANGS.append("ru")` (what it speaks besides English; none: English only), `core.restricted_role(headers, query, method, path)`, `core.RESTRICTED_CHECKS.append(fn(method, path, params, body) -> why \| None)`, `core.RESTRICTED_REFUSED`, `core.RESTRICTED_BODY_MAX`, `core.RESTRICTED_WS_MAX` | restricted mode (`YASHOME_RESTRICTED=1`, `YASHOME_DEMO=1` is read too; the public demo plug-in turns it on and fills the table): a route runs only when `RESTRICTED_ALLOW` names its method and route path (`WS` for a WebSocket); "control" ones only for the guest in control; every other route answers 403 `RESTRICTED_REFUSED`, so a new route is refused until it is listed. A body over `RESTRICTED_BODY_MAX` is 413 before it is parsed; a `RESTRICTED_CHECKS` answer is 400 (an exception refuses too); `GET /api/plugins` names no paths and no errors. `RESTRICTED_ROLE` tells whose demo session a token is; in demo mode `is_house_token` is true for the guest in control, and for a watcher only on a route listed "view"; a session holds at most `RESTRICTED_WS_MAX` WebSockets; the house has English only. In the page `window.RESTRICTED` is true and the map is read-only; a plug-in lets one session edit it with `window.RESTRICTED_EDIT = () => true` while it may, firing `restricted-role` on `window` when that changes |

@@ -179,16 +179,18 @@ def test_only_a_static_drawing_is_used_as_the_scheme(mp, tmp_path, svg, ok):
 
 def test_the_page_and_the_map_read_the_same_build_of_the_screen(mp):
     import pathlib
-    ui = pathlib.Path(me.__file__).parent / "ui.js"
+    d = pathlib.Path(me.__file__).parent
+    newest = max(int(f.stat().st_mtime) for f in [d / "ui", *(d / "ui").glob("*.js")])      # its ui/ parts and their folder
     listed = next(p for p in mp.get("/api/plugins", headers=HOUSE).json()["loaded"] if p["id"] == "map")
-    assert listed["ui_v"] == mp.get("/api/map", headers=HOUSE).json()["ui_v"] == int(ui.stat().st_mtime)             # no banner "older screen" on a fresh load
+    assert listed["ui_v"] == mp.get("/api/map", headers=HOUSE).json()["ui_v"] == newest             # no banner "older screen" on a fresh load
     assert all("ui_v" not in m for m in core.PLUGINS)                                                              # never kept from the start of the house
     import os
+    ui = d / "ui" / "00_base.js"                                                                              # not the newest part
     t = ui.stat()
-    os.utime(ui, (t.st_atime, t.st_mtime + 100))
+    os.utime(ui, (t.st_atime, newest + 100))
     try:
         listed = next(p for p in mp.get("/api/plugins", headers=HOUSE).json()["loaded"] if p["id"] == "map")
-        assert listed["ui_v"] == int(t.st_mtime) + 100 == mp.get("/api/map", headers=HOUSE).json()["ui_v"]          # a changed file is a new address at once
+        assert listed["ui_v"] == newest + 100 == mp.get("/api/map", headers=HOUSE).json()["ui_v"]                # a changed part is a new address at once
     finally:
         os.utime(ui, (t.st_atime, t.st_mtime))
 
@@ -742,7 +744,8 @@ def test_the_map_takes_things_and_links_only_from_the_plugins_hooks_and_skips_a_
 def test_a_thing_a_plugin_calls_stale_says_so_to_the_map(mp, monkeypatch):
     monkeypatch.setattr(core, "MAP_THINGS", list(core.MAP_THINGS) + [lambda: [{"id": "x:old", "name": "Old", "kind": "router", "online": None, "stale": True}]])
     assert {c["id"]: c for c in mp.get("/api/map/candidates", headers=HOUSE).json()}["x:old"]["stale"] is True
-    ui = (pathlib.Path(me.__file__).parent / "ui.js").read_text(encoding="utf-8")       # text only: the view runs in a browser
+    from tools.webpage import plugin_ui_js
+    ui = plugin_ui_js(pathlib.Path(me.__file__).parent)                                  # text only: the view runs in a browser
     assert "|| {}).stale){" in ui and "V.dim = true; V.tip += ' - ' + i18n('not read since the restart');" in ui and "cands.some(c => c.stale)" in ui
 
 

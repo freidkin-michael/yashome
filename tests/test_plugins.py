@@ -924,7 +924,7 @@ class DashboardScope(unittest.TestCase):
         decl = r"^(?:async )?function\s+([A-Za-z_$][\w$]*)|^(?:const|let|var)\s+([A-Za-z_$][\w$]*)"
         own = {a or b for a, b in re.findall(decl, html, re.M)}       # the script's top level is at column 0
         self.assertGreater(len(own), 100)
-        js = [p.read_text() for p in sorted((core / "plugins").glob("*/*/ui.js")) + sorted((core / "plugins").glob("*/*/static/*.js"))]
+        js = [p.read_text() for p in sorted((core / "plugins").glob("*/*/ui.js")) + sorted((core / "plugins").glob("*/*/ui/*.js")) + sorted((core / "plugins").glob("*/*/static/*.js"))]
         lines = [ln for t in [html] + js for ln in t.splitlines() if not ln.lstrip().startswith("//")]
         handlers = [h for ln in lines for h in re.findall(r"\bon[a-z]+=\\?[\"']([^\"'\\]*)", ln)]
         used = {n for h in handlers for n in re.findall(r"(?<![\w$.])([A-Za-z_$][\w$]*)", h)}

@@ -4,8 +4,8 @@ OWNER ONLY (the house token / the dashboard login): every route answers 401 or 4
 dashboard shows the tab "Home map" only when the first call succeeds. The same page is Settings -> House -> Home map.
 
 Setup: turn `map` on in Settings -> Maintenance -> Plug-ins and update; optionally put the house's drawing in
-`plugin-data/map/scheme.svg` (below) or upload a plan of the flat on the map. Files: `__init__.py` (the routes below), `ui.js`
-and `i18n.json` (the page).
+`plugin-data/map/scheme.svg` (below) or upload a plan of the flat on the map. Files: `__init__.py` with `parts/NN_*.py` (the routes below),
+`ui/NN_*.js` (the page, one script split by its sections, served joined as `/plugins/map/ui.js`) and `i18n.json`.
 
 ## The scheme
 

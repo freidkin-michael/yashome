@@ -25,7 +25,7 @@ def _shown(text: str) -> str:
 
 def _files():
     yield from (*[ROOT / "index.html", ROOT / "web" / "app.css", *sorted(ROOT.glob("web/js/*.js"))], ROOT / "i18n.js")
-    for pat in ("plugins/*/*/ui.js", "plugins/*/*/static/*.js", "plugins/*/*/i18n.json"):
+    for pat in ("plugins/*/*/ui.js", "plugins/*/*/ui/*.js", "plugins/*/*/static/*.js", "plugins/*/*/i18n.json"):
         yield from (f for f in sorted(ROOT.glob(pat)) if f.name not in VENDOR)
 
 

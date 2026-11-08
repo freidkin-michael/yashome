@@ -15,7 +15,7 @@ def run(files: dict, words: str = ""):
     d = pathlib.Path(tempfile.mkdtemp())
     try:
         (d / "tools").mkdir()
-        for f in ("check_plugins.py", "pluginlib.py"):
+        for f in ("check_plugins.py", "pluginlib.py", "webpage.py"):
             shutil.copy(CORE / "tools" / f, d / "tools")
         for rel, body in files.items():
             (d / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -46,6 +46,21 @@ class CheckPlugins(unittest.TestCase):
         self.assertEqual(run({**OK, "plugins/devices/fine/ui.js": "const a = '" + "\\" + "u043f';   // i18n\n"})[0], 0)
         self.assertEqual(run({**OK, "plugins/devices/fine/sub/__init__.py": ""})[0], 0)          # not a marker
         self.assertEqual(run({**OK, "tests/t.py": "name = '" + "\\" + "u043f'\n"})[0], 1)        # escapes count
+
+    @unittest.skipIf(shutil.which("node") is None, "no node here")
+    def test_a_syntax_error_in_a_ui_part_names_that_part_and_its_line(self):
+        ui = {"plugins/devices/fine/ui/00_a.js": "(() => {\n  const a = 1;\n", "plugins/devices/fine/ui/01_b.js": "  const b = 2;\n",
+              "plugins/devices/fine/ui/13_z.js": "  window.Z = a + b;\n})();\n"}
+        self.assertEqual(run({**OK, **ui})[0], 0)                                   # the parts parse only joined
+        rc, out = run({**OK, **ui, "plugins/devices/fine/ui/01_b.js": "  const b = 2;\n  const = 3;\n"})
+        self.assertEqual(rc, 1)
+        self.assertIn("plugins/devices/fine/ui/01_b.js:2: SyntaxError", out)
+        rc, out = run({**OK, **ui, "plugins/devices/fine/ui/13_z.js": "  window.Z = a + b;\n  const = 3;\n})();\n"})   # the last part: every header before it counted
+        self.assertEqual(rc, 1)
+        self.assertIn("plugins/devices/fine/ui/13_z.js:2: SyntaxError", out)
+        rc, out = run({**OK, **ui, "plugins/devices/fine/ui.js": "//\n"})
+        self.assertEqual(rc, 1)
+        self.assertIn("both ui.js and ui/", out)
 
     def test_ascii_in_plug_ins_and_their_tests(self):
         rc, out = run({**OK, "plugins/devices/fine/ui.js": "const a = 'x\u2026';\n"})

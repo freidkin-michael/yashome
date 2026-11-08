@@ -6,6 +6,7 @@ import tempfile
 
 import app
 import conftest
+from tools import webpage
 
 PLUGINS = conftest.CORE / "plugins"
 # plugins/<group>/<name>/ (a group folder has no __init__.py) or plugins/<name>/
@@ -36,6 +37,8 @@ def test_public_files_are_served():
             for f in ("ui.js", "i18n.json"):
                 if (DIRS[n] / f).is_file():
                     assert app.plugin_asset(n, f).path == DIRS[n] / f
+            if (DIRS[n] / "ui").is_dir():                                   # ui/ parts: served joined
+                assert app.plugin_asset(n, "ui.js").body.decode() == webpage.plugin_ui_js(DIRS[n])
     finally:
         app.PLUGINS_DIR = keep
 

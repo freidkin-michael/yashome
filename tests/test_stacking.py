@@ -9,7 +9,7 @@ Z = re.compile(r"z-index\s*:\s*([^;}'\"`]+)")
 
 
 def _files():
-    return [ROOT / "index.html", ROOT / "web" / "app.css", *sorted(ROOT.glob("web/js/*.js"))] + sorted(ROOT.glob("plugins/*/*/ui.js")) + sorted(ROOT.glob("plugins/*/*/static/*.html"))
+    return [ROOT / "index.html", ROOT / "web" / "app.css", *sorted(ROOT.glob("web/js/*.js"))] + sorted(ROOT.glob("plugins/*/*/ui.js")) + sorted(ROOT.glob("plugins/*/*/ui/*.js")) + sorted(ROOT.glob("plugins/*/*/static/*.html"))
 
 
 def test_the_scale_is_in_order():
