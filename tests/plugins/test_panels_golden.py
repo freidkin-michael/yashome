@@ -29,6 +29,7 @@ def cases():
         out[f"{hw}.rot{rot}"] = (tg.NAME, dict(copy.deepcopy(tg.layout(hw)), rotation=rot), {})
     out[f"{hw}.ntp_timezone"] = (tg.NAME, dict(copy.deepcopy(tg.layout(hw)), timezone="Europe/Paris",
                                      ntp_servers=["a.example", "b.example", "c.example", "d.example"]), {})
+    out["waveshare7.pages"] = (tg.NAME, tg.two_pages(), {"service_key": "k" * 32})
     for big in tg.SCREENS[1:]:
         out[f"{big}.rot180"] = (tg.NAME, dict(copy.deepcopy(tg.layout(big)), rotation=180), {})
     extra = copy.deepcopy(tg.layout(hw))

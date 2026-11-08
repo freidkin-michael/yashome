@@ -1107,8 +1107,8 @@ def generate(name, layout, *, starter=False, service_key=None):
         bad = sorted({w["type"] for w in layout.get("widgets", []) if w["type"] in ESP_WIDGETS} - set(can))
         if bad:
             raise ValueError(f"hw {hw} does not support widget types {bad}")
-    text, icons = _gen(name, layout, prof, hw, bool(starter), service_key)
-    files = {"main.yaml": text.encode("utf-8"), RESYNC_H: (Path(__file__).parent / RESYNC_H).read_bytes()}
+    text, icons, headers = _gen(name, layout, prof, hw, bool(starter), service_key)
+    files = {"main.yaml": text.encode("utf-8"), **{h: (Path(__file__).parent / h).read_bytes() for h in headers}}
     for f in icons:
         p = ICONS_DIR / f
         if not p.is_file():
@@ -1152,7 +1152,7 @@ def _gen(name, layout, prof, hw, starter, service_key=None):
     for part in (_head, _scripts, _ota_wifi, _globals, _sensors, _mqtt, _text_sensors, _time, _fonts,
                  _images, _hw_lists, _lvgl, _touch):
         part(g)
-    return "\n".join(g.out) + "\n", g.icons
+    return "\n".join(g.out) + "\n", g.icons, g.headers
 
 
 def _prepare(g):
@@ -1162,6 +1162,9 @@ def _prepare(g):
     g.widgets = [] if g.starter else [w for w in layout.get("widgets", []) if w.get("type") not in ("camera", "voice")]
     check_topics(g.name, g.widgets)
     g.pages = [] if g.starter or len(layout.get("pages") or []) < 2 else layout["pages"]
+    g.headers = [RESYNC_H, CACHE_H] if g.pages else [RESYNC_H]      # one page: nothing is shown again, no cache
+    g.cached = {}                   # topic -> (cache index, pages it fills): _mqtt writes it, _lvgl's on_load reads it
+    g.clock_sid = {}                # id(clock/date widget) -> its mqtt_subscribe text sensor
     ids = [p["id"] for p in g.pages]
     for w in g.widgets if g.pages else ():
         if w.get("page", ids[0]) not in ids:
@@ -1224,7 +1227,7 @@ def _head(g):
     A("esphome:")
     A("  name: ${name}")
     A("  friendly_name: ${name}")
-    A(f"  includes: [{RESYNC_H}]")
+    A(f"  includes: [{', '.join(g.headers)}]")
     if g.starter:
         A("  name_add_mac_suffix: true")
     A(prof["yaml"].rstrip("\n"))
@@ -1279,6 +1282,7 @@ def _scripts(g):
         for n in range(1, len(g.pages) + 1):
             A(f"          lv_obj_set_style_bg_opa(id(pg_b{n}), id(g_page) == {n} ? LV_OPA_COVER : LV_OPA_TRANSP, 0);")
             A(f"          lv_obj_set_style_text_color(id(pg_l{n}), lv_color_hex(id(g_page) == {n} ? 0xE6EAF0 : 0x8A93A3), 0);")
+    g.script_at = len(g.out)        # _mqtt puts the cached topics' handlers here
 
 
 def _ota_wifi(g):
@@ -1529,6 +1533,7 @@ _MSGS = {"toggle": _msg_toggle, "dimmer": _msg_dimmer, "sensor": _msg_value, "te
 
 RESYNC_AFTER, RESYNC_STEP = "5s", "250ms"
 RESYNC_H = "mqtt_resync.h"                # mqtt_resync::again(), next to this file
+CACHE_H = "page_cache.h"                  # page_cache::put()/get(), next to this file
 _NO_RESYNC = re.compile(r"panel/[^/]+/(restart|safe_mode)/command")     # a service command never comes back by itself
 
 
@@ -1580,10 +1585,13 @@ def _mqtt(g):
     A("  id: mqtt_client")
     A("  topic_prefix: panel/${name}")
     A("  keepalive: 60s")            # 15 s dropped the session on one lost packet at weak RSSI
-    msgs = []
+    msgs, fills = [], {}            # fills: topic -> the pages whose widgets it updates
     for w in g.widgets:
         if w.get("state_topic") and w["type"] in _MSGS:
-            msgs += _MSGS[w["type"]](g, w, w["state_topic"], "w_" + w["id"])
+            got = _MSGS[w["type"]](g, w, w["state_topic"], "w_" + w["id"])
+            msgs += got
+            for t, _ in got if g.pages else ():
+                fills.setdefault(t, set()).add(g.page_no(w))
     msgs.append(("panel/${name}/motion/state", [
         '        - if:',
         '            condition:',
@@ -1598,8 +1606,13 @@ def _mqtt(g):
     if g.wx:
         wx_topic = next((w["state_topic"] for w in g.wx if w.get("state_topic")), "home/weather")
         msgs.append((wx_topic, wx_msg(g.wx)))
+        for w in g.wx if g.pages else ():
+            fills.setdefault(wx_topic, set()).add(g.page_no(w))
     for w in g.ac:
-        msgs.extend(ac_msgs(w, g.ac_idx[id(w)], hexcol(w.get("fg"), "0xFFFFFF")))
+        got = ac_msgs(w, g.ac_idx[id(w)], hexcol(w.get("fg"), "0xFFFFFF"))
+        msgs.extend(got)
+        for t, _ in got if g.pages else ():
+            fills.setdefault(t, set()).add(g.page_no(w))
     if g.life:
         msgs.append(("panel/${name}/away", _msg_away(g)))
     for what in ("restart", "safe_mode") if g.service_key and not g.starter else ():
@@ -1609,11 +1622,40 @@ def _mqtt(g):
     by_topic = {}                   # one subscription a topic: each costs a SUBACK and a retained value
     for st, body in msgs:
         by_topic.setdefault(st, []).extend(body)
+    scripts = []
     for st, body in by_topic.items():
         A(f"    - topic: {js(st)}")
         A("      then:")
-        g.out.extend(body)
+        if st not in fills:
+            g.out.extend(body)
+            continue
+        k = len(g.cached)
+        g.cached[st] = (k, fills[st])
+        A(f"        - lambda: 'page_cache::put({k}, x); id(pc_{k}).execute(x);'")
+        scripts += _cached_script(k, body)
     A("")
+    g.out[g.script_at:g.script_at] = scripts
+
+
+def _cached_script(k, body):
+    """A cached topic's on_message body as script pc_<k>(x): run by each message and again from the cache when a page it
+    fills is shown (the same lines, two spaces less deep)."""
+    lines = "\n".join(body).split("\n")
+    assert all(ln.startswith("  ") or not ln for ln in lines), "an on_message body is indented under then:"
+    return [f"  - id: pc_{k}", "    parameters:", "      x: string", "    then:", *(ln[2:] for ln in lines)]
+
+
+def _page_fill(g, n, widgets):
+    """Page n's on_load (LVGL's SCREEN_LOAD_START, before it is drawn): every cached topic of its widgets runs its handler
+    again with the last payload, and its clocks and dates take their topic's last text, without waiting for MQTT."""
+    cache = [f"            if (page_cache::get({k}, v_)) id(pc_{k}).execute(v_);"
+             for k, on in sorted(g.cached.values(), key=lambda c: c[0]) if n in on]
+    clocks = [f"            if (id({g.clock_sid[id(w)]}).has_state())"
+              f" lv_label_set_text(id(w_{w['id']}), id({g.clock_sid[id(w)]}).state.c_str());"
+              for w in widgets if id(w) in g.clock_sid]
+    if not cache and not clocks:
+        return []
+    return ["      on_load:", "        - lambda: |-", *(["            std::string v_;"] if cache else []), *cache, *clocks]
 
 
 def _text_sensors(g):
@@ -1643,6 +1685,8 @@ def _text_sensors(g):
         for i, (topic, ws) in enumerate(by_topic.items()):
             A("  - platform: mqtt_subscribe")
             A(f"    id: {sid}" + (f"_{i + 1}" if i else ""))
+            for w in ws:
+                g.clock_sid[id(w)] = sid + (f"_{i + 1}" if i else "")
             A(f"    topic: {js(topic)}")
             A("    on_value:")
             A("      then:")
@@ -2013,6 +2057,7 @@ def _lvgl(g):
         A(f"    - id: {pid}")
         A("      bg_color: 0x0E1116")
         if g.pages:
+            g.out.extend(_page_fill(g, n, widgets))
             _page_swipes(g, n)
         if widgets or not g.pages:
             A("      widgets:")

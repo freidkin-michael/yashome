@@ -310,7 +310,7 @@ both ways toggle, with 1 a swipe does nothing). It is a swipe when one finger go
 across as up or down; the tile it started on takes no tap from it. It never starts on a dimmer, the AC slider, a camera, a touch-mouse
 widget or the status line, nor in the launcher's corner. On a page out of sight a camera stops and the microphone is
 told to stop, a touch-mouse widget is taken down, and its devices are not polled. The panel's card on the dashboard shows the first page.
-On an ESP screen each page is an LVGL page and all of them are in memory from boot. With 2+ pages the status row moves to the top layer, over
+On an ESP screen each page is an LVGL page and all of them are in memory from boot. With 2+ pages the screen keeps the last message of each topic a widget shows (in PSRAM where the board has it, else in the heap: about 3 KB) and, as a page is shown and before it is drawn, runs the handlers of its widgets again with those messages, and its clocks and dates take their topic's last text: a page shows the newest values without waiting for MQTT. One page keeps nothing. With 2+ pages the status row moves to the top layer, over
 every page, with the names between the brand icon and Wi-Fi, in equal widths (a long name ends in dots); a tap opens a page, 2 minutes
 without a touch bring the first one back, and a dimmer's touch zone works only on its own page. A swipe turns the page as on Android
 (LVGL's gesture on each page, `on_swipe_left`/`on_swipe_right`, so the pages do not scroll): an eighth of the width (60 px on the 3.5 in,

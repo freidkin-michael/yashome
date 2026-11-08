@@ -143,7 +143,8 @@ def test_a_remote_follows_its_tv_and_draws_only_the_picked_keys(monkeypatch, tmp
     b, two, only, shrunk = r["before"], r["two"], r["only"], r["shrunk"]
     assert r["ready"] and b["sel"] == WID and b["shown"] and b["ids"] == ["on_key"], r                   # the bug: one IR key
     head = ["power", "mute"] + NET + ["play", "pause"]
-    assert two["device"] == "tv_two" and two["ids"] == two["keys"] == head + ["in_1", "in_2"], two   # its one remote, exact
+    ins = [sys.modules["yashome_plugins.panels"]._rm_vid("input", v) for v in ("HDMI 1", "HDMI 2")]
+    assert two["device"] == "tv_two" and two["ids"] == two["keys"] == head + ins, two   # its one remote, exact
     assert two["text"] == "TV_TWO" and two["drawn"] == len(two["ids"]), two          # the title followed; all keys drawn
     assert r["timed"]["ms"] < 1000 and r["timed"]["drawn"] == len(two["ids"]), r["timed"]     # drawn at once, not at a later refresh
     assert b["chan"] is two["chan"] is False and r["toggle"]["chan"] is True, (b, r["toggle"])   # no Channel for a remote only

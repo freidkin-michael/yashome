@@ -95,7 +95,8 @@
   .cpair .ghost { padding:2px 7px; line-height:1; }
   .muted { color:var(--mut); font-size:12px; }
   .bar { display:flex; gap:8px; align-items:center; }
-  #status { color:var(--acc2); font-size:13px; white-space:nowrap; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  /* a fixed slot: its text never sizes the header row (a long one would wrap the buttons), cut; setStatus puts it in the tooltip */
+  #status { color:var(--acc2); font-size:13px; white-space:nowrap; flex:1 1 0; min-width:6em; overflow:hidden; text-overflow:ellipsis; text-align:right; }
   hr { border:none; border-top:1px solid var(--line); margin:12px 0; }
   /* compact icon buttons for actions on the selected widget */
   .iconrow { display:flex; gap:5px; flex-wrap:wrap; margin:6px 0 2px; }
@@ -656,7 +657,7 @@ function showSignIn(){
     .replace('{0}', '<a href="/">'+escapeHtml(T('dashboard'))+'</a>');
   el.hidden=false;
 }
-function setStatus(t,err){ const s=document.getElementById('status'); s.textContent=t; s.style.color=err?'#ff6b6b':'var(--mut)'; }
+function setStatus(t,err){ const s=document.getElementById('status'); s.textContent=t; s.title=t; s.style.color=err?'#ff6b6b':'var(--mut)'; }
 // a refused Save speaks of the layout as it was: the next change or Undo takes the message away
 function clearSaveError(){ if(saveError && document.getElementById('status').textContent===saveError) setStatus(''); saveError=''; }
 

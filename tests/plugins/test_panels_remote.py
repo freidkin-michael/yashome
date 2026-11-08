@@ -17,6 +17,7 @@ tv = sys.modules["yashome_plugins.tv"]
 HOUSE = {"Authorization": "Bearer " + os.environ["DASHBOARD_TOKEN"]}
 MEDIA = ["play", "pause", "stop", "rewind", "fast_forward"]
 NET = ["up", "down", "left", "right", "ok", "back", "home", "menu", "exit", "info", "vol_up", "vol_down", "ch_up", "ch_down"]
+IN, APP = (lambda v: me._rm_vid("input", v)), (lambda v: me._rm_vid("app", v))       # noqa: E731
 
 
 def _ir(bid, label, icon=None):
@@ -58,7 +59,8 @@ def test_every_tv_gives_the_same_one_remote(house):
     one, two = _keys("tv_one"), _keys("tv_two")
     ids = lambda ks: [k["id"] for k in ks]                                         # noqa: E731
     head = ["power", "on", "off", "mute"] + NET + ["play", "pause", "stop", "rew", "ff"]
-    assert ids(one) == head + ["in_1", "in_2", "app_1"] and ids(two) == head + ["in_1", "in_2", "in_3", "app_1"]
+    assert ids(one) == head + [IN("HDMI 1"), IN("HDMI 2"), APP("Movies")]
+    assert ids(two) == head + [IN("PC"), IN("HDMI 2"), IN("AV"), APP("Movies")]
     assert not {"source", "hdmi1", "tools"} & set(ids(two))                        # the network has them, or the card's rows do
     by = {k["id"]: k for k in two}
     assert [(by[k]["code"], by[k]["value"], by[k]["off"], "dev" in by[k]) for k in ("on", "off")] == [
@@ -66,8 +68,9 @@ def test_every_tv_gives_the_same_one_remote(house):
     assert (by["power"]["code"], by["power"]["value"], by["power"]["group"]) == ("power", "toggle", "power")
     assert (by["up"]["code"], by["up"].get("value"), by["up"]["group"]) == ("key_up", None, "nav")
     assert (by["rew"]["code"], by["rew"]["value"], by["rew"]["group"]) == ("media", "rewind", "player")
-    assert (by["in_3"]["code"], by["in_3"]["value"], by["in_3"]["label"], by["in_3"]["group"]) == ("input", "AV", "AV", "inputs")
-    assert [k["id"] for k in two if k.get("off")] == ["on", "off", "app_1"]       # On, Off and apps: not picked unless chosen
+    av = by[IN("AV")]
+    assert (av["code"], av["value"], av["label"], av["group"]) == ("input", "AV", "AV", "inputs")
+    assert [k["id"] for k in two if k.get("off")] == ["on", "off", APP("Movies")]   # On, Off and apps: not picked unless chosen
     assert not any("dev" in k for k in two)                                         # every key is the TV's own
 
 
@@ -92,7 +95,7 @@ def _widget(dev, ks, **kw):
 
 
 def test_a_panel_sends_only_the_keys_it_has(house, monkeypatch):
-    keys = [k for k in _keys("tv_two") if k["id"] in ("power", "up", "in_2", "play")]
+    keys = [k for k in _keys("tv_two") if k["id"] in ("power", "up", IN("HDMI 2"), "play")]
     c = TestClient(core.app)
     r = c.put("/api/panels/p1/layout", headers=HOUSE, json={"hw": "waveshare7", "widgets": [_widget("tv_two", keys, keys=[k["id"] for k in keys])]})
     assert r.status_code == 200, r.text
@@ -179,3 +182,29 @@ def test_the_power_row_is_plain_keys_centred_for_a_tv_and_an_ir_remote(house):
     both, k = row(_widget("ir_box", [{"id": i, "label": i} for i in ("power", "on", "off", "source", "up", "down", "ok")]))
     assert [c[:2] for line in both for c in line] == [("power", "k"), ("on", "k"), ("off", "k"), ("source", "k")]   # power stays beside On / Off
     assert all(c[2] == k for line in both for c in line) and max(len(line) for line in both) <= 3, both          # wraps like the keypad
+
+
+def test_an_input_key_keeps_its_input_when_the_list_changes(house, monkeypatch):
+    """An input's key id comes from its name: a reordered or shorter list keeps a saved pick on the same input. A layout
+    saved by list index (in_N, app_N) maps to the input it sends once, on load and on save; the press stays the same."""
+    two = house["tv_two"]
+    before = {k["label"]: k["id"] for k in _keys("tv_two") if k.get("code") == "input"}
+    for c in two["controls"]:
+        if c["code"] == "input":
+            c["range"] = ["AV", "HDMI 2"]                                          # PC gone, the rest reordered
+    after = {k["label"]: k["id"] for k in _keys("tv_two") if k.get("code") == "input"}
+    assert after == {"AV": before["AV"], "HDMI 2": before["HDMI 2"]}, (before, after)
+    old = [{"id": "power", "label": "Power", "code": "power", "value": "toggle"},
+           {"id": "in_2", "label": "HDMI 2", "code": "input", "value": "HDMI 2"},
+           {"id": "app_1", "label": "Movies", "code": "app", "value": "Movies"}, {"id": "in_9", "label": "In 9"}]
+    w = _widget("tv_two", old, keys=["power", "in_2", "app_1", "in_9"])
+    c = TestClient(core.app)
+    assert c.put("/api/panels/p3/layout", headers=HOUSE, json={"hw": "waveshare7", "widgets": [w]}).status_code == 200
+    got = c.get("/api/panels/p3/layout", headers=HOUSE).json()["widgets"][0]
+    assert got["keys"] == ["power", IN("HDMI 2"), APP("Movies"), "in_9"], got     # an IR key named in_9 stays as it is
+    assert [b["id"] for b in got["buttons"]] == got["keys"]
+    assert [gen.rm_target("tv_two", b) for b in got["buttons"][1:3]] == [("tv_two", "input"), ("tv_two", "app")]
+    assert got["buttons"][1]["value"] == "HDMI 2"
+    loaded = [_widget("tv_two", old[1:2], keys=["in_2"])]                           # a layouts.json of before, read
+    me._rm_stable_ids(loaded)
+    assert loaded[0]["keys"] == [IN("HDMI 2")] and loaded[0]["buttons"][0]["id"] == IN("HDMI 2")

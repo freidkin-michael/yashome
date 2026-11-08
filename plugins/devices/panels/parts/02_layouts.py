@@ -277,6 +277,7 @@ def put_layout(name: str, body: LayoutBody):
             raise HTTPException(400, "this panel has pages: reload the builder")
         pages = _clean_pages(body.pages or [], hw)
         widgets = _on_pages(body.widgets, pages)
+        _rm_stable_ids(widgets)                       # a builder tab of before still sends in_N
         ids = [w.get("id") for w in widgets]
         if any(not i or not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
             raise HTTPException(400, "widget id missing or duplicated")

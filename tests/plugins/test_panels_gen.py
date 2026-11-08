@@ -340,7 +340,9 @@ def test_a_weather_tile_on_page_two_gets_the_retained_weather_again_after_the_co
     files = gen.generate(NAME, lay, service_key="k" * 16)
     doc = yaml.load(files["main.yaml"].decode(), Loader=EspLoader)
     on_msg = {m["topic"]: m for m in doc["mqtt"]["on_message"]}
-    assert "id(w_wx_t)" in on_msg["home/weather"]["then"][0]["lambda"]          # page 2's objects, still one subscription
+    k = re.search(r"put\((\d+), x\)", on_msg["home/weather"]["then"][0]["lambda"]).group(1)
+    pc = {s["id"]: s for s in doc["script"]}[f"pc_{k}"]
+    assert "id(w_wx_t)" in pc["then"][0]["lambda"]                              # page 2's objects, still one subscription
     steps = doc["mqtt"]["on_connect"]["then"]
     rep = next(s["repeat"] for s in steps if "repeat" in s)
     assert steps[steps.index({"repeat": rep}) - 1] == {"delay": gen.RESYNC_AFTER}   # after the burst, not inside it
@@ -350,4 +352,67 @@ def test_a_weather_tile_on_page_two_gets_the_retained_weather_again_after_the_co
     assert all(f'"{t}"' in topics for t in want) and rep["count"] == topics.count('"') // 2
     assert "restart" not in topics and "safe_mode" not in topics
     assert "mqtt_resync::again(" in body and rep["then"][1] == {"delay": gen.RESYNC_STEP}
-    assert doc["esphome"]["includes"] == [gen.RESYNC_H] and b"subscribe_" in files[gen.RESYNC_H]
+    assert doc["esphome"]["includes"] == [gen.RESYNC_H, gen.CACHE_H] and b"subscribe_" in files[gen.RESYNC_H]
+
+
+def two_pages():
+    return {"hw": "waveshare7", "w": 800, "h": 480,
+            "pages": [{"id": "main", "name": "Main"}, {"id": "two", "name": "Two"}],
+            "widgets": [{"id": "clk", "type": "clock", "x": 0, "y": 40, "w": 300, "h": 100, "page": "two"},
+                        {"id": "dt", "type": "date", "x": 0, "y": 140, "w": 300, "h": 40, "page": "main"},
+                        {"id": "t1", "type": "toggle", "x": 0, "y": 200, "w": 100, "h": 60, "text": "L",
+                         "state_topic": "home/state/lamp/state", "cmd_topic": f"panel/{NAME}/cmd/lamp/state",
+                         "cmd_payload": "toggle", "page": "main"},
+                        {"id": "t2", "type": "toggle", "x": 0, "y": 300, "w": 100, "h": 60, "text": "L",
+                         "state_topic": "home/state/lamp/state", "cmd_topic": f"panel/{NAME}/cmd/lamp/state",
+                         "cmd_payload": "toggle", "page": "two"},
+                        {"id": "s1", "type": "sensor", "x": 200, "y": 200, "w": 100, "h": 40, "suffix": "C",
+                         "state_topic": "home/state/t_1/temperature", "page": "two"},
+                        {"id": "d1", "type": "dimmer", "x": 300, "y": 300, "w": 200, "h": 50, "text": "D",
+                         "state_topic": "home/state/lamp/brightness_pct", "onoff_topic": "home/state/lamp/state",
+                         "cmd_topic": f"panel/{NAME}/cmd/lamp/state", "dim_topic": f"panel/{NAME}/cmd/lamp/brightness",
+                         "page": "main"},
+                        {"id": "wx", "type": "weather", "x": 400, "y": 40, "w": 380, "h": 200, "page": "two"}]}
+
+
+def test_a_page_shown_again_runs_its_widgets_handlers_with_the_last_payload_of_each_topic():
+    """Michael 08.11: every page refreshes itself from its topics when it is shown. A widget topic's handler is a script
+    pc_<k>(x); its message keeps the payload (page_cache::put, PSRAM first) and runs it; a page's on_load runs it again
+    from the cache for each topic of its widgets, and its clocks and dates take their text sensor's last text."""
+    files = gen.generate(NAME, two_pages(), service_key="k" * 16)
+    doc = yaml.load(files["main.yaml"].decode(), Loader=EspLoader)
+    assert doc["esphome"]["includes"] == [gen.RESYNC_H, gen.CACHE_H] and b"heap_caps_malloc" in files[gen.CACHE_H]
+    on_msg = {m["topic"]: m["then"] for m in doc["mqtt"]["on_message"]}
+    scripts = {s["id"]: s for s in doc["script"]}
+    keys = {}
+    for t in ("home/state/lamp/state", "home/state/t_1/temperature", "home/state/lamp/brightness_pct", "home/weather"):
+        assert len(on_msg[t]) == 1, t                                     # one subscription, one action
+        m = re.fullmatch(r"page_cache::put\((\d+), x\); id\(pc_(\d+)\)\.execute\(x\);", on_msg[t][0]["lambda"])
+        assert m and m.group(1) == m.group(2), t                         # kept first, then shown
+        keys[t] = int(m.group(1))
+        assert scripts[f"pc_{keys[t]}"]["parameters"] == {"x": "string"}
+    assert sorted(keys.values()) == list(range(4))
+    shown = str(scripts[f"pc_{keys['home/state/lamp/state']}"]["then"])
+    assert "w_t1" in shown and "w_t2" in shown and "g_dim_on1" in shown   # both toggles and the dimmer's on/off
+    for t in (gen.WORDS_TOPIC, "panel/${name}/away", "panel/${name}/motion/state", f"panel/{NAME}/restart/command"):
+        assert "page_cache" not in str(on_msg.get(t, "")), t              # not a widget's: never replayed
+    pages = {p["id"]: p for p in doc["lvgl"]["pages"]}
+    one, two = pages["main_page"]["on_load"][0]["lambda"], pages["page_2"]["on_load"][0]["lambda"]
+
+    def replay(body):
+        return sorted(int(k) for k in re.findall(r"page_cache::get\((\d+), v_\)\) id\(pc_\1\)", body))
+    assert replay(one) == sorted(keys[t] for t in ("home/state/lamp/state", "home/state/lamp/brightness_pct"))
+    assert replay(two) == sorted(keys[t] for t in ("home/state/lamp/state", "home/state/t_1/temperature", "home/weather"))
+    assert "lv_label_set_text(id(w_dt), id(mqtt_date).state.c_str())" in one and "w_clk" not in one
+    assert "lv_label_set_text(id(w_clk), id(mqtt_time).state.c_str())" in two and "w_dt" not in two
+    assert "on_load" not in pages["ota_page"]
+
+
+def test_one_page_has_no_cache_and_no_page_handlers():
+    lay = two_pages()
+    lay.pop("pages")
+    for w in lay["widgets"]:
+        w.pop("page")
+    files = gen.generate(NAME, lay)
+    text = files["main.yaml"].decode()
+    assert gen.CACHE_H not in files and "page_cache" not in text and "on_load" not in text and "pc_0" not in text
