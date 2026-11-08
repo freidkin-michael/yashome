@@ -206,7 +206,8 @@ async def _view(ev, press, nav, swipe):
         await swipe(*(at or f["at"]), -f["d"] if side == "left" else f["d"], dy * f["d"])
         await asyncio.sleep(0.5)
         return (await st())["on"]
-    r["right_on_first"] = await across("right")                               # stops at the first
+    r["right_on_first"] = await across("right")                               # wraps: the first's right is the last
+    r["left_on_last_first"] = await across("left")                            # and the last's left the first
     r["slanted"] = await across("left", dy=-1)                                # as far up as across: no page
     r["swiped"] = await across("left")
     r["second"] = await st()
@@ -214,7 +215,7 @@ async def _view(ev, press, nav, swipe):
     r["from_cam"] = await across("left", at=(await ev(VIEW_CAM))["at"])       # a camera keeps its touches
     await tap(*r["second"]["at"][2])
     r["third"] = await st()
-    r["left_on_last"] = await across("left")                                  # stops at the last
+    r["left_on_last"] = await across("left")                                  # wraps to the first
     r["back"] = await across("right")
     await tap(*r["third"]["at"][1])
     await ev("(() => { lastTouch -= 121000; return '{}'; })()")
@@ -354,8 +355,9 @@ def test_touch_adds_and_drags_and_a_phone_hears_it_is_cramped(monkeypatch):
         assert v["first"]["inside"] and v["first"]["left"] >= 240 / v["first"]["dpr"] - 1, v          # clear of the launcher's corner
         assert v["second"]["on"] == "Watch" and v["second"]["labels"] == ["two"] and v["second"]["cams"] == ["cam"], v
         assert v["mic"]["busy"] is True, v
-        assert v["right_on_first"] == "Home" and v["slanted"] == "Home" and v["swiped"] == "Watch" and v["from_cam"] == "Watch", v
-        assert v["left_on_last"] == "A very long name" and v["back"] == "Watch", v
+        assert v["right_on_first"] == "A very long name" and v["left_on_last_first"] == "Home", v
+        assert v["slanted"] == "Home" and v["swiped"] == "Watch" and v["from_cam"] == "Watch", v
+        assert v["left_on_last"] == "Home" and v["back"] == "A very long name", v
         assert v["third"]["labels"] == ["three"] and v["third"]["cams"] == [] and v["third"]["stopped"] == 1, v
         assert v["idle"]["on"] == "Home" and v["idle"]["labels"] == ["one"], v
         assert v["renamed"]["names"][0] == "Renamed", v

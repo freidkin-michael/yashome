@@ -749,11 +749,13 @@ def _swipes(y):
                       for ev in ("on_swipe_left", "on_swipe_right") if ev in p} for p in pages}
 
 
-def test_a_swipe_turns_the_page_and_stops_at_the_first_and_the_last():
+def test_a_swipe_turns_the_page_and_wraps_past_the_first_and_the_last():
+    """Michael 07.11: from the last page a swipe to the left goes to the first, from the first to the right to the last."""
     sw = _swipes(_pages_yaml())
     assert {pid: {ev: to for ev, (to, _) in s.items()} for pid, s in sw.items()} == {
-        "main_page": {"on_swipe_left": "page_2"}, "page_2": {"on_swipe_left": "page_3", "on_swipe_right": "main_page"},
-        "page_3": {"on_swipe_right": "page_2"}, "ota_page": {}}
+        "main_page": {"on_swipe_left": "page_2", "on_swipe_right": "page_3"},
+        "page_2": {"on_swipe_left": "page_3", "on_swipe_right": "main_page"},
+        "page_3": {"on_swipe_left": "main_page", "on_swipe_right": "page_2"}, "ota_page": {}}
     y = _pages_yaml()
     for to, n in (("page_2", 2), ("page_3", 3), ("main_page", 1)):           # as a tap on the name: the mark follows
         assert re.search(rf"lvgl.page.show: {to}\n\s+- lambda: 'id\(g_page\) = {n};'\n\s+- script.execute: page_mark", y)
@@ -762,6 +764,28 @@ def test_a_swipe_turns_the_page_and_stops_at_the_first_and_the_last():
         assert "!id(g_sw_ok)" in cond and "abs(dx) < 2 * abs(dy)" in cond and "id(g_touch_t) = millis();" in cond
         assert cond.index("return false;") < cond.index("lv_indev_wait_release(in);") < cond.index("return true;")
     assert "dx > -60 ||" in left and "dx < 60 ||" in right                    # 480 wide: an eighth
+    assert sw["page_3"]["on_swipe_left"][1] == left and sw["main_page"]["on_swipe_right"][1] == right   # the wrap is the same swipe
+
+
+def test_the_wrap_is_the_engines(monkeypatch):
+    """swipe_wrap comes from the page engine: off, the ESP screen stops at the ends; 2 pages: both ways toggle; 1: no swipe."""
+    eng = me._esp.gen.pages
+    assert eng.RULES["swipe_wrap"] is True
+    assert [eng.swipe_to(n, s, 3) for n, s in ((3, 1), (1, -1), (2, 1), (2, -1))] == [1, 3, 3, 1]
+    assert [eng.swipe_to(n, s, 2) for n, s in ((1, 1), (1, -1), (2, 1), (2, -1))] == [2, 2, 1, 1]
+    assert eng.swipe_to(1, 1, 1) is None and eng.swipe_to(1, -1, 1) is None
+    gen = me._esp.gen
+    two = {"hw": "onx35", "w": 480, "h": 320, "pages": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}],
+           "widgets": [{"id": "l", "type": "label", "text": "x", "x": 0, "y": 50, "w": 90, "h": 40, "page": "b"}]}
+    sw = _swipes(gen.generate("two", two)["main.yaml"].decode())
+    assert {pid: {ev: to for ev, (to, _) in s.items()} for pid, s in sw.items()} == {
+        "main_page": {"on_swipe_left": "page_2", "on_swipe_right": "page_2"},
+        "page_2": {"on_swipe_left": "main_page", "on_swipe_right": "main_page"}, "ota_page": {}}
+    monkeypatch.setitem(eng.RULES, "swipe_wrap", False)
+    sw = _swipes(_pages_yaml())
+    assert {pid: {ev: to for ev, (to, _) in s.items()} for pid, s in sw.items()} == {
+        "main_page": {"on_swipe_left": "page_2"}, "page_2": {"on_swipe_left": "page_3", "on_swipe_right": "main_page"},
+        "page_3": {"on_swipe_right": "page_2"}, "ota_page": {}}
 
 
 def test_a_swipe_starts_neither_on_a_dimmer_nor_on_the_status_row():
@@ -785,8 +809,10 @@ def test_the_swipe_is_the_same_on_a_wider_screen():
            "widgets": [{"id": "l", "type": "label", "text": "x", "x": 0, "y": 50, "w": 90, "h": 40, "page": "b"}]}
     y = gen.generate("w7", lay)["main.yaml"].decode()
     sw = _swipes(y)
-    assert set(sw["main_page"]) == {"on_swipe_left"} and set(sw["page_2"]) == {"on_swipe_left", "on_swipe_right"}
-    assert set(sw["page_3"]) == {"on_swipe_right"}
+    assert {pid: {ev: to for ev, (to, _) in s.items()} for pid, s in sw.items()} == {
+        "main_page": {"on_swipe_left": "page_2", "on_swipe_right": "page_3"},
+        "page_2": {"on_swipe_left": "page_3", "on_swipe_right": "main_page"},
+        "page_3": {"on_swipe_left": "main_page", "on_swipe_right": "page_2"}, "ota_page": {}}
     assert "dx > -100 ||" in sw["main_page"]["on_swipe_left"][1] and "id(g_sw_ok) = sy >= 40;" in y
     assert "lv_indev_set_gesture_min_distance(i, 100);" in y and gen.swipe_px(4000) == 255
 

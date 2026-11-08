@@ -1128,8 +1128,9 @@ def test_view_html_stays_in_what_the_oldest_tablet_webview_runs():
     assert not re.search(r"\?\.[A-Za-z_(\[]|\?\?|\.replaceAll\(|\.at\(|Object\.fromEntries", src)
 
 
-def test_a_swipe_turns_one_page_across_and_stops_at_the_ends():
-    """view.html's swipeTo run by node: left the next page, right the one before, none past the ends, not a short or a slanted one."""
+def test_a_swipe_turns_one_page_across_and_wraps_at_the_ends():
+    """view.html's swipeTo run by node: left the next page, right the one before, past the last the first and back (the engine's
+    swipe_wrap; off: none past the ends), 2 pages toggle, 1 page none, not a short or a slanted one."""
     import shutil
     import subprocess
     node = shutil.which("node")
@@ -1142,11 +1143,16 @@ def test_a_swipe_turns_one_page_across_and_stops_at_the_ends():
              "up": ("a", 0, -300)}
     js = "const RULES = " + json.dumps(me._pages().RULES) + ";\n" + fn + "\nconst ids = ['a', 'b', 'c'], C = " + json.dumps(cases) + ";\nconst out = {};\n" \
         "for (const k in C) out[k] = swipeTo(ids, C[k][0], C[k][1], C[k][2], 800);\n" \
-        "out.one = swipeTo(['a'], 'a', -200, 0, 800);\nconsole.log(JSON.stringify(out));"
+        "out.one = swipeTo(['a'], 'a', -200, 0, 800); out.one_right = swipeTo(['a'], 'a', 200, 0, 800);\n" \
+        "out.two = [swipeTo(['a', 'b'], 'a', -200, 0, 800), swipeTo(['a', 'b'], 'a', 200, 0, 800), swipeTo(['a', 'b'], 'b', -200, 0, 800)];\n" \
+        "RULES.swipe_wrap = false; out.off = [swipeTo(ids, 'a', 200, 0, 800), swipeTo(ids, 'c', -200, 0, 800), swipeTo(ids, 'b', -200, 0, 800)];\n" \
+        "console.log(JSON.stringify(out));"
+    assert me._pages().RULES["swipe_wrap"] is True
     r = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=20)
     assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout) == {"left": "c", "right": "a", "first_right": None, "last_left": None, "short": None, "eighth": "b",
-                                    "slanted": None, "steep_ok": "b", "up": None, "one": None}
+    assert json.loads(r.stdout) == {"left": "c", "right": "a", "first_right": "c", "last_left": "a", "short": None, "eighth": "b",
+                                    "slanted": None, "steep_ok": "b", "up": None, "one": None, "one_right": None,
+                                    "two": ["b", "b", "a"], "off": [None, None, "c"]}
 
 
 def test_a_swipe_starts_from_no_dimmer_camera_slider_touch_mouse_or_status_line():

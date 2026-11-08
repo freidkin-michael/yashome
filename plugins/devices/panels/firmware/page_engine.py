@@ -15,6 +15,7 @@ RULES = {
     "swipe_ratio": 2,       # ...and swipe_ratio times as far across as up or down...
     "swipe_ms": 1000,       # ...within this long (Android; LVGL's gesture is one per touch)
     "swipe_px_max": 255,    # LVGL takes a gesture distance of at most 255 px
+    "swipe_wrap": True,     # past the last page a swipe goes to the first and back (Michael 07.11); 2 pages: both toggle
     "name_max": 16,         # characters of a page name
 }
 PAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,16}")
@@ -37,6 +38,17 @@ def pages_max(kind: str) -> int:
 def swipe_px(w: int) -> int:
     """How far a finger goes across a screen w wide to turn the page."""
     return min(RULES["swipe_px_max"], w // RULES["swipe_part"])
+
+
+def swipe_to(n: int, step: int, count: int):
+    """The page (1-based) a swipe from page n goes to: step +1 the next, -1 the one before; past an end the other end when
+    RULES["swipe_wrap"], else None. One page: None."""
+    if count < 2:
+        return None
+    to = n + step
+    if RULES["swipe_wrap"]:
+        return (to - 1) % count + 1
+    return to if 1 <= to <= count else None
 
 
 def clean(pages: list, kind: str, esp_letters=None) -> list:

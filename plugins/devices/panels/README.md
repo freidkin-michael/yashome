@@ -278,7 +278,7 @@ tap within 5 s confirms; Undo brings them back), the widget's Page field moves i
 so a reorder moves none. The
 limit and every other page rule come from ONE page engine, `firmware/page_engine.py` (Michael 07.11: one mechanism, not one per
 panel): `RULES` = the limit (3), the idle time that brings the first page back (2 min), what a swipe is (1/8 of the width, twice
-as far across as up or down, within 1 s on Android), the name length; `clean()` and `on_pages()` check a layout's pages. A
+as far across as up or down, within 1 s on Android), that a swipe wraps past the ends, the name length; `clean()` and `on_pages()` check a layout's pages. A
 panel kind says only whether its renderer draws pages (canvas ESP screens and Android: yes, the knob: no, so 1); a profile has
 no `pages_max` of its own (refused). The server hands the rules out: `pages_max` and `page_rules` in `GET /api/panels/hw`,
 `page_rules` in a layout (served, never stored); `gen.py` reads them when it writes the firmware, `view.html` from the layout.
@@ -286,8 +286,8 @@ A page costs an ESP screen about 1000 B of heap and 2 KB of the largest block (n
 Every clock and every date on every page has the time: one subscription per topic updates all of its labels.
 On Android `view.html` draws the open page only. With 2+ pages their names are in the status line, right of the launcher's corner, and a
 tap opens one; 2 minutes without a touch bring the first page back. A swipe turns the page too: to the left the next one, to the
-right the one before, and it stops at the first and the last (no wrap: the names read as a row, and an end that does nothing is
-better than a jump across it). It is a swipe when one finger goes over an eighth of the width within a second, at least twice as far
+right the one before, and past the last it goes to the first and back (Michael 07.11: the engine's `swipe_wrap`; with 2 pages
+both ways toggle, with 1 a swipe does nothing). It is a swipe when one finger goes over an eighth of the width within a second, at least twice as far
 across as up or down; the tile it started on takes no tap from it. It never starts on a dimmer, the AC slider, a camera, a touch-mouse
 widget or the status line, nor in the launcher's corner. On a page out of sight a camera stops and the microphone is
 told to stop, a touch-mouse widget is taken down, and its devices are not polled. The panel's card on the dashboard shows the first page.
@@ -295,7 +295,7 @@ On an ESP screen each page is an LVGL page and all of them are in memory from bo
 every page, with the names between the brand icon and Wi-Fi, in equal widths (a long name ends in dots); a tap opens a page, 2 minutes
 without a touch bring the first one back, and a dimmer's touch zone works only on its own page. A swipe turns the page as on Android
 (LVGL's gesture on each page, `on_swipe_left`/`on_swipe_right`, so the pages do not scroll): an eighth of the width (60 px on the 3.5 in,
-100 on the 7 in), twice as far across as up or down from where the finger came down, stopping at the ends; the touch is then spent, so
+100 on the 7 in), twice as far across as up or down from where the finger came down, past the last to the first and back; the touch is then spent, so
 the button under it takes no click. It does not start in the status row (top 40 px) nor on a dimmer, whose zone acts as the finger
 comes down. The names and their letters are in the
 firmware: a new or renamed page needs a flash, and a name there, like any text of a widget on an ESP screen, holds no `$` (ESPHome reads it as a variable) and only letters of the screen's Roboto (no Hebrew, no emoji): the builder and the server refuse the rest. A name too long for its place still saves; Save says how many will end in dots, by the average letter. The Wi-Fi label is as wide as its text and the link and motion dots follow it.

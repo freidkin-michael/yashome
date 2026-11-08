@@ -1890,12 +1890,13 @@ swipe_px = pages.swipe_px
 
 
 def _page_swipes(g, n):
-    """Page n's swipes: to the left the next page, to the right the one before, none past the first or the last (LVGL's gesture,
-    one per touch). The finger must have gone swipe_px across and twice as far across as up or down from where it came down,
+    """Page n's swipes: to the left the next page, to the right the one before, past the last the first and back (the page
+    engine's swipe_wrap; LVGL's gesture, one per touch). The finger must have gone swipe_px across and twice as far across as up or down from where it came down,
     and come down where a swipe may start (_touch); then the touch is spent, so the widget under it takes no click."""
     pids = [pid for pid, _ in g.screens()]
-    for ev, to, far in (("on_swipe_left", n + 1, "dx > -%d"), ("on_swipe_right", n - 1, "dx < %d")):
-        if not 1 <= to <= len(pids):
+    for ev, step, far in (("on_swipe_left", 1, "dx > -%d"), ("on_swipe_right", -1, "dx < %d")):
+        to = pages.swipe_to(n, step, len(pids))
+        if to is None:
             continue
         for ln in (f"{ev}:",
                    "  - if:",
