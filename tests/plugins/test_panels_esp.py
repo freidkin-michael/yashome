@@ -817,6 +817,80 @@ def test_the_swipe_is_the_same_on_a_wider_screen():
     assert "lv_indev_set_gesture_min_distance(i, 100);" in y and gen.swipe_px(4000) == 255
 
 
+def _clock_pages(sizes):
+    """The page engine's Clock page as the builder asks for it (GET /api/panels/clock-page) for each (hw, W, H, top)."""
+    c = TestClient(core.app)
+    out = []
+    for hw, W, H, top in sizes:
+        r = c.get("/api/panels/clock-page", params={"hw": hw, "w": W, "h": H, "top": top, "date_chars": len("Sun 30 September")}, headers=HOUSE)
+        assert r.status_code == 200, r.text
+        out.append(r.json())
+    return out
+
+
+def test_a_clock_page_from_the_builder_fits_each_screen_and_builds():
+    gen = me._esp.gen
+    sizes = [("onx35", 480, 320, 0), ("onx35", 320, 480, 0), ("waveshare7", 800, 480, 36), ("android", 1024, 600, 41)]
+    for (hw, W, H, own), (clock, date) in zip(sizes, _clock_pages(sizes)):
+        top = 120 if hw == "android" else 40                                      # below the names / the launcher's corner
+        assert clock["type"] == "clock" and date["type"] == "date" and clock["fit"] and date["fit"]
+        assert top <= clock["y"] and clock["y"] + clock["h"] < date["y"] and date["y"] + date["h"] <= H
+        for w in (clock, date):
+            assert w["x"] * 2 + w["w"] == W
+        assert gen.fit_px(clock) > 2 * gen.fit_px(date) >= 2 * 20, (W, H, gen.fit_px(clock), gen.fit_px(date))
+        if W == 1024:
+            continue
+        lay = {"hw": hw, "w": W, "h": H, "rotation": 90 if W == 480 else 0, "pages": [{"id": "a", "name": "Home"}, {"id": "b", "name": "Clock"}],
+               "widgets": [{"id": "l", "type": "label", "text": "x", "x": 10, "y": 50, "w": 90, "h": 40, "page": "a"},
+                           {**clock, "id": "ck", "page": "b"}, {**date, "id": "dt", "page": "b"}]}
+        y = gen.generate("clk", lay)["main.yaml"].decode()
+        second = y[y.index("    - id: page_2"):y.index("- id: ota_page")]
+        assert "id: w_ck" in second and "id: w_dt" in second and f"text_font: {gen.font_id(gen.fam(clock), gen.fit_px(clock))}" in second
+
+
+@pytest.mark.parametrize("q", [{"hw": "knob128", "w": 240, "h": 240}, {"hw": "onx35", "w": 10, "h": 320}, {"hw": "onx35", "w": 480, "h": 320, "top": 400},
+                               {"hw": "onx35", "w": 480, "h": 320, "date_chars": 0}])
+def test_no_clock_page_where_it_makes_no_sense(q):
+    assert TestClient(core.app).get("/api/panels/clock-page", params=q, headers=HOUSE).status_code in (400, 422)
+
+
+@pytest.mark.parametrize("q", [{"hw": "onx35", "w": 480, "h": 320, "top": 319}, {"hw": "onx35", "w": 40, "h": 40},
+                               {"hw": "android", "w": 1024, "h": 200, "top": 41}])
+def test_no_clock_page_where_the_panel_has_no_room_for_it(q):
+    r = TestClient(core.app).get("/api/panels/clock-page", params={**q, "date_chars": 16}, headers=HOUSE)
+    assert r.status_code == 400 and "no room for a clock page" in r.text, r.text
+
+
+def test_every_clock_page_the_route_gives_lies_inside_the_panel():
+    c, n = TestClient(core.app), 0
+    for hw in ("onx35", "android"):
+        for W in (40, 41, 100, 320, 480, 1024):
+            for H in (40, 129, 130, 131, 200, 249, 250, 251, 320, 600):
+                for top in (0, 36, 90, H - 1):
+                    r = c.get("/api/panels/clock-page", params={"hw": hw, "w": W, "h": H, "top": top, "date_chars": 16}, headers=HOUSE)
+                    assert r.status_code in (200, 400), r.text
+                    if r.status_code == 400:
+                        continue
+                    n += 1
+                    clock, date = r.json()
+                    assert 0 <= clock["x"] and clock["x"] + clock["w"] <= W and 0 <= date["x"] and date["x"] + date["w"] <= W, (hw, W, H, top, r.json())
+                    assert max(top, 40) <= clock["y"] and clock["y"] + clock["h"] < date["y"] and date["y"] + date["h"] <= H, (hw, W, H, top, r.json())
+    assert n > 50
+
+
+def test_the_clock_page_lives_in_the_page_engine_only():
+    src = (pathlib.Path(me.__file__).parent / "static" / "builder.html").read_text(encoding="utf-8")
+    assert "clockPageWidgets" not in src and "/api/panels/clock-page" in src
+    eng = me._esp.gen.pages
+    a = eng.clock_page(800, 480, "canvas", 0, 16, 0.56)
+    eng.CLOCK_PAGE["gap"] = 30
+    try:
+        b = eng.clock_page(800, 480, "canvas", 0, 16, 0.56)
+    finally:
+        eng.CLOCK_PAGE["gap"] = 10
+    assert b[1]["y"] - (b[0]["y"] + b[0]["h"]) == 30 and a[1]["y"] - (a[0]["y"] + a[0]["h"]) == 10
+
+
 def test_an_ota_is_left_alone_by_the_names_and_the_idle():
     y = _pages_yaml()
     begin = y[y.index("on_begin:"):y.index("on_progress:")]

@@ -97,19 +97,24 @@ CHECK_JS = r"""
     HomePlugins.addMenu.forEach(e => steps.push(['add: ' + e.label, () => e.onClick()]));
   }
   for(const d of Home.devices().slice(0, 80)) steps.push(['device ' + d.id, () => Home.openDevice(d.id)]);
+  const waitFor = async (sel, n = 40) => { for(let i = 0; i < n && !document.querySelector(sel); i++) await sleep(100); return document.querySelector(sel); };
   if(!window.__sweepSafe && document.querySelector('button.tab[data-tab="p:panels"]'))   // the Tablets window opens pairing: not on a live house
     steps.push(['panels: tablets', async () => {
       Home.openTab('p:panels'); await sleep(400);
-      const b = document.getElementById('pn-tabs') || document.getElementById('pn-pair'); if(b) b.click();
+      const b = await waitFor('#app .pn-repair'); if(b) b.click();      // a tablet card's Pair again: the tablets window
       for(let i = 0; i < 40 && !document.querySelector('#pn-list .pn-won'); i++) await sleep(100);
       if(!document.querySelector('#pn-list .pn-won')) hits.push({where: 'panels: tablets', kind: 'error', text: 'no watchdog row in the Tablets window', ctl: ''});
     }]);
-  const waitFor = async (sel, n = 40) => { for(let i = 0; i < n && !document.querySelector(sel); i++) await sleep(100); return document.querySelector(sel); };
-  if(!window.__sweepSafe && document.querySelector('button.tab[data-tab="p:panels"]'))   // the panel cards, under Manage panels
+  if(!window.__sweepSafe && document.querySelector('button.tab[data-tab="p:panels"]'))   // the panel cards with their actions
     steps.push(['panels: cards', async () => {
       Home.openTab('p:panels'); await sleep(400);
-      const det = document.querySelector('#app details'); if(det) det.open = true;
-      if(!await waitFor('#app .pn-edit')) hits.push({where: 'panels: cards', kind: 'error', text: 'no panel card', ctl: ''});
+      if(!await waitFor('#app .pnl-card .pn-edit')) hits.push({where: 'panels: cards', kind: 'error', text: 'no panel card', ctl: ''});
+    }]);
+  if(!window.__sweepSafe && document.querySelector('button.tab[data-tab="p:panels"]'))
+    steps.push(['panels: pair a panel', async () => {
+      Home.openTab('p:panels'); await sleep(400);
+      const b = await waitFor('#pn-pair'); if(b) b.click();
+      if(!await waitFor('#pn-pair-esp')) hits.push({where: 'panels: pair a panel', kind: 'error', text: 'no Pair a panel window', ctl: ''});
     }]);
   if(!window.__sweepSafe && document.querySelector('button.tab[data-tab="p:ir"]')){       // an IR remote's window, its button form, a tile's window
     steps.push(['ir: remote window', async () => {

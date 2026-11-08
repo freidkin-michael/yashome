@@ -5,7 +5,7 @@ screen. The builder draws it; a tablet shows it in a browser; an ESP screen gets
 
 | part | where | what |
 |---|---|---|
-| this plug-in | the core | layouts, the Panels tab (by room) and the same page in Settings -> Devices -> Panels, the builder `/panel-builder`, the kiosk page `/panel-view.html?panel=<name>`, pairing of Android tablets, Add -> "ESP screen: its first firmware over USB" |
+| this plug-in | the core | layouts, the Panels tab (a card per panel) and the same page in Settings -> Devices -> Panels, the builder `/panel-builder`, the kiosk page `/panel-view.html?panel=<name>`, pairing of Android tablets, Add -> "ESP screen: its first firmware over USB" |
 | `discover.py` | the discovery module, run by the core's `discover` container in the host's network | invites tablets by a UDP broadcast (port 51823) while pairing is open; writes the host's neighbour table (`arp.json`) |
 
 Files: the layouts are configuration, `plugin-data/panels/layouts.json` (kept in the house's git);
@@ -17,11 +17,12 @@ Setup: turn `panels` on in Settings -> Maintenance -> Plug-ins and update. `make
 
 ## The Panels tab (and Settings -> Devices -> Panels)
 
-Each panel is a card with its live picture (`/panel-view`); a click opens the builder (`/panel-builder`) inside the tab,
-"All panels" returns. The top of the canvas is the panel's status bar: the builder keeps new, moved and aligned widgets below it (36 px on an ESP screen, on Android the view's icon and its margin); a widget saved there earlier stays until it is moved. The Panel builder button and Edit open the builder in the same tab (no new window: an installed dashboard would open it as another app). Under "Manage panels": Edit, Flash, the room,
-Pair again, Delete and the screen's MAC. Every card and every picture says its kind, with an icon: "Android tablet" (the
-launcher) or "ESP screen" (its own firmware); "Manage panels" lists the Android tablets first, then the ESP screens,
-each by room.
+On top: **Panel builder**, **Pair a panel** (Android tablet or ESP screen) and the launcher row. Each panel is a card with its
+live picture (`/panel-view`); a click on the picture opens the builder (`/panel-builder`) inside the tab,
+"All panels" returns. The top of the canvas is the panel's status bar: the builder keeps new, moved and aligned widgets below it (36 px on an ESP screen, on Android the view's icon and its margin); a widget saved there earlier stays until it is moved. A widget's Icon field is offered on Android panels only (the server refuses an icon elsewhere), and Save leaves an icon out of an ESP screen's layout. The error of a refused Save stays until the next change or Undo. The Panel builder button and the card's pen open the builder in the same tab (no new window: an installed dashboard would open it as another app). Each card has its
+actions as icon buttons with a tooltip: open in the builder, Open beside, Flash (ESP) or Pair again (tablet), the room, Delete;
+under them the tablet's last heartbeat, the ESP screen's MAC confirm and its firmware state. They work for an offline panel too.
+Every card says its kind, with an icon: "Android tablet" (the launcher) or "ESP screen" (its own firmware).
 
 ## A tablet
 
@@ -39,7 +40,7 @@ from the APK's own manifest. A launcher that updates itself asks it, downloads `
 there). The heartbeat says when to: a tablet whose `caps.app_code` (or, when it sends no code, its `caps.app` name)
 differs from the published launcher, on the same package (`caps.pkg`, when it sends one), gets `"update": true` in the heartbeat's answer, and a launcher that knows
 it checks at once (a failed install is retried at most every 5 minutes) instead of at its half-hour check.
-The launcher row (Panels -> Manage panels) shows `panel.apk | <versionName> (<versionCode>) | <built>` (the version comes with
+The launcher row (top of Panels) shows `panel.apk | <versionName> (<versionCode>) | <built>` (the version comes with
 `GET /api/panels/launcher` as `apk_name`/`apk_code`) and a **QR** of the APK's address on this dashboard (written under it: through a tunnel it is no use), for a tablet's
 camera (`static/qrcode.js`: qrcode-generator 1.4.4, Kazuhiko Arase, MIT - `static/qrcode-LICENSE.txt`). The tablet
 list shows each tablet's launcher version from its last heartbeat, `3.28 -> 3.32` when it is behind the published
@@ -60,7 +61,7 @@ The package it moved from stays installed until it is removed (`adb uninstall`).
 
 1. Install the launcher on the tablet (`http://<house>/plugins/panels/panel.apk`) and start it: it
    waits for an invitation.
-2. Dashboard -> Panels -> **Connect an Android tablet** (with the `connect` plug-in: the Add / bind window, which the header's Add button
+2. Dashboard -> Panels -> **Pair a panel** -> **Android tablet** (with the `connect` plug-in: the Add / bind window, which the header's Add button
    opens too). For 5 minutes the house invites tablets of this network.
 3. The tablet appears with a code on its screen: type the code, give the panel a name, **Bind**.
    The panel is made for that screen (its size, its camera and microphone).
@@ -77,7 +78,7 @@ server does not answer, the wait ends without that message (the status dot shows
 The tablet gets a key of its own (`ypk_...`), never the house token. It goes out once, within 10
 minutes of the bind, and only to the address the tablet registered from; only its sha256 is kept.
 The key opens the panel's own layout and only the devices and cameras its widgets use (their states
-and snapshots; control only of a device a widget commands - its command topic, or the state topic of
+and snapshots; control only of a device a widget commands - its command topic, a remote key's device, or the state topic of
 a toggle, button or dimmer the kiosk taps; only a toggle, dimmer, button, AC, remote or climate
 widget gives control (a new widget type gives none until it is listed); `/api/devices`,
 `/api/cameras` and `/ws` show only those), weather, health, the touchmouse receivers and the
@@ -91,7 +92,7 @@ keeps its record and its panel (a tablet that still has a working key asks again
 press on its brand corner, and then keeps its code): the dashboard shows it waiting with its code,
 its key works until a human checks that code, then a new key replaces it. A short id (`and-` +
 8 characters) takes the full id in place at its first heartbeat with its own key (cutover-compat). **Delete** on a panel removes its layout, its tablets with their keys and
-its retained messages; **Unbind** (in Connect an Android tablet; with the `connect` plug-in in **Android tablets**) frees only the tablet.
+its retained messages; **Unbind** (in the tablets window: the card's **Pair again**) frees only the tablet.
 `POST /api/panels/bind` with `keep_key: true` binds a tablet that is bound already (the code still checked) to a panel without a new
 key: its next heartbeat names the panel; should its pairing screen poll within the key window, it gets a new key then. A tablet bound to
 another panel leaves the one it served. A pairing-again from another address within 10 minutes is
@@ -109,8 +110,8 @@ waiting tablets per address (5) and a tablet's camera is fetched from the addres
 
 ## Launcher watchdog
 
-A bound tablet whose launcher stopped (no heartbeat) gets it started again. Each tablet's row under Panels -> Android tablets
-(Connect an Android tablet when the `connect` plug-in is off) has
+A bound tablet whose launcher stopped (no heartbeat) gets it started again. Each tablet's row in the tablets window (the panel card's
+**Pair again**) has
 **Raise the launcher if it fell** (on by default), **after N min** of silence (2) and **at most once in M min** (10), kept in
 `paired.json` as `watch: {on, after_min, every_min}` (`PATCH /api/panels/bind/<id>/watch`, the house key; 1-60 and 1-240 min).
 Every 30 s the plug-in looks at the bound tablets; of those silent for N minutes (counted from the plug-in's start after a
@@ -154,6 +155,19 @@ any widget): a touchpad, Back / Forward / Keyboard, the four arrows as a cross w
 all inside the layout and sent to the receiver by the launcher. A launcher without `Panel.tmText` shows only the pad, Back and
 Keyboard; one without the bridge shows a note to update the app. A panel key may read the receivers of its widgets.
 
+## Remote widget
+
+A **Remote** widget (ESP screens and tablets) draws the keys of one device like a real remote. Bound to a TV it is the TV's one
+remote, the same for every make: power and mute (each press switches them over), the TV's network keys, its player keys, the
+keys of its IR remote the network lacks, then its inputs and apps as chips (a press picks that input or app). Bound to an IR
+appliance it has that appliance's IR keys. The builder takes the list from `GET /api/panels/remote-keys/<device>`
+(`{keys: [{id, label, group, dev?, code?, value?, off?}]}`; a key presses `dev`/`code` with `value`, by default the widget's
+device, `ir_<id>` and true; `off`: not picked unless chosen, e.g. apps). The **Keys** field picks groups (power, arrows and OK,
+volume, channels, menu/info/exit, inputs and apps, player, number keys, other) or single keys; the widget stores the picked keys
+in `buttons` and their ids in `keys`, and lays out exactly those, so a widget with power and volume only can be small. The tile
+cannot be made smaller than its keys need. A widget without `keys` (an IR tile from before) is drawn as it was. An ESP screen
+publishes a key on `panel/<name>/cmd/<dev>/<code>` with its value; the house takes only the keys of its widgets.
+
 ## Charge window
 
 A tablet on the wall charges all the time, which wears its battery out. With a smart plug on its charger
@@ -178,7 +192,7 @@ broker account (`MQTT_PANELS_USER` / `MQTT_PANELS_PASSWORD`), their OTA password
 their own fallback Wi-Fi (`PANELS_AP_PASSWORD`: a screen that loses yours opens `<name>-setup` after a
 minute, to be given new Wi-Fi details from a phone).
 
-1. Panels -> **Connect an ESP screen**: pick the board, **Build the first firmware**, **Download the
+1. Panels -> **Pair a panel** -> **ESP screen**: pick the board, **Build the first firmware**, **Download the
    firmware** and flash it over USB with ESPHome Web (web.esphome.io, Chrome or Edge) or
    `esptool.py write_flash 0 panel-<board>.factory.bin`. **Flash over USB (beta)** does the same from the
    dashboard (Chrome or Edge, dashboard over HTTPS; pick the screen's port, never a Zigbee stick); on
@@ -273,9 +287,11 @@ none is stored as no `pages` at all, so such a panel's layout and firmware stay 
 not have is refused: the server never drops or moves a widget, a page goes with its widgets only when the request says so. A save
 without `pages` on a panel that has them is refused too ("reload the builder"): it comes from a tab older than pages, which would
 put every widget on the first page. The builder always sends `pages`. Where the limit is above 1 it shows tabs over the canvas: a
-tap opens a page, a tap on the open one renames it, a drag reorders, + adds, the bin deletes the page with its widgets (a second
-tap within 5 s confirms; Undo brings them back), the widget's Page field moves it. With 2+ pages every widget carries its `page`,
-so a reorder moves none. The
+tap opens a page, a tap on the open one renames it, a drag reorders, + adds an empty page or a Clock page (a big clock and the
+date under it, centred in the room the panel leaves below its status row, or below the launcher's corner on Android; a panel
+without room for both is refused, one add runs at a time and a panel picked meanwhile gets nothing), the bin deletes the page
+with its widgets (a second tap within 5 s confirms; Undo brings them back), the widget's Page field moves it. With 2+ pages every
+widget carries its `page`, so a reorder moves none. The
 limit and every other page rule come from ONE page engine, `firmware/page_engine.py` (Michael 07.11: one mechanism, not one per
 panel): `RULES` = the limit (3), the idle time that brings the first page back (2 min), what a swipe is (1/8 of the width, twice
 as far across as up or down, within 1 s on Android), that a swipe wraps past the ends, the name length; `clean()` and `on_pages()` check a layout's pages. A
@@ -343,7 +359,7 @@ number in a widget must be finite (position and size -10000..100000).
 Copy that install's `panel_layouts.json` to `plugin-data/panels/layouts.json` and its `paired.json` to
 `plugin-state/panels/paired.json`, then restart. A tablet bound there may hold the house token, not a key
 of its own: it keeps working only while `DASHBOARD_TOKEN` stays the same. Bind each one again (Panels ->
-Connect an Android tablet) to give it its own key.
+Pair a panel -> Android tablet) to give it its own key.
 
 ## Third-party code
 

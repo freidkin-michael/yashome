@@ -6,6 +6,7 @@ only WHETHER its renderer draws pages (draws_pages); nothing here is per board, 
 The server checks a layout's pages with clean() and on_pages(), and hands RULES to the builder and to view.html
 (GET /api/panels/hw, a layout's page_rules). Pure Python, no house import: gen.py runs on its own too.
 """
+import math
 import re
 
 RULES = {
@@ -20,6 +21,11 @@ RULES = {
 }
 PAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,16}")
 KINDS = {"canvas": True, "android": True, "list": False}   # does that kind's renderer draw pages
+
+
+# A Clock page (the builder's + Clock): a big clock and the date under it, centred in what the panel leaves free: below
+# its status row and, with 2+ pages, the names (40 px on an ESP screen) or below the launcher's corner on Android (120).
+CLOCK_PAGE = {"margin": 10, "gap": 10, "clock_share": 0.64, "date_share": 0.26, "clock_min": 40, "date_min": 30, "top": {"canvas": 40, "android": 120}}
 
 
 class PageError(ValueError):
@@ -49,6 +55,24 @@ def swipe_to(n: int, step: int, count: int):
     if RULES["swipe_wrap"]:
         return (to - 1) % count + 1
     return to if 1 <= to <= count else None
+
+
+def clock_page(w: int, h: int, kind: str, top: int, date_chars: int, wfactor: float) -> list:
+    """The Clock page's two widgets (no id, no page) for a w x h panel of that kind: each as tall as its text needs at the
+    width it has, no taller (a portrait screen gets them in the middle, not stretched). top: the panel's own status row;
+    date_chars: the longest date the house writes in its language; wfactor: the generator's glyph width per font px.
+    PageError when the panel has no room for both at their smallest: every page it returns lies inside w x h."""
+    c, rnd = CLOCK_PAGE, lambda v: math.floor(v + 0.5)       # half up, like JavaScript's Math.round
+    top = max(int(top), c["top"].get(kind, c["top"]["canvas"]))
+    m, gap, cmin, dmin = c["margin"], c["gap"], c["clock_min"], c["date_min"]
+    iw, fh = w - 2 * m, h - top - m
+    if fh < cmin + gap + dmin or iw < cmin:
+        raise PageError(f"no room for a clock page: it needs {top + cmin + gap + dmin + m} px of height and {cmin + 2 * m} of width")
+    ch = max(cmin, min(rnd(fh * c["clock_share"]), rnd((iw - 20) / (5 * wfactor) * 1.2) + 20, fh - gap - dmin))
+    dh = max(dmin, min(fh - ch - gap, rnd(fh * c["date_share"]), rnd((iw - 12) / (max(1, date_chars) * wfactor) * 1.3) + 12))
+    y = top + max(0, rnd((fh - ch - gap - dh) / 2))
+    return [{"type": "clock", "font": "clock", "align": "center", "fit": True, "pad": 10, "x": m, "y": y, "w": iw, "h": ch},
+            {"type": "date", "font": "text", "align": "center", "text": "", "fit": True, "pad": 6, "x": m, "y": y + ch + gap, "w": iw, "h": dh}]
 
 
 def clean(pages: list, kind: str, esp_letters=None) -> list:

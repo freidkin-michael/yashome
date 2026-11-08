@@ -83,6 +83,9 @@
      pushed past the right edge of the panel */
   .grid4 { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:0 10px; }
   .grid4 .fld { min-width:0; }
+  #pkeys { display:flex; flex-direction:column; gap:2px; font-size:12px; }
+  #pkeys details > summary { cursor:pointer; list-style:none; }
+  #pkeys .rkk { display:flex; flex-wrap:wrap; gap:2px 10px; padding:2px 0 4px 20px; }
   .grid4 .fld label { width:auto; min-width:30px; }
   /* three colours in one row */
   .fld.colors { gap:8px; flex-wrap:wrap; row-gap:6px; }
@@ -190,7 +193,7 @@
     </div>
     <div class="fld"><label id="ptextLbl" data-t>Text</label><input id="ptext" type="text"></div>
     <div class="fld"><label data-t>After the value</label><input id="psuffix" type="text" placeholder="e.g. &deg;C room"></div>
-    <div class="fld"><label data-t>Icon</label><select id="picon"><option value="" data-t>no icon</option><option value="bulb" data-t>bulb</option><option value="plug" data-t>socket</option><option value="thermo" data-t>thermometer</option><option value="drop" data-t>drop</option><option value="fan" data-t>fan</option><option value="tv" data-t>TV</option><option value="ac" data-t>AC</option></select></div>
+    <div class="fld" id="piconRow"><label data-t>Icon</label><select id="picon"><option value="" data-t>no icon</option><option value="bulb" data-t>bulb</option><option value="plug" data-t>socket</option><option value="thermo" data-t>thermometer</option><option value="drop" data-t>drop</option><option value="fan" data-t>fan</option><option value="tv" data-t>TV</option><option value="ac" data-t>AC</option></select></div>
     <div class="fld"><label data-t>Word for "on"</label><input id="pton" type="text" placeholder="yes"></div>
     <div class="fld"><label data-t>Word for "off"</label><input id="ptoff" type="text" placeholder="no"></div>
     <div class="fld"><label data-t>Auto size</label><input id="pfit" type="checkbox" title="Pick the font size so the text fits the widget"><span class="muted" data-t>fit</span></div>
@@ -210,6 +213,7 @@
     <div class="fld"><label data-t>Device</label><select id="pdev"></select></div>
     <div class="fld"><label data-t>Channel</label><select id="pcode"></select></div>
     <div class="muted" id="topicPreview" style="margin:3px 0"></div>
+    <div class="fld" id="pkeysRow" style="align-items:flex-start"><label title="Only these keys are drawn: the tile gets smaller" data-t>Keys</label><div id="pkeys"></div></div>
     <details id="advTopics" style="margin:5px 0 0">
       <summary class="muted" data-t>Advanced: MQTT topics</summary>
       <div class="fld"><label>state_topic</label><input id="pstate" type="text"></div>
@@ -357,7 +361,7 @@ const uid = t => t+'_'+Math.random().toString(36).slice(2,7);
 // AFTER a change and compared with the previous one, so empty actions do not enter
 // the history. Property fields are caught by delegation on #props: input -> delayed
 // (typing and colour dragging become one step), change -> at once.
-let undoStack=[], redoStack=[], histBase='{"w":[],"p":[]}', histTimer=null, dirty=false;
+let undoStack=[], redoStack=[], histBase='{"w":[],"p":[]}', histTimer=null, dirty=false, saveError='';
 const serialize = () => JSON.stringify({w:layout, p:pages});
 function setDirty(v){
   dirty=v;
@@ -373,6 +377,7 @@ function commit(){
   clearTimeout(histTimer); histTimer=null;
   const now=serialize();
   if(now===histBase) return;                 // nothing changed
+  clearSaveError();
   undoStack.push(histBase);
   if(undoStack.length>80) undoStack.shift();
   redoStack.length=0;
@@ -382,6 +387,7 @@ const commitSoon = ()=>{ clearTimeout(histTimer); histTimer=setTimeout(commit,40
 function stepHistory(from,to){
   if(!from.length) return;
   clearTimeout(histTimer); histTimer=null;
+  clearSaveError();
   to.push(histBase);
   histBase=from.pop();
   const before=layout, snap=JSON.parse(histBase);
@@ -400,7 +406,7 @@ window.addEventListener('beforeunload', e=>{ if(dirty){ e.preventDefault(); e.re
 // pages is empty on a one-page panel, as stored. With 2+ every widget carries its page, so reordering moves no widget
 // (a widget without one would be on whichever page is first). The tabs have their own redraw: render() runs every 30 s
 // from refreshLive and must not take a rename field or a dragged tab away.
-let pages = [], curPage = null, panelPagesMax = {}, pageDelArm = 0;
+let pages = [], curPage = null, panelPagesMax = {}, pageDelArm = 0, pageAddOpen = false, pageAdding = false;
 const onPage = w => !pages.length || w.page === curPage;
 const shown = () => layout.filter(onPage);
 function pagesMax(){ const n = panelPagesMax[curPanel]; return n != null ? n : (hwEntry(panelHw[curPanel]) || {}).pages_max || 1; }
@@ -416,14 +422,37 @@ function showPage(id){
   renderTabs(); render();
 }
 function pageName(n){ while(pages.some(p=>p.name.toLowerCase()===T('Page {0}', n).toLowerCase())) n++; return T('Page {0}', n); }
-function addPage(){
-  if(pages.length >= pagesMax()) return;
+function clockName(){
+  const free = v=>!pages.some(p=>p.name.toLowerCase()===v.toLowerCase());
+  let n = 2; if(free(T('Clock'))) return T('Clock');
+  while(!free(T('Clock')+' '+n)) n++;
+  return T('Clock')+' '+n;
+}
+// A clock page: a big clock and the date under it, as the house's page engine lays them out for this panel (the same for an
+// ESP screen and Android: firmware/page_engine.py clock_page, GET /api/panels/clock-page)
+// One add at a time; a clock asked for one panel never lands in another one picked meanwhile.
+async function addPage(kind){
+  pageAddOpen = false;
+  if(pageAdding || pages.length >= pagesMax()) return;
+  let clock = null;
+  if(kind === 'clock'){
+    const panel = curPanel;
+    pageAdding = true;
+    try{
+      clock = await api('GET', '/api/panels/clock-page?hw='+encodeURIComponent(panelHw[curPanel])+'&w='+curW+'&h='+curH
+                        +'&top='+statusTop()+'&date_chars='+sampleText({type:'date'}).length);
+    }catch(e){ setStatus(T('Error: {0}', e.message), true); renderTabs(); return; }
+    finally{ pageAdding = false; }
+    if(curPanel !== panel || pages.length >= pagesMax()) return;
+  }
   if(!pages.length){
     pages = [{id:uid('p'), name:T('Page {0}', 1)}];
     layout.forEach(w=>{ w.page = pages[0].id; });
   }
-  const p = {id:uid('p'), name:pageName(pages.length + 1)};
-  pages.push(p); showPage(p.id); commit();
+  const p = {id:uid('p'), name:kind === 'clock' ? clockName() : pageName(pages.length + 1)};
+  pages.push(p);
+  if(clock) for(const w of clock) layout.push(Object.assign({id:uid(w.type), page:p.id}, w));
+  showPage(p.id); commit();
 }
 function deletePage(){
   const i = pages.findIndex(p=>p.id===curPage), gone = pages[i], n = shown().length;
@@ -487,10 +516,17 @@ function renderTabs(){
       if(pages.length){ t.title = T('Tap to open, tap again to rename, drag to reorder'); t.onpointerdown = e=>pressTab(e, t, p); }
       box.appendChild(t);
     }
-    if(pages.length < pagesMax()){
-      const a = document.createElement('button');
-      a.id = 'pageAdd'; a.className = 'ghost'; a.textContent = '+'; a.title = T('Add a page'); a.onclick = addPage;
-      box.appendChild(a);
+    if(pages.length < pagesMax()){                // + asks which page: an empty one or a clock
+      const add = (id, text, title, fn)=>{
+        const a = document.createElement('button');
+        a.id = id; a.className = 'ghost'; a.textContent = text; a.title = title; a.onclick = fn;
+        box.appendChild(a);
+      };
+      if(!pageAddOpen) add('pageAdd', '+', T('Add a page'), ()=>{ pageAddOpen = true; renderTabs(); });
+      else {
+        add('pageAddEmpty', '+ ' + T('Empty page'), T('Add a page'), ()=>addPage());
+        add('pageAddClock', '+ ' + T('Clock'), T('A page with a big clock and the date'), ()=>addPage('clock'));
+      }
     }
     if(pages.length){
       const d = document.createElement('button'), p = pages.find(o=>o.id===curPage), idle = '\u{1F5D1}';
@@ -602,6 +638,8 @@ function showSignIn(){
   el.hidden=false;
 }
 function setStatus(t,err){ const s=document.getElementById('status'); s.textContent=t; s.style.color=err?'#ff6b6b':'var(--mut)'; }
+// a refused Save speaks of the layout as it was: the next change or Undo takes the message away
+function clearSaveError(){ if(saveError && document.getElementById('status').textContent===saveError) setStatus(''); saveError=''; }
 
 let ROOMS = [], LIMITS = {};
 // a deployment's limits (the public demo's playground): the controls it does not offer are not shown, one panel, a banner
@@ -724,7 +762,10 @@ function curTitle(){ const v=(document.getElementById('panelTitle').value||'').t
 function curRotation(){ const v=document.getElementById('panelRot').value; return v===''?undefined:+v; }
 function layoutBody(){
   if(isKnob()) layout.forEach((w,i)=>{ w.x=0; w.y=34+44*i; w.w=240; w.h=40; });
-  const o={w:curW,h:curH,widgets:layout,pages,title:curTitle()};
+  // an icon is drawn by Android tiles only and the server refuses it elsewhere: it never goes to another screen
+  const android=(pendingHw[curPanel]||panelHw[curPanel])==='android';
+  const widgets=android ? layout : layout.map(w=>{ if(w.icon==null) return w; const c={...w}; delete c.icon; return c; });
+  const o={w:curW,h:curH,widgets,pages,title:curTitle()};
   if(pendingHw[curPanel]) o.hw=pendingHw[curPanel]; const r=curRotation(); if(r!==undefined) o.rotation=r;
   if(panelHw[curPanel]==='android'){ const v=document.getElementById('barTm').value; o.bar = v ? [{type:'touchmouse', receiver:v}] : []; }
   return o; }
@@ -1132,7 +1173,7 @@ function onDrag(e){
   const dx=(e.clientX-drag.sx)/SCALE, dy=(e.clientY-drag.sy)/SCALE;
   const step=document.getElementById('gridOn').checked ? gridStep() : 5;
   const snap=v=>Math.round(v/step)*step;
-  if(drag.resize){ drag.w.w=Math.max(20,snap(drag.ow+dx)); drag.w.h=Math.max(16,snap(drag.oh+dy)); }
+  if(drag.resize){ drag.w.w=Math.max(20,snap(drag.ow+dx)); drag.w.h=Math.max(16,snap(drag.oh+dy)); if(drag.w.type==='remote') rmGrow(drag.w); }
   else { drag.w.x=snap(drag.ox+dx); drag.w.y=Math.abs(dy)<3 ? drag.oy : Math.max(statusTop(),snap(drag.oy+dy)); }   // a click's jitter moves nothing
   positionEl(drag.el,drag.w); if(drag.w.id===sel) syncProps();
 }
@@ -1173,6 +1214,7 @@ function syncProps(){
   ppad.value=(w.pad!=null?w.pad:8);
   pbg.value=w.bg||'#232a36'; pfg.value=w.fg||'#ffffff'; paccent.value=w.accent||'#177a75';
   document.getElementById('picon').value=w.icon||'';
+  document.getElementById('piconRow').style.display = panelHw[curPanel]==='android' ? '' : 'none';
   pstate.value=w.state_topic||''; pcmd.value=w.cmd_topic||''; pcmdp.value=w.cmd_payload||''; pdim.value=w.dim_topic||''; psuffix.value=w.suffix||'';
   // device dropdown: match state/cmd topic back to a device id, and offer only the
   // devices this widget type can drive (keeping an already-bound one regardless)
@@ -1181,9 +1223,11 @@ function syncProps(){
   const own=m ? null : ownerOfTopic(t0);
   const bound=(m && devices.some(d=>d.id===m[1])) ? m[1]
             : (own ? own.dev.id : '');
-  fillDevices(bound);
+  boundDev=(w.type==='remote' && w.device) || bound;
+  fillDevices(boundDev);
   fillCodes(boundCode(w));
   applyBindVisibility(w);
+  rmKeysField(w);
   document.getElementById('topicPreview').textContent='';
   fillCams(w);
 }
@@ -1213,14 +1257,14 @@ document.getElementById('pwmode').onchange=()=>{ const w=cur(); if(!w) return; w
   f.oninput=()=>{ const w=cur(); if(!w) return; w.x=+px.value;if(id==='py') w.y=Math.max(statusTop(),+py.value);w.w=+pw.value;w.h=+ph.value; render(); };
   // out of the launcher's corner once the number is in (change), never while it is typed: 3, 30, 300 must not move it on the way
   // a typed y in the status bar: the box shows where it went (syncProps)
-  f.onchange=()=>{ const w=cur(); if(!w) return; const x=w.x, y=w.y; clearCorner(w); if(w.x!==x || w.y!==y) render(); syncProps(); };
+  f.onchange=()=>{ const w=cur(); if(!w) return; const x=w.x, y=w.y, ww=w.w, hh=w.h; clearCorner(w); if(w.type==='remote') rmGrow(w); if(w.x!==x || w.y!==y || w.w!==ww || w.h!==hh) render(); syncProps(); };
 });
 ptext.oninput=()=>{ const w=cur(); if(w){ w.text=ptext.value; render(); } };
 pfit.onchange=()=>{ const w=cur(); if(w){ w.fit=pfit.checked; psize.disabled=pfit.checked; render(); } };
 psize.oninput=()=>{ const w=cur(); if(!w) return; const mx=FONT_MAX(w); let v=+psize.value; if(v>mx){ v=mx; psize.value=mx; } if(v>0) w.size=v; else delete w.size; render(); };
 ppad.oninput=()=>{ const w=cur(); if(w){ w.pad=Math.max(0,+ppad.value||0); render(); } };
 palign.onchange=()=>{ const w=cur(); if(w){ w.align=palign.value; render(); } };
-document.getElementById('picon').onchange=()=>{ const w=cur(); if(!w) return; const v=document.getElementById('picon').value; if(v) w.icon=v; else delete w.icon; render(); };   // Android tiles only (the server refuses it elsewhere)
+document.getElementById('picon').onchange=()=>{ const w=cur(); if(!w) return; const v=document.getElementById('picon').value; if(v) w.icon=v; else delete w.icon; render(); };   // shown on Android panels only (syncProps)
 pbg.oninput=()=>{ const w=cur(); if(w){ w.bg=pbg.value; render(); } };
 document.getElementById('pbgClr').onclick=()=>{ const w=cur(); if(w){ delete w.bg; render(); } };
 pfg.oninput=()=>{ const w=cur(); if(w){ w.fg=pfg.value; render(); } };
@@ -1239,8 +1283,8 @@ function isWritable(c){ return !c.ro && !RO_KINDS.includes(c.kind); }
 function refOfAc(w){ const o=ownerOfTopic(w.power_cmd||w.cmd_topic||''); return o ? o.dev.id : (w.device||''); }
 function codesFor(d, type){
   const cs = d.controls || [];
-  if(type === 'remote')      // an IR tile of the home: a device with learned/built buttons
-    return cs.filter(c => c.kind === 'ir_press');
+  if(type === 'remote')      // an IR tile of the home, or a TV's one remote (its network keys)
+    return cs.filter(c => c.kind === 'ir_press' || (d.category === 'tv' && c.kind === 'tv_key'));
   if(type === 'ac')          // a unit with power, temperature and modes -- an air conditioner
     return cs.filter(c => c.kind === 'switch' && isWritable(c) && cs.some(t => t.code === 'temp' && t.command_topic));
   if(type === 'dimmer')      // channels only; the brightness partner is derived
@@ -1281,7 +1325,7 @@ const BIND_HINT = {
   dimmer: 'A device with brightness; the tile splits itself into three zones.',
   climate: 'Air conditioner: turn = target temperature, long push = on/off; the row shows degrees and state.',
   ac:     'Air conditioner tile: power, target temperature, modes and fan, all from the device channels; room temperature from its card.',
-  remote: 'IR remote (a tile from the Remotes tab): buttons are laid out like on a real remote: power, arrows, volume, digits.',
+  remote: 'A remote: an IR tile from the Remotes tab or a TV (its one remote). Keys are laid out like on a real one; Keys picks which.',
   touchmouse: 'A touchpad with rewind, Play/Pause, fast forward and the volume for a touchmouse receiver (Android panels).',
   button: 'A one-shot command without state (scene, "find my phone").',
   sensor: 'Device readings: temperature, humidity, light, motion.',
@@ -1452,9 +1496,82 @@ function applySensorKind(w, ctl){
   }
 }
 
+// ---- The remote widget's keys: the server's list for its device, the picked ones stored in the widget ----
+// buttons = the picked keys ({id, label, dev?, code?, value?}: the ESP firmware knows the layout in advance);
+// keys = their ids (absent: an IR tile's default, all but the ones marked off, drawn by the old rules)
+let boundDev='';
+const RM_CAT={}, RM_GROUPS=[['power','Power'],['nav','Arrows and OK'],['volume','Volume'],['channels','Channels'],
+  ['menu','Menu, info, exit'],['inputs','Inputs and apps'],['player','Player'],['digits','Number keys'],['other','Other']];
+async function rmCatalog(id){
+  if(!RM_CAT[id]) RM_CAT[id]=(await api('GET','/api/panels/remote-keys/'+encodeURIComponent(id))).keys||[];
+  return RM_CAT[id];
+}
+function rmPicked(w, cat){
+  const ids=new Set(cat.map(k=>k.id));
+  const kept=Array.isArray(w.keys) ? w.keys.filter(k=>ids.has(k)) : [];
+  return new Set(kept.length ? kept : cat.filter(k=>!k.off).map(k=>k.id));
+}
+function rmGrow(w){ const m=PW.rmMin(w); w.w=Math.max(w.w, m.w); w.h=Math.max(w.h, m.h); }
+function rmApply(w, cat, pick){
+  w.buttons=cat.filter(k=>pick.has(k.id)).map(({group, off, ...k})=>k);
+  // a TV's remote is always drawn exactly (ESP and Android alike); an IR tile with its default keys as before
+  const def=cat.filter(k=>!k.off), tv=cat.some(k=>k.code);
+  if(!tv && def.length===pick.size && def.every(k=>pick.has(k.id))) delete w.keys;
+  else w.keys=cat.map(k=>k.id).filter(k=>pick.has(k));
+  const k0=w.buttons.find(k=>!k.dev) || w.buttons[0];
+  w.cmd_topic=`home/cmd/${k0.dev||w.device}/${k0.code||'ir_'+k0.id}`;
+  rmGrow(w);
+}
+async function rmBind(w, d){
+  const say=t=>{ document.getElementById('topicPreview').textContent=t; };
+  let cat;
+  try { cat=await rmCatalog(d.id); } catch(e){ say('\u00D7 '+e.message); return; }
+  if(cur()!==w || pdev.value!==d.id) return;          // another widget or device was picked meanwhile
+  if(!cat.length){ say('\u00D7 '+T('This device has no IR buttons')); return; }
+  w.device=d.id; delete w.hide; delete w.state_topic; delete w.cmd_payload;
+  rmApply(w, cat, rmPicked(w, cat));
+  if(!w.text) w.text=d.name;
+  syncProps(); render(); commit();
+  say('\u2713 '+T('Bound to {0}', d.name));
+}
+// the Keys field: a box per group (all its keys), each group opens to its keys
+async function rmKeysField(w){
+  const row=document.getElementById('pkeysRow'), box=document.getElementById('pkeys');
+  row.style.display='none';
+  if(w.type!=='remote' || !w.device) return;
+  let cat;
+  try { cat=await rmCatalog(w.device); } catch(e){ return; }
+  if(cur()!==w || !cat.length) return;
+  const pick=new Set((w.buttons||[]).map(b=>b.id));
+  const lab=k=>T(k.label);
+  const open=new Set([...box.querySelectorAll('details[open]')].map(x=>x.dataset.g));   // a redraw keeps open groups open
+  box.innerHTML=RM_GROUPS.filter(([g])=>cat.some(k=>k.group===g)).map(([g,name])=>{
+    const ks=cat.filter(k=>k.group===g), n=ks.filter(k=>pick.has(k.id)).length;
+    return `<details data-g="${g}"${open.has(g)?' open':''}><summary><label><input type="checkbox" data-g="${g}"${n===ks.length?' checked':''}> ${escapeHtml(T(name))}</label>`
+      + ` <span class="muted">${n}/${ks.length}</span></summary><div class="rkk">`
+      + ks.map(k=>`<label><input type="checkbox" data-k="${escapeHtml(k.id)}"${pick.has(k.id)?' checked':''}> ${escapeHtml(lab(k))}</label>`).join('')
+      + '</div></details>';
+  }).join('');
+  for(const g of box.querySelectorAll('input[data-g]')){
+    const ks=cat.filter(k=>k.group===g.dataset.g), n=ks.filter(k=>pick.has(k.id)).length;
+    g.indeterminate=n>0 && n<ks.length;
+  }
+  box.onchange=e=>{
+    const t=e.target, now=new Set((w.buttons||[]).map(b=>b.id));     // the widget now, not this drawing's pick
+    if(t.dataset.g) for(const k of cat.filter(k=>k.group===t.dataset.g)) t.checked ? now.add(k.id) : now.delete(k.id);
+    else if(t.dataset.k) t.checked ? now.add(t.dataset.k) : now.delete(t.dataset.k);
+    if(!now.size){ t.checked=true; document.getElementById('topicPreview').textContent='\u00D7 '+T('A remote needs at least one key'); return; }
+    rmApply(w, cat, now); syncProps(); render();    // #props commits the change
+  };
+  row.style.display='';
+}
 function applyBinding(){
   const w=cur(); if(!w) return; const d=deviceById(pdev.value); if(!d) return;
   const code=document.getElementById('pcode').value;
+  // a title that is still the old device's name (or starts with it: "Lamp l2") follows the new device
+  const was=deviceById(boundDev);
+  if(was && was.id!==d.id && w.text && (w.text===was.name || w.text.startsWith(was.name+' ')))
+    w.text=d.name+w.text.slice(was.name.length);
   if(w.type==='dimmer'){
     // The 3-zone tile (left -10%, centre on/off, right +10%) needs a brightness
     // channel AND the on/off switch on the SAME gang, so a multi-gang dimmer gets
@@ -1490,12 +1607,7 @@ function applyBinding(){
       w.text=d.name+(ch?' '+ch:'');
     }
   } else if(w.type==='remote'){
-    // all IR buttons of the tile: id and label go into the widget, so ESP firmware knows the layout in advance
-    const ps=(d.controls||[]).filter(c=>c.kind==='ir_press');
-    if(!ps.length){ document.getElementById('topicPreview').textContent='\u00D7 '+T('This device has no IR buttons'); return; }
-    w.device=d.id; w.buttons=ps.map(c=>({id:(c.button||String(c.code).replace(/^ir_/,'')), label:c.label||c.code}));
-    if((d.ir_hide||[]).length) w.hide=d.ir_hide.slice(); else delete w.hide;
-    w.cmd_topic=`home/cmd/${d.id}/${ps[0].code}`; delete w.state_topic; delete w.cmd_payload;
+    rmBind(w, d); return;            // the keys come from the server (a TV: its one remote)
   } else if(w.type==='ac'){
     // all four AC channels + the room temperature from home/state (the server
     // mirrors it for this tile)
@@ -1625,7 +1737,7 @@ document.getElementById('save').onclick=async()=>{
     setDirty(false); delete pendingHw[curPanel];
     panelTitles[curPanel]=curTitle();
     const o=[...document.getElementById('panelSel').options].find(o=>o.value===curPanel); if(o) o.textContent=panelOptText(curPanel);
-  }catch(e){ setStatus(T('Error: {0}', e.message),true); }
+  }catch(e){ saveError=T('Error: {0}', e.message); setStatus(saveError,true); }
 };
 
 // Build and flash: save what is open, compile the firmware, flash it over the air; the phase shows in the status line

@@ -29,20 +29,22 @@
   const CHIP_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3"/></svg>';
   const isAndroid = p => p.hw === 'android';
   const kindBadge = p => `<span class="pnl-kind ${isAndroid(p) ? 'k-android' : 'k-esp'}">${isAndroid(p) ? TABLET_SVG : CHIP_SVG}${esc(i18n(isAndroid(p) ? 'Android tablet' : 'ESP screen'))}</span>`;
-  function card(p){
+  // a card's action: an icon button in the core's look (as its pen and trash), its title the tooltip
+  const actBtn = (name, title, cls, p) => `<button type="button" class="renbtn ${cls}" data-name="${esc(p.name)}" title="${esc(i18n(title))}"
+    aria-label="${esc(i18n(title))}">${Home.icon(name, 16)}</button>`;
+  // what a card can do: edit, open beside, flash (ESP) or pair again (tablet), its room, delete; offline too
+  function actions(p){
     const opts = [`<option value="">${esc(i18n('no room'))}</option>`].concat(rooms.map(r =>
       `<option value="${esc(r.id)}"${r.id === p.room ? ' selected' : ''}>${esc(showName(r.name || r.id))}</option>`)).join('');
-    return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
-      <div>${kindBadge(p)} <b>${esc(showName(p.title))}</b>${p.hw === 'android' ? ` <span class="bindcaption">${esc(ago(p.seen) || i18n('never seen'))}</span>` : ''}</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        ${Home.btnEdit(i18n('Edit'), {class: 'pn-edit', 'data-name': p.name})}
-        <button class="dlg-btn pn-float" data-name="${esc(p.name)}">${esc(i18n('Open beside'))}</button>
-        ${hwFirmware.has(p.hw) ? `<button class="dlg-btn pn-flash" data-name="${esc(p.name)}">${esc(i18n('Flash'))}</button>` : ''}
-        <select class="pn-room" data-name="${esc(p.name)}" title="${esc(i18n('The room the panel is in.'))}">${opts}</select>
-        ${p.hw === 'android' ? `<button class="dlg-btn pn-repair">${esc(i18n('Pair again'))}</button>` : ''}
+    return `<div class="pnl-acts">
+        ${Home.btnEdit(i18n('Open in the builder'), {class: 'pn-edit', 'data-name': p.name})}
+        ${actBtn('screen', 'Open beside', 'pn-float', p)}
+        ${hwFirmware.has(p.hw) ? actBtn('chip', 'Flash', 'pn-flash', p) : ''}
+        ${isAndroid(p) ? actBtn('link', 'Pair again', 'pn-repair', p) : ''}
+        <select class="askin pn-room" data-name="${esc(p.name)}" title="${esc(i18n('The room the panel is in.'))}" aria-label="${esc(i18n('Room'))}">${opts}</select>
         ${Home.btnDelete(i18n('Delete'), {class: 'pn-del', 'data-name': p.name})}</div>
-      ${hwFirmware.has(p.hw) ? screenLine(p) : ''}
-      <div class="bindcaption pn-build" data-name="${esc(p.name)}"></div></div>`;
+      <div class="pnl-note">${isAndroid(p) ? `<div class="bindcaption">${esc(ago(p.seen) || i18n('never seen'))}</div>` : ''}
+        ${hwFirmware.has(p.hw) ? screenLine(p) : ''}<div class="bindcaption pn-build" data-name="${esc(p.name)}"></div></div>`;
   }
 
   // A panel is flashed only at its MAC; one without a stored MAC is confirmed here by a human.
@@ -55,29 +57,33 @@
       <button class="dlg-btn pn-mac" data-name="${esc(p.name)}" data-mac="${esc(p.candidate.mac)}">${esc(i18n('Yes, this is it'))}</button></div></details>`;
   }
 
-  // The panels as they look (each drawn live by /panel-view); a click opens the builder in this tab
+  // The panels as they look (each drawn live by /panel-view); a click beside the controls opens the builder in this tab.
+  // The action row and the notes take the card's width, never widen it (width 0 + min-width 100%).
   const STYLE = `<style>
     .pnl-grid{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;margin:6px 0 14px}
-    .pnl-card{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:8px;
-      min-width:200px;min-height:232px;padding:14px;border-radius:16px;background:var(--card);
+    .pnl-card{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:8px;box-sizing:border-box;
+      min-width:240px;max-width:100%;min-height:232px;padding:14px;border-radius:16px;background:var(--card);
       border:1px solid var(--line);cursor:pointer;transition:border-color .15s,transform .15s}
+    .pnl-acts{display:flex;align-items:center;gap:2px;width:0;min-width:100%;cursor:default}
+    .pnl-acts .renbtn{min-width:32px;padding:0 2px;flex:none}
+    .pnl-acts select{flex:1 1 auto;min-width:0;width:0;margin:0 4px;height:36px;min-height:36px;padding:0 8px;font-size:14px}   /* the dashboard select (askin), icon-row high */
+    .pnl-note{width:0;min-width:100%;text-align:center;cursor:default}
+    .pnl-note:empty,.pnl-note .bindcaption:empty{display:none}
     .pnl-card:hover{border-color:var(--accent,var(--on));transform:translateY(-2px)}
     .pnl-screen{flex:none;margin:auto 0;border:5px solid black;border-radius:10px;overflow:hidden;background:black;
       box-shadow:0 0 0 1px var(--line),0 6px 16px rgba(0,0,0,.45)}
     .pnl-screen iframe{width:100%;height:100%;border:0;pointer-events:none;display:block}
     .pnl-foot{font-size:14px;font-weight:600}
-    .pnl-where{color:var(--dim);font-weight:400}
     .pnl-kind{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px;border:1px solid var(--line);vertical-align:middle}
     .pnl-kind.k-android{color:#7cc4ff;border-color:#2a4a66} .pnl-kind.k-esp{color:#ffb86b;border-color:#5c4128}
   </style>`;
   let editing = null;          // the panel open in the builder ('' = the builder itself, to pick or create one); null = the cards
   function tile(p){
     const sc = Math.min(300 / p.w, 170 / p.h);
-    const room = (rooms.find(r => r.id === p.room) || {}).name;
-    return `<div class="pnl-card" data-name="${esc(p.name)}" title="${esc(i18n('Open in the builder'))}">
-      <div class="pnl-screen" style="width:${Math.round(p.w * sc)}px;height:${Math.round(p.h * sc)}px">
+    return `<div class="pnl-card" data-name="${esc(p.name)}">
+      <div class="pnl-screen" style="width:${Math.round(p.w * sc)}px;height:${Math.round(p.h * sc)}px" title="${esc(i18n('Open in the builder'))}">
         <iframe src="/panel-view?panel=${encodeURIComponent(p.name)}&poll=10000&camslow=1" loading="lazy" tabindex="-1"></iframe></div>
-      ${kindBadge(p)}<div class="pnl-foot">${esc(showName(p.title))}${room ? ` <span class="pnl-where">\u00b7 ${esc(showName(room))}</span>` : ''}</div></div>`;
+      ${kindBadge(p)}<div class="pnl-foot">${esc(showName(p.title))}</div>${actions(p)}</div>`;
   }
 
   // the builder takes the whole window over the settings (its palette, canvas and properties need the width); "All panels"
@@ -99,35 +105,28 @@
     tabBox = box;
     if(editing !== null){ openBuilder(box); return; }
     await load();
-    const known = new Set(rooms.map(r => r.id));
-    const byRoom = list => rooms.map(r => [showName(r.name || r.id), list.filter(p => p.room === r.id)])
-      .concat([[i18n('No room'), list.filter(p => !p.room || !known.has(p.room))]]).filter(g => g[1].length);
-    const kinds = [[i18n('Tablets (Android)'), panels.filter(isAndroid)], [i18n('ESP screens'), panels.filter(p => !isAndroid(p))]].filter(k => k[1].length);
     box.innerHTML = `${STYLE}<div style="padding:0 12px"><div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">
         <button class="dlg-btn primary" id="pn-builder">${esc(i18n('Panel builder'))}</button>
-        <button class="dlg-btn" id="pn-pair">${esc(i18n('Connect an Android tablet'))}</button>
-        ${HomePlugins.addFlow.length ? `<button class="dlg-btn" id="pn-tabs">${esc(i18n('Android tablets'))}</button>` : ''}
-        <button class="dlg-btn" id="pn-esp">${esc(i18n('Connect an ESP screen'))}</button></div>
-      ${panels.length ? `<div class="pnl-grid">${panels.map(tile).join('')}</div>
-        <details><summary style="cursor:pointer;margin:6px 0">${esc(i18n('Manage panels'))}</summary>
+        <button class="dlg-btn" id="pn-pair">${esc(i18n('Pair a panel'))}</button></div>
       <div class="row" style="gap:8px;margin:0 0 8px"><span class="rlabel">${esc(i18n('Panel launcher'))} (${esc(i18n('Android tablets'))}):
         <span id="pn-app">\u2014</span></span><button class="dlg-btn" id="pn-app-qr" hidden>QR</button>
         <button class="dlg-btn" id="pn-app-build">${esc(i18n('Build the app'))}</button></div>
       <div id="pn-app-qrbox" hidden style="margin:0 0 8px"><img id="pn-app-qrimg" alt="" style="width:200px;height:200px;image-rendering:pixelated">
         <div class="bindcaption" id="pn-app-qrurl"></div></div>
       <div class="bindcaption" id="pn-app-log"></div>
-        ${kinds.map(([kind, list]) => `<h3>${esc(kind)}</h3>${byRoom(list).map(([room, l]) => `<h4 style="margin:10px 0 4px;color:var(--dim)">${esc(room)}</h4>${l.map(card).join('')}`).join('')}`).join('')}</details>`
+      ${panels.length ? `<div class="pnl-grid">${panels.map(tile).join('')}</div>`
         : `<div class="skeleton">${esc(i18n('No panels yet. A panel comes with its screen: connect a tablet running the panel launcher, or an ESP screen (see the panels plug-in README).'))}</div>`}</div>`;
-    box.querySelectorAll('.pnl-card').forEach(c => c.onclick = () => { editing = c.dataset.name; render(box); });
+    box.querySelectorAll('.pnl-card').forEach(c => c.onclick = e => {      // a control or a note of the card: not the builder
+      if(e.target.closest('button,select,input,a,details,.pnl-acts,.pnl-note')) return;
+      editing = c.dataset.name; render(box);
+    });
     box.querySelector('#pn-builder').onclick = () => { editing = ''; render(box); };
     box.querySelectorAll('.pn-edit').forEach(b => b.onclick = () => { editing = b.dataset.name; render(box); });
     box.querySelectorAll('.pn-float').forEach(b => b.onclick = () => floatOpen(b.dataset.name));
-    box.querySelector('#pn-pair').onclick = () => HomePlugins.addFlow.length ? Home.openAdd() : pair();   // the one Add / bind window when connect is on
-    const tabs = box.querySelector('#pn-tabs'); if(tabs) tabs.onclick = pair;      // the tablets of the house: Unbind
+    box.querySelector('#pn-pair').onclick = pairChoice;
     box.querySelector('#pn-app-build').onclick = buildApp;
     box.querySelector('#pn-app-qr').onclick = appQr;
     appState();
-    box.querySelector('#pn-esp').onclick = espPair;
     box.querySelectorAll('.pn-flash').forEach(b => b.onclick = () => flash(box, b.dataset.name));
     box.querySelectorAll('.pn-repair').forEach(b => b.onclick = pair);     // the tablet asks again with its own id
     box.querySelectorAll('.pn-del').forEach(b => b.onclick = async () => {
@@ -165,6 +164,20 @@
     const out = box.querySelector(`.pn-build[data-name="${CSS.escape(name)}"]`);
     try { await Home.api(`/api/panels/${encodeURIComponent(name)}/build`, J({ota: true})); buildState(out, name); }
     catch(e){ out.textContent = e.message || e; }
+  }
+
+  // "Pair a panel": an Android tablet (the Add / bind window when connect is on) or a new ESP screen
+  function pairChoice(){
+    const row = (id, label, hint) => `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px">
+        <button class="dlg-btn primary" id="${id}">${esc(i18n(label))}</button><div class="bindcaption">${esc(i18n(hint))}</div></div>`;
+    Home.openModal(`<div class="head"><button class="closebtn" onclick="Home.closeModal()">\u00d7</button>
+        <h2>${esc(i18n('Pair a panel'))}</h2></div>
+      <div class="body"><section>
+        ${row('pn-pair-tab', 'Android tablet', 'Start the panel launcher on the tablet (same network); the next window takes the code it shows.')}
+        ${row('pn-pair-esp', 'ESP screen', 'A new ESP32 screen: build its first firmware, flash it over USB, bind it by the code it shows.')}
+      </section></div>`, '__panels_pair_kind__');
+    document.getElementById('pn-pair-tab').onclick = () => HomePlugins.addFlow.length ? Home.openAdd() : pair();
+    document.getElementById('pn-pair-esp').onclick = espPair;
   }
 
   // A new ESP screen: its first firmware over USB, then it shows a code here to bind it.
@@ -575,18 +588,18 @@
     help: [
       {id: 'panels.builder', screen: 'tab:p:panels', sel: '#pn-builder', title: 'Panel builder', text: 'Opens the editor of the panels\' layouts: pick a panel, place its widgets.'},
       {id: 'panels.back', screen: 'tab:p:panels', sel: '#pn-back', title: '\u2190 All panels', text: 'Back from the builder to the list of panels.'},
-      {id: 'panels.pair', screen: 'tab:p:panels', sel: '#pn-pair', title: 'Connect an Android tablet', text: 'Opens the window where a new Android tablet running the panel launcher is bound by the code on its screen.'},
-      {id: 'panels.tablets', screen: 'tab:p:panels', sel: '#pn-tabs', title: 'Android tablets', text: 'The Android tablets of the house: the home-screen pin, the launcher restart, unbinding.'},
-      {id: 'panels.esp', screen: 'tab:p:panels', sel: '#pn-esp', title: 'Connect an ESP screen', text: 'A new ESP32 screen: build its first firmware, flash it over USB, bind it by the code it shows.'},
+      {id: 'panels.pair', screen: 'tab:p:panels', sel: '#pn-pair', title: 'Pair a panel', text: 'A new panel with its screen: an Android tablet running the panel launcher, or an ESP screen.'},
+      {id: 'pair.tablet', screen: 'panels-pair', screenName: 'Pair a panel', sel: '#pn-pair-tab', title: 'Android tablet', text: 'Opens the window where a new Android tablet running the panel launcher is bound by the code on its screen.'},
+      {id: 'pair.esp', screen: 'panels-pair', screenName: 'Pair a panel', sel: '#pn-pair-esp', title: 'ESP screen', text: 'A new ESP32 screen: build its first firmware, flash it over USB, bind it by the code it shows.'},
       {id: 'panels.app', screen: 'tab:p:panels', sel: '#pn-app', at: 'label', title: 'Panel launcher', text: 'The launcher the Android tablets install: its version and build date. A tablet behind it updates itself; ESP screens have their own firmware.'},
       {id: 'panels.qr', screen: 'tab:p:panels', sel: '#pn-app-qr', title: 'QR', text: 'A QR code of the launcher\'s address on this dashboard, for a tablet\'s camera; the address is under it.'},
       {id: 'panels.build', screen: 'tab:p:panels', sel: '#pn-app-build', title: 'Build the app', text: 'Builds the launcher on the build server, signed with the house\'s key; the tablets update to it.'},
-      {id: 'panels.edit', screen: 'tab:p:panels', sel: '.pn-edit', title: 'Edit', text: 'Opens this panel in the builder.'},
+      {id: 'panels.edit', screen: 'tab:p:panels', sel: '.pn-edit', title: 'Open in the builder', text: 'Opens this panel in the builder.'},
       {id: 'panels.float', screen: 'tab:p:panels', sel: '.pn-float', title: 'Open beside',
        text: 'The panel in a window over the dashboard: press on it and watch the house. Drag it by its top, resize it by its corner; it stays over every tab.'},
       {id: 'panels.flash', screen: 'tab:p:panels', sel: '.pn-flash', title: 'Flash', text: 'ESP screens only: builds this screen\'s firmware and sends it over Wi-Fi.'},
       {id: 'panels.room', screen: 'tab:p:panels', sel: '.pn-room', title: 'Room', text: 'The room the panel is in.'},
-      {id: 'panels.repair', screen: 'tab:p:panels', sel: '.pn-repair', title: 'Pair again', text: 'Android tablets only: opens the Android tablets window; the tablet is bound again by its new code.'},
+      {id: 'panels.repair', screen: 'tab:p:panels', sel: '.pn-repair', title: 'Pair again', text: 'Android tablets only: opens the Android tablets window; the tablet is bound again by its new code. Its home-screen pin, launcher restart and Unbind are there too.'},
       {id: 'panels.delete', screen: 'tab:p:panels', sel: '.pn-del', title: 'Delete', text: 'Deletes the panel and what is on it; its tablet must be connected again.'},
       {id: 'panels.mac', screen: 'tab:p:panels', sel: '.pn-mac', title: 'Yes, this is it', text: 'Confirms the screen\'s MAC; only a confirmed screen is flashed over Wi-Fi.'},
       {id: 'tablets.code', screen: 'panels-tablets', screenName: 'Android tablets', sel: '.pn-code', title: 'Code', text: 'The code the tablet shows on its screen.'},

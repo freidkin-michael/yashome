@@ -1,9 +1,11 @@
 <!doctype html><html><head><meta charset="utf-8"></head><body><div id="box"></div><div id="modal"></div>
-<!-- panels ui.js with a stub Home: the launcher row (version, QR) and a tablet one version behind (test_panels_ui.py) -->
+<!-- panels ui.js with a stub Home: the launcher row (version, QR), the cards' actions (an offline tablet, an ESP screen),
+     Pair a panel, and a tablet one version behind (test_panels_ui.py) -->
 <script>
 window.__errs = []; window.onerror = m => { __errs.push(m); };
 const API = {
-  '/api/panels': [{name: 'hall', title: 'Hall', w: 800, h: 480, hw: 'android'}], '/api/rooms': [], '/api/panels/hw': [],
+  '/api/panels': [{name: 'hall', title: 'Hall', w: 800, h: 480, hw: 'android'}, {name: 'kit', title: 'Kitchen', w: 480, h: 320, hw: 'w7', room: 'r1'}],
+  '/api/rooms': [{id: 'r1', name: 'Kitchen room'}], '/api/panels/hw': [{hw: 'w7', label: 'W7', firmware: true, chip: 'ESP32-S3'}],
   '/plugins/panels/app': {code: 36, name: '3.32'}, '/api/panels/pairing': {},
   '/api/panels/launcher': {apk: true, apk_time: 1790000000, apk_name: '3.32', apk_code: 36, busy: true, progress: 50},
   '/api/panels/discovered': {pairing: 60, registered: [
@@ -12,6 +14,7 @@ const API = {
     {id: 'new', status: 'bound', panel: 'hall', caps: {app: '3.32', app_code: 36},
      watch: {on: false, after_min: 3, every_min: 15}, watch_last: {noadb: true}}]}};
 let modal = '';
+window.__asked = []; window.confirm = m => { __asked.push(m); return false; };
 window.i18n = (k, ...a) => String(k).replace(/\{(\d)\}/g, (_, i) => a[i]);
 window.Home = {icon: () => '<svg></svg>', btnEdit: (t, a) => `<button class="${a.class}" data-name="${a['data-name'] || ''}" data-id="${a['data-id'] || ''}" title="${t}"></button>`,
   btnDelete: (t, a) => `<button class="${a.class}" data-name="${a['data-name'] || ''}" title="${t}"></button>`, escapeHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), when: t => 'WHEN',
@@ -40,12 +43,26 @@ const wait = (f, n = 100) => new Promise((ok, no) => { const t = setInterval(() 
     out.qr = [img.src.startsWith('data:image/'), document.getElementById('pn-app-qrurl').textContent === location.origin + '/plugins/panels/panel.apk'];
     document.getElementById('pn-app-qr').click();
     out.qrToggled = document.getElementById('pn-app-qrbox').hidden;
+    out.details = box.querySelectorAll('details').length;
+    out.cards = [...box.querySelectorAll('.pnl-card')].map(c => ({name: c.dataset.name,
+      acts: [...c.querySelectorAll('.pnl-acts > *')].map(e => e.tagName === 'SELECT' ? 'room:' + e.value : e.className.split(' ').find(k => k.startsWith('pn-'))),
+      titles: [...c.querySelectorAll('.pnl-acts button')].map(b => b.title),
+      textButtons: [...c.querySelectorAll('button')].filter(b => b.textContent.trim()).map(b => b.textContent.trim()),
+      note: c.querySelector('.pnl-note').textContent.replace(/\s+/g, ' ').trim()}));
+    box.querySelector('.pnl-card .pn-room').click();
+    box.querySelector('.pnl-card .pn-del').click();
+    out.builderOnControl = !!document.getElementById('pnl-builder');
+    out.asked = __asked;
     document.getElementById('pn-pair').click();
+    out.chooser = [modal, !!document.getElementById('pn-pair-tab'), !!document.getElementById('pn-pair-esp')];
+    box.querySelector('.pnl-card[data-name="hall"] .pn-repair').click();
     await wait(() => document.querySelectorAll('#pn-list .row').length === 2);
     out.tablets = [...document.querySelectorAll('#pn-list .row > .bindcaption:nth-child(2)')].map(e => e.textContent);
     out.more = [...document.querySelectorAll('#pn-list .row details > div > .bindcaption:first-child')].map(e => e.textContent);
     out.watch = [...document.querySelectorAll('#pn-list .pn-won')].map(t => [t.classList.contains('on'), t.closest('span').textContent.replace(/\s+/g, ' ').trim(),
       t.closest('span').querySelector('.pn-wafter').value, t.closest('span').querySelector('.pn-wevery').value]);
+    box.querySelector('.pnl-card .pnl-screen').click();
+    out.builderOnPicture = !!document.getElementById('pnl-builder');
   } catch(e){ out.error = String(e); }
   out.errors = __errs;
   document.title = JSON.stringify(out);

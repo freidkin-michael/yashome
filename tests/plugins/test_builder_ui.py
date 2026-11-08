@@ -57,7 +57,8 @@ LAST = """(() => { const w = layout[layout.length - 1], el = document.querySelec
 PAGE_STATE = """(() => { const c = el => { if(!el) return null; const b = el.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; };
   return JSON.stringify({pages: pages.map(p => p.name), cur: (pages.find(p => p.id === curPage) || {}).name || null, ids: pages.map(p => p.id),
     of: Object.fromEntries(layout.map(w => [w.id, w.page ?? null])), n: layout.length, drawn: stage.querySelectorAll('.w').length,
-    tabs: [...document.querySelectorAll('.ptab')].map(c), add: c(document.getElementById('pageAdd')), del: c(document.getElementById('pageDel')),
+    tabs: [...document.querySelectorAll('.ptab')].map(c), add: c(document.getElementById('pageAdd')), empty: c(document.getElementById('pageAddEmpty')),
+    clock: c(document.getElementById('pageAddClock')), del: c(document.getElementById('pageDel')),
     hidden: document.getElementById('pageTabs').hidden, field: !!document.querySelector('#pageTabs input'),
     fits: stage.getBoundingClientRect().bottom <= innerHeight + 1, sent: layoutBody().pages}); })()"""
 PAGE_RENAME = """(() => { render(); const f = document.querySelector('#pageTabs input'); if(!f) return '{"left": false}';
@@ -76,13 +77,16 @@ async def _pages(ev, press, swipe):
     await asyncio.sleep(2.5)                                                  # no click for a tap right after a swipe
     await ev("(() => { panelPagesMax[curPanel] = 3; renderTabs(); return '{}'; })()")
     one = await st()
-    await tap(*one["add"])
+    await tap(*one["add"])                                                    # + asks: an empty page or a clock
+    r["asked"] = await st()
+    await tap(*r["asked"]["empty"])
     two = await st()
     r["two"] = {**two, "first_of": two["of"], "one": one["n"]}
     await ev("(() => { addWidget('label'); return '{}'; })()")
     mine = await st()
     r["new_page_of"] = [mine["of"][k] for k in mine["of"] if k not in two["of"]] == [two["ids"][1]] and mine["drawn"] == 1
     await tap(*mine["add"])
+    await tap(*(await st())["empty"])
     three = await st()
     r["three"] = three
     x, y = three["tabs"][2]
@@ -186,6 +190,41 @@ VIEW_FREE = """((side) => { const st = document.getElementById('stage'), s = st.
   } return '{}'; })('%s')"""
 VIEW_CAM = """(() => { const b = document.querySelector('#stage .nosw').getBoundingClientRect();
   return JSON.stringify({at: [b.x + b.width / 2, b.y + b.height / 2]}); })()"""
+
+
+CLOCK_STATE = """(() => { const on = layout.filter(w => w.page === curPage);
+  return JSON.stringify({pages: pages.map(p => p.name), cur: (pages.find(p => p.id === curPage) || {}).name || null, W: curW, H: curH,
+    on: on.map(w => ({type: w.type, x: w.x, y: w.y, w: w.w, h: w.h, font: w.font, fit: w.fit, px: fontPx(w)})),
+    drawn: stage.querySelectorAll('.w').length, top: Math.max(statusTop(), panelHw[curPanel] === 'android' ? 120 : 40)}); })()"""
+CLOCK_SAVE = """(async () => { const u = '/api/panels/' + encodeURIComponent(curPanel) + '/layout', o = await api('GET', u);
+  let ok = false, err = '';
+  try { ok = !!(await api('PUT', u, layoutBody())); } catch (e) { err = e.message; }
+  const back = await api('GET', u);
+  await api('PUT', u, {w: o.w, h: o.h, widgets: o.widgets, pages: o.pages || []});
+  return JSON.stringify({ok, err, pages: (back.pages || []).map(p => p.name), types: back.widgets.filter(w => w.page === (back.pages || [{}])[1].id).map(w => w.type)}); })()"""
+
+CLOCK_RACE = """(async () => { panelPagesMax[curPanel] = 3;
+  await Promise.all([addPage('clock'), addPage('clock')]); const twice = pages.map(p => p.name); undo();
+  const mine = curPanel, a = addPage('clock'); curPanel = mine + '-other'; await a; curPanel = mine;
+  return JSON.stringify({twice, switched: pages.map(p => p.name)}); })()"""
+
+
+async def _clock(ev, press):
+    """+ then Clock: a page named Clock with a big clock and the date under it, inside the panel and below its top; Save takes it."""
+    async def tap(x, y):
+        await press(x, y)
+        await asyncio.sleep(0.7)
+    s = await ev(PAGE_STATE)
+    await tap(*s["add"])
+    await tap(*(await ev(PAGE_STATE))["clock"])
+    r = await ev(CLOCK_STATE)
+    r["engine"] = await ev("""(async () => JSON.stringify(await api('GET', '/api/panels/clock-page?hw=' + encodeURIComponent(panelHw[curPanel])
+      + '&w=' + curW + '&h=' + curH + '&top=' + statusTop() + '&date_chars=' + sampleText({type: 'date'}).length)))()""")
+    r["saved"] = await ev(CLOCK_SAVE)
+    await ev("(() => { undo(); return '{}'; })()")
+    r["undone"] = json.loads(await ev("(() => JSON.stringify(JSON.stringify(pages.map(p => p.name))))()") or "[]")
+    r["race"] = await ev(CLOCK_RACE)
+    return r
 
 
 async def _view(ev, press, nav, swipe):
@@ -300,6 +339,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             c = await ev(LAST)
             out[f"status{width}"] = {"added": a["y"], "dragged": c["y"], **await ev(STATUS)}
             out[f"pages{width}"] = await _pages(ev, tap, swipe)
+            out[f"clock{width}"] = await _clock(ev, tap)
             await ev("(() => { dirty = false; return '{}'; })()")
             out[f"view{width}"] = await _view(ev, tap, lambda path: call("Page.navigate", url=url.split("?")[0].rstrip("/") + path), swipe)
     return out
@@ -325,6 +365,20 @@ def test_touch_adds_and_drags_and_a_phone_hears_it_is_cramped(monkeypatch):
         assert s["dup"] == s["nudge"] == s["typed"] == s["top"] and s["kept"] == 1, r
         assert s["tall"][0] >= s["tall"][2] and s["tall"][0] + s["tall"][1] <= 200, r
         p = r[f"pages{width}"]
+        assert p["asked"]["add"] is None and p["asked"]["empty"] and p["asked"]["clock"], p
+        c = r[f"clock{width}"]
+        assert c["pages"] == ["Page 1", "Clock"] and c["cur"] == "Clock" and c["drawn"] == 2, c
+        clock, date = c["on"]
+        assert clock["type"] == "clock" and date["type"] == "date" and clock["font"] == "clock" and clock["fit"] and date["fit"], c
+        assert c["top"] <= clock["y"] and clock["y"] + clock["h"] < date["y"] and date["y"] + date["h"] <= c["H"], c
+        for w in (clock, date):                                                # centred, inside
+            assert w["x"] >= 0 and w["x"] + w["w"] <= c["W"] and abs(w["x"] * 2 + w["w"] - c["W"]) <= 1, c
+        assert clock["px"] > 2 * date["px"] > 0, c
+        geo = lambda w: [w[k] for k in ("type", "x", "y", "w", "h")]           # noqa: E731  the page engine's layout, as served
+        assert [geo(w) for w in c["on"]] == [geo(w) for w in c["engine"]], c
+        assert c["saved"]["ok"] is True and c["saved"]["pages"] == ["Page 1", "Clock"] and c["saved"]["types"] == ["clock", "date"], c
+        assert c["undone"] == [], c
+        assert c["race"]["twice"] == ["Page 1", "Clock"] and c["race"]["switched"] == [], c   # one add in flight; a switch drops it
         assert p["at_limit_1"]["hidden"] and p["at_limit_1"]["sent"] == [] and not p["at_limit_1"]["tabs"], p   # one page: nothing shows
         assert len(p["two"]["pages"]) == 2 and p["two"]["drawn"] == 0 and p["two"]["n"] == p["two"]["one"], p
         assert set(p["two"]["first_of"].values()) == {p["two"]["ids"][0]}, p   # every widget now says its page

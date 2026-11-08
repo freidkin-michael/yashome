@@ -26,6 +26,8 @@ def _refs(panel: str):
             devs.add(w["device"])
             if w.get("type") in _ACTS:
                 ctl.add(w["device"])
+        if w.get("type") == "remote":                  # a key of an IR appliance on the TV's card: that device
+            ctl |= {b["dev"] for b in w.get("buttons") or [] if isinstance(b, dict) and isinstance(b.get("dev"), str)}
         if isinstance(w.get("cam_id"), str) and w["cam_id"]:
             cams.add(w["cam_id"])
         elif w.get("type") == "camera":

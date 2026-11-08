@@ -656,18 +656,19 @@ def rm_cell_w(c, kx=1.0):
     return RM_W[c["kind"]] * (kx if c["kind"] != "cap" else 1.0)
 
 
-def rm_sections(buttons):
-    """[{rows, sep, wrap}] by slot; None when too few keys are recognised."""
+def rm_sections(buttons, exact=False):
+    """[{rows, sep, wrap}] by slot; None when too few keys are recognised. exact (keys picked in the
+    builder): every key is laid out, however few, and none is dropped."""
     by, rest = {}, []
     for b in buttons:
         k = rm_key(b.get("id"), b.get("label"))
-        if rm_dropped(k):
+        if rm_dropped(k) and not exact:
             continue
         if k and k not in by:
             by[k] = b
         else:
             rest.append(b)
-    if len([k for k in by if not re.fullmatch(r"d\d", k)]) < 4:
+    if len([k for k in by if not re.fullmatch(r"d\d", k)]) < 4 and not exact:
         return None
 
     def btn(k, kind="k", face="", cls=""):
@@ -753,14 +754,16 @@ def rm_kx(secs, wem):
 
 
 def rm_buttons(w):
-    return [{"id": str(b.get("id")), "label": b.get("label") or str(b.get("id"))}
+    return [{**{k: str(b[k]) for k in ("dev", "code", "value") if b.get(k)}, "id": str(b.get("id")),
+             "label": b.get("label") or str(b.get("id"))}
             for b in (w.get("buttons") or []) if isinstance(b, dict) and b.get("id")]
 
 
 def rm_plan(w):
     """px per em, wrapped sections and margins: width <= 9.5 em, height fits all."""
-    bs = [b for b in rm_buttons(w) if not rm_dropped(rm_key(b["id"], b["label"]))]
-    secs = rm_sections(bs) or [{"rows": [[rm_cell("chip", rm_key(b["id"], b["label"]), b) for b in bs]], "wrap": True}]
+    exact = isinstance(w.get("keys"), list)
+    bs = [b for b in rm_buttons(w) if exact or not rm_dropped(rm_key(b["id"], b["label"]))]
+    secs = rm_sections(bs, exact) or [{"rows": [[rm_cell("chip", rm_key(b["id"], b["label"]), b) for b in bs]], "wrap": True}]
     fs = w["w"] / 9.5
 
     def kx(f):
@@ -849,8 +852,13 @@ def rm_emit(A, w, fg):
         warnings.warn(f"remote widget '{w['id']}' has no buttons")
 
 
-def rm_topic(device, bid):
-    return f"panel/${{name}}/cmd/{device}/ir_{bid}"
+def rm_target(device, b):
+    """(device, code) a remote key presses: its own dev/code (a TV's network key), else the widget's device, ir_<id>."""
+    return str(b.get("dev") or device), str(b.get("code") or f"ir_{b['id']}")
+
+
+def rm_topic(device, b):
+    return "panel/${name}/cmd/%s/%s" % rm_target(device, b)
 
 
 def rm_button(A, bid, x, y, bw, bh, c, p, fg, device):
@@ -886,7 +894,7 @@ def rm_button(A, bid, x, y, bw, bh, c, p, fg, device):
         A(f"                    - label: {{ align: CENTER, text: {js(c['face'] or lab)}, text_font: {font_id('text', p['face'])} }}")
     A("                  on_click:")
     A("                    - lambda: |-")
-    A(f"                        id(mqtt_client).publish({js(rm_topic(device, b['id']))}, std::string(\"true\"));")
+    A(f"                        id(mqtt_client).publish({js(rm_topic(device, b))}, std::string({js(str(b.get('value') or 'true'))}));")
 
 
 def hexcol(s, default):
@@ -1050,6 +1058,12 @@ def check_topics(name, widgets):
             dev = w.get("device")
             if not dev or not isinstance(dev, str) or any(c in dev for c in "/+\x23\0"):
                 raise ValueError(f"remote widget '{w['id']}' has no valid device (bind it in the builder)")
+            for b in w.get("buttons") or []:
+                for k in ("dev", "code", "value"):
+                    v = b.get(k) if isinstance(b, dict) else None
+                    bad = "\0\"\\$" + ("" if k == "value" else "/+\x23")      # a topic level; C++ and ${} safe
+                    if v is not None and (not isinstance(v, str) or not v or any(c in v for c in bad)):
+                        raise ValueError(f"remote widget '{w['id']}': key {b.get('id')!r} has a bad {k} {v!r}")
 
 
 def check_layout(name, layout):

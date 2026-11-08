@@ -405,10 +405,10 @@ const RC_CSS = `
   .rm .acbtn { background:#2E3746; border:0; color:inherit; }
   .rm .acbtn:active { filter:brightness(1.35); }`;
 document.head.appendChild(Object.assign(document.createElement('style'), {textContent: RC_CSS}));
-// layout height in em at width Wem (see remoteHtml): sections + .5em gaps between them
-function rmRowsEm(buttons, Wem, kx) {
+// layout height in em at width Wem (see remoteHtml): sections + .5em gaps between them; exact: keys picked, none dropped
+function rmRowsEm(buttons, Wem, kx, exact) {
   const keys = {}, rest = [];
-  for (const b of buttons) { const k = irKey(b.code, b.label); if (irDropped(k)) continue; if (k && !keys[k]) keys[k] = b; else rest.push(b); }
+  for (const b of buttons) { const k = irKey(b.code, b.label); if (irDropped(k) && !exact) continue; if (k && !keys[k]) keys[k] = b; else rest.push(b); }
   const has = (...ks) => ks.some(k => keys[k]);
   const K = 2.6 * (kx || 1), W = Wem * 0.97;
   const perLine = Math.max(1, Math.floor(W / (K + 0.4)));
@@ -443,7 +443,7 @@ function rmFs(w) {
   const bs = rmButtons(w);
   let fs = w.w / 9.5;
   for (let i = 0; i < 3; i++) {
-    const em = rmRowsEm(bs, w.w * 0.94 / fs, rmKx(w, fs)) + (w.text ? 1.1 : 0);
+    const em = rmRowsEm(bs, w.w * 0.94 / fs, rmKx(w, fs), rmExact(w)) + (w.text ? 1.1 : 0);
     fs = Math.min(w.w / 9.5, w.h * 0.96 / em);
   }
   return Math.max(8, fs);
@@ -466,10 +466,27 @@ function rmKx(w, fs) {
   for (const [n, fixed] of rows) kx = Math.min(kx, (Wem * 0.97 - fixed - n * 0.4) / (n * 2.6));   // .2 margins on both sides of a key
   return Math.min(1.8, Math.max(1, kx));
 }
+// keys picked in the builder (w.keys): the tile lays out exactly them, however few
+const rmExact = w => Array.isArray(w.keys);
+// the smallest tile in px that still draws its keys at RM_MIN_FS (a key about 36 x 29 px)
+const RM_MIN_FS = 14;
+function rmMin(w) {
+  const em = rmRowsEm(rmButtons(w), 9.5 * 0.94, 1, rmExact(w)) + (w.text ? 1.1 : 0);
+  return {w: Math.ceil(9.5 * RM_MIN_FS), h: Math.ceil(em * RM_MIN_FS / 0.96)};
+}
+// what a key of the tile presses: its own device, control and value (a TV's network key, its input), else the
+// widget's device, ir_<id> and true; "toggle" = the other state of the one reported (live: device -> {values})
+function rmPress(w, dataCode, live) {
+  const key = (w.buttons || []).find(x => 'ir_' + x.id === dataCode) || {};
+  const dev = key.dev || w.device, code = key.code || dataCode;
+  let value = key.value == null ? true : key.value;
+  if (value === 'toggle') { const L = (live || {})[dev]; value = !(L && L.values && L.values[code] === true); }
+  return {dev, code, value};
+}
 // panel tile: title + layout; font size from the tile size (both sides)
 function rmHtml(w) {
   const bs = rmButtons(w);
-  let body = remoteHtml(bs);
+  let body = remoteHtml(bs, {exact: rmExact(w)});
   if (!body) body = '<div class="rc"><div class="rrow">' + bs.filter(b => !irDropped(irKey(b.code, b.label))).map(b => '<button class="acbtn chip" data-code="' + esc(b.code) + '">' + (irIcon(b.code, b.label) || '') + '<span>' + esc(b.label) + '</span></button>').join('') + '</div></div>';
   const fs = rmFs(w), kx = rmKx(w, fs);
   return (w.text ? '<div class="ttl" style="font-size:' + (fs * 0.8).toFixed(1) + 'px">' + esc(w.text) + '</div>' : '')
@@ -505,10 +522,10 @@ function remoteHtml(buttons, opts) {
   for (const b of buttons) {
     const k = irKey(b.code, b.label, b.icon);
     if (hide.includes(irGroup(k, hasExit))) continue;
-    if (irDropped(k) && !(opts && opts.all)) continue;
+    if (irDropped(k) && !(opts && (opts.all || opts.exact))) continue;
     if (k && !by[k]) by[k] = b; else rest.push(b);
   }
-  if (Object.keys(by).filter(k => !/^d\d$/.test(k)).length < 4) return '';
+  if (Object.keys(by).filter(k => !/^d\d$/.test(k)).length < 4 && !(opts && opts.exact)) return '';
   const btn = (k, cls, face) => {
     const b = by[k]; if (!b) return '<span class="acbtn k" style="visibility:hidden"></span>';
     delete by[k];
@@ -559,5 +576,5 @@ function dimPercent(w, raw, devices) {
   return Math.round(n);
 }
 const irIconSets = () => IR_ICON_SETS.map(([g, ks]) => [g, ks.filter(k => IR_ICON[k])]);
-window.PW = {dimPercent, irKey, irGroup, irVisible, irIconSets, wxHtml, wxMode, wxFs, wxSvg, wxKind, acMarkup, acApply, acSlide, acFs, acIcon, irIcon, remoteHtml, rmHtml, rmFs, sampleWeather, SAMPLE_AC};
+window.PW = {dimPercent, irKey, irGroup, irVisible, irIconSets, wxHtml, wxMode, wxFs, wxSvg, wxKind, acMarkup, acApply, acSlide, acFs, acIcon, irIcon, remoteHtml, rmHtml, rmFs, rmMin, rmPress, sampleWeather, SAMPLE_AC};
 })();

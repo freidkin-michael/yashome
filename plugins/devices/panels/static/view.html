@@ -754,11 +754,11 @@ function acUpdate(w) {
   PW.acApply(n.box, w, v, Date.now() - (+sl.dataset.drag || 0) <= 3000);
 }
 
-// ---- remote (an IR tile of the home as a widget): press -> /api/devices/<tile>/control {ir_<button>}
+// ---- remote (an IR tile or a TV's remote as a widget): press -> /api/devices/<dev>/control {code, value}
 const rmNodes = {};
 function rmNode(w) {
   let n = rmNodes[w.id];
-  const sig = JSON.stringify([w.x, w.y, w.w, w.h, w.bg, w.text, w.buttons, w.device]);
+  const sig = JSON.stringify([w.x, w.y, w.w, w.h, w.bg, w.text, w.buttons, w.device, w.keys]);
   if (!n) { n = rmNodes[w.id] = {box: document.createElement('div'), sig: ''}; n.box.className = 'w rm keep'; }
   if (sig !== n.sig) {
     n.sig = sig;
@@ -766,7 +766,8 @@ function rmNode(w) {
     n.box.innerHTML = PW.rmHtml(w);
     for (const b of n.box.querySelectorAll('button[data-code]')) b.onclick = () => {
       const was = b.innerHTML; b.style.opacity = '.45';
-      api('/api/devices/' + encodeURIComponent(w.device) + '/control', {method: 'POST', body: JSON.stringify({code: b.dataset.code, value: true})})
+      const {dev, code, value} = PW.rmPress(w, b.dataset.code, LIVE);
+      api('/api/devices/' + encodeURIComponent(dev) + '/control', {method: 'POST', body: JSON.stringify({code, value})})
         .catch(e => { err(T('Remote: {0}', e.message)); setTimeout(() => err(''), 3000); })
         .finally(() => { b.innerHTML = was; b.style.opacity = ''; });
     };

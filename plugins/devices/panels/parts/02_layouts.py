@@ -34,6 +34,7 @@ _TAP_TYPES = {"toggle", "button", "dimmer"}       # the kiosk taps their state t
 _TOPIC_KEYS = ("state_topic", "cmd_topic", "dim_topic", "onoff_topic", "temp_state", "temp_cmd", "mode_state",
                "mode_cmd", "fan_state", "fan_cmd", "room_state", "power_state", "power_cmd")
 _CMD_KEYS = ("cmd_topic", "dim_topic", "temp_cmd", "mode_cmd", "fan_cmd", "power_cmd")
+_RM_NAME = re.compile(r"[^/+#\"\\$\x00-\x1f\x7f]{1,64}")   # a remote key's dev and code: one topic level each
 
 
 def _resolve(name: str) -> str:
@@ -81,6 +82,20 @@ def list_panels():
 @core.app.get("/api/panels/hw")
 def list_hw():
     return [{"hw": k, **v, "pages_max": _pages_max(k), "page_rules": _pages().RULES} for k, v in _HW.items()]
+
+
+@core.app.get("/api/panels/clock-page")
+def clock_page(hw: str, w: int, h: int, top: int = 0, date_chars: int = 16):
+    """The builder's + Clock: the page engine's clock and date for a w x h panel of that kind (ESP and Android alike)."""
+    if not (40 <= w <= 4096 and 40 <= h <= 4096 and 0 <= top < h and 1 <= date_chars <= 64):
+        raise HTTPException(400, "w, h: 40-4096; top below h; date_chars 1-64")
+    kind = "android" if hw == "android" else _HW.get(hw, {}).get("kind", "")
+    if not _pages().draws_pages(kind):
+        raise HTTPException(400, "this panel has no pages")
+    try:
+        return _pages().clock_page(w, h, kind, top, date_chars, _esp.gen.WFACTOR)
+    except _pages().PageError as e:
+        raise HTTPException(400, str(e))
 
 
 @core.app.get("/api/panels/{name}/layout")
@@ -199,8 +214,16 @@ def _check_widget(w, hw: str, allowed_cmd: set):
     bl = w.get("buttons")
     if bl is not None and not (isinstance(bl, list) and 0 < len(bl) <= 48 and all(
             isinstance(b, dict) and isinstance(b.get("id"), str) and 0 < len(b["id"]) <= 32
-            and isinstance(b.get("label", ""), str) and len(b.get("label", "")) <= 32 for b in bl)):
-        raise HTTPException(400, f"widget {wid} buttons must be up to 48 {{id, label}} entries")
+            and isinstance(b.get("label", ""), str) and len(b.get("label", "")) <= 32
+            and all(_RM_NAME.fullmatch(b[k]) if isinstance(b.get(k), str) else k not in b for k in ("dev", "code"))
+            and (isinstance(b.get("value"), str) and 0 < len(b["value"]) <= 32 and b["value"].isprintable()
+                 and not any(c in b["value"] for c in "\"\\$")
+                 if "value" in b else True) for b in bl)):
+        raise HTTPException(400, f"widget {wid} buttons must be up to 48 {{id, label, dev?, code?, value?}} entries")
+    ks = w.get("keys")                # the remote's picked keys (the builder's Keys field); absent = all
+    if ks is not None and not (isinstance(ks, list) and len(ks) <= 64 and all(
+            isinstance(k, str) and 0 < len(k) <= 32 for k in ks)):
+        raise HTTPException(400, f"widget {wid} keys must be up to 64 key ids")
     for k in ("modes", "fans"):
         lv = w.get(k)
         if lv is not None and not (isinstance(lv, list) and 0 < len(lv) <= 8 and all(
@@ -372,7 +395,7 @@ core.ROOM_REFS.append(lambda rid: [{"kind": "panel", "name": p.get("title") or n
 
 
 def _on_rename(old: str, new: str):
-    """Widgets carry full MQTT topics, and a charger is a device: both follow a device rename."""
+    """Widgets carry full MQTT topics (a remote's keys their devices), and a charger is a device: all follow a device rename."""
     hit = set()
     with _lock:
         for pname, lay in _layouts.items():
@@ -380,6 +403,10 @@ def _on_rename(old: str, new: str):
                 if w.get("device") == old:
                     w["device"] = new
                     hit.add(pname)
+                for b in w.get("buttons") or []:      # a remote key of another device (an IR appliance on a TV's card)
+                    if isinstance(b, dict) and b.get("dev") == old:
+                        b["dev"] = new
+                        hit.add(pname)
                 for k in _TOPIC_KEYS:
                     t = w.get(k)
                     if isinstance(t, str) and f"/{old}/" in t:

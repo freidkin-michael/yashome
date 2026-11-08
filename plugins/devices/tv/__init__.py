@@ -10,6 +10,7 @@ share (pairing file, values, sync, merge, health, wiring) is tvbase."""
 import asyncio
 import os
 import re
+import types
 
 from fastapi import HTTPException, Request
 from pydantic import Field
@@ -92,6 +93,9 @@ def remote(d: dict, devices: dict) -> list:
         out.append({"slot": k if k in KEYS or k in _MEDIA_SLOT.values() else "", "dev": dev, "code": c["code"],
                     "label": c.get("label") or c["code"]})
     return out
+
+
+core.provide("tv", types.SimpleNamespace(remote=remote))     # the panels' remote widget draws the same remote
 
 
 # ---- Add a TV: the TVs a sweep of the house's /24 finds, on request, and what TV sits at one address ----

@@ -40,5 +40,5 @@ PLUGIN = {"name": "Wall panels", "version": "2.1.0", "icon": "screen",
 # The rest of this plug-in is split for reading into parts/NN_<name>.py: core.run_parts runs them here, in PARTS
 # order, in this one namespace (as app.py runs core/*.py), so they share every name and the routes keep their order.
 # A part is not a module; tools/plugin_source.py joins them for lint. Tracebacks name the part file and its own line.
-PARTS = ('00_base', '01_auth', '02_layouts', '03_register', '04_health', '05_voice', '06_heartbeat', '07_views', '08_launcher', '09_watch')
+PARTS = ('00_base', '01_auth', '02_layouts', '03_register', '04_health', '05_voice', '06_heartbeat', '07_views', '08_launcher', '09_watch', '10_remote')
 core.run_parts(globals(), __file__, PARTS)

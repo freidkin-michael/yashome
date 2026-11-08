@@ -159,7 +159,7 @@ def allowed_commands(name: str) -> set:
             if m:
                 out.add((m.group(1), m.group(2)))
         if w.get("type") == "remote" and isinstance(w.get("device"), str):
-            out |= {(w["device"], f"ir_{b['id']}") for b in w.get("buttons") or [] if isinstance(b, dict) and b.get("id")}
+            out |= {gen.rm_target(w["device"], b) for b in w.get("buttons") or [] if isinstance(b, dict) and b.get("id")}
     return out
 
 

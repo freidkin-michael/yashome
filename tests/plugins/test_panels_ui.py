@@ -1,7 +1,9 @@
 """panels ui.js in headless Chrome (panels_ui/apk.html, a stub Home): the launcher row names the published version and
 draws a QR of its download with the address under it; a tablet behind it shows "old -> new" with its update error,
 also for a build that ended while the tab was open (its line: "update available", the versions under Advanced); each tablet's
-watchdog row shows on/off, its minutes, and its last raise or that the house cannot restart it."""
+watchdog row shows on/off, its minutes, and its last raise or that the house cannot restart it. Each card carries its own actions
+as icon buttons (an offline tablet and an ESP screen alike), a click on a control never opens the builder, Delete asks first,
+and Pair a panel offers a tablet or an ESP screen."""
 import html
 import json
 import pathlib
@@ -24,6 +26,16 @@ def test_the_launcher_row_names_its_version_and_a_tablet_behind_it_shows_the_ste
     assert got["errors"] == [] and "error" not in got, got
     assert got["row"] == "panel.apk · 3.33 (37) · WHEN"              # the build that ended while the tab was open   # i18n
     assert got["qrHidden"] is False and got["qr"] == [True, True] and got["qrToggled"] is True
+    assert got["details"] == 0                                                   # no "Manage panels" list: the cards carry it
+    hall, kit = got["cards"]
+    assert hall["acts"] == ["pn-edit", "pn-float", "pn-repair", "room:", "pn-del"] and hall["note"] == "never seen"   # i18n
+    assert kit["acts"] == ["pn-edit", "pn-float", "pn-flash", "room:r1", "pn-del"]
+    assert kit["note"] == "The screen is not on the network: switch it on"       # i18n
+    assert hall["titles"] == ["Open in the builder", "Open beside", "Pair again", "Delete"]   # i18n
+    assert hall["textButtons"] == [] and kit["textButtons"] == []               # icons only on a card
+    assert got["builderOnControl"] is False and got["builderOnPicture"] is True
+    assert got["asked"] == ["Delete panel Hall? What is on it goes, and its tablet must be connected again."]   # i18n
+    assert got["chooser"] == ["__panels_pair_kind__", True, True]
     assert got["tablets"] == ["update available · the update failed", "update available"]   # i18n; the versions are under Advanced
     assert got["more"] == ["launcher 3.28 → 3.33 · update failed: no space", "launcher 3.32 → 3.33"]   # i18n
     at = time.strftime("%H:%M", time.localtime(1790000000))
