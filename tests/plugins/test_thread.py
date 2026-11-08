@@ -170,6 +170,8 @@ def net(monkeypatch, tmp_path):
                 return {"rc": 0, "out": {"nat64": status[body["host"]]["nat64"]}}
             if body["cmd"] == "kick":
                 return {"rc": 0, "out": {"kick": kicks.get(body["host"], "gone")}}
+            if body["cmd"] == "txfall":
+                return {"rc": 0, "out": {"txfall": "done"}}
             return {"rc": 0, "out": {}}
         return {}
     pcs = sys.modules["yashome_plugins.computers"]
@@ -1081,7 +1083,8 @@ def test_the_role_writes_the_pinned_otbr_on_the_chosen_radio_with_trel_on_the_la
     assert c["environment"] == {"DEBUG_LEVEL": "5", "FIREWALL": "0", "HTTP_HOST": "127.0.0.1", "HTTP_PORT": "8089", "REST_HOST": "127.0.0.1"}
     assert c["entrypoint"] == ["/bin/bash", "/entry.sh"] and "command" not in c          # the image's entrypoint drops options
     entry = (tmp_path / "opt" / "entry.sh").read_text()
-    assert "spinel+hdlc+uart:///dev/serial/by-id/usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011-if00-port0?uart-baudrate=460800 trel://eno1" in entry
+    assert "spinel+hdlc+uart:///dev/serial/by-id/usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011-if00-port0?uart-baudrate=460800$TXQ_USE trel://eno1" in entry
+    assert 'TXQ_USE=""' in entry                                     # no tx-power asked: the URL as before (opts tests read it whole)
     assert "flow-control" not in json.dumps(c) + entry and f"{tmp_path / 'opt' / 'data'}:/var/lib/thread" in c["volumes"]
     assert "./entry.sh:/entry.sh:ro" in c["volumes"]
     assert c["volumes"][:4] == ["/dev:/dev", "./rsyslog.conf:/etc/rsyslog.conf:ro",
@@ -1264,6 +1267,44 @@ def _usb_world(tmp_path, place="3-2.3.1"):
     return run, byid, port
 
 
+DIED = "Init() at radio.cpp:157: Failure"
+
+
+@pytest.mark.parametrize("tx,agent,journal,cat,said", [
+    ("20", "down", DIED, "", ["txpower_refused=20"]),
+    ("20", "up", DIED, "", []),                                    # the agent runs
+    ("20", "down", "RCP is not responding", "", []),               # died of something else (a hung radio)
+    ("", "down", DIED, "", []),                                    # no tx-power asked
+    ("20", "down", DIED, "20", ["txpower_fallback=20"]),           # already without it: not asked again
+    ("20", "down", DIED, "router", ["txpower_refused=20"]),        # an error text is no fallback: still refused
+])
+def test_ctl_status_reads_a_refused_tx_power_from_the_host_journal(tmp_path, tx, agent, journal, cat, said):
+    """The agent logs to this host's journal (compose: no syslog in the container): ctl.sh status reads it since the
+    container started, for OpenThread's SuccessOrDie line of radio.cpp."""
+    run, byid, port = _usb_world(tmp_path)
+    if tx:
+        e = tmp_path / "opt" / "entry.sh"
+        e.write_text(e.read_text().replace('TXQ_USE=""', f'TXQ_USE="&tx-power={tx}"'))
+    seen = tmp_path / "since"
+    (tmp_path / "ubin" / "docker").write_text("#!/bin/sh\ncase \"$*\" in *yashome-tx-fallback*) printf '%s' '" + cat + "' ;;"
+                                              " *StartedAt*) echo 2026-11-07T19:04:01.5Z ;; *pgrep*) " + ("exit 0" if agent == "up" else "exit 1") +
+                                              " ;; *) echo true ;; esac\n")
+    (tmp_path / "ubin" / "journalctl").write_text(f'#!/bin/sh\necho "$*" > {seen}\necho "{journal}"\n')
+    (tmp_path / "ubin" / "journalctl").chmod(0o755)
+    out = run("status").stdout.splitlines()
+    assert [x for x in out if x.startswith("txpower_")] == said and f"agent={agent}" in out
+    if said == ["txpower_refused=20"]:
+        assert seen.read_text().startswith("-t otbr-agent --since 2026-11-07 ")                         # this start only
+
+
+def test_ctl_txfall_runs_entry_txfall_in_the_container(tmp_path):
+    run, byid, port = _usb_world(tmp_path)
+    (tmp_path / "ubin" / "docker").write_text(f'#!/bin/sh\necho "docker $*" >> {tmp_path / "dlog"}\n')
+    r = run("txfall")
+    assert r.returncode == 0 and r.stdout == "txfall=done\n"
+    assert (tmp_path / "dlog").read_text() == "docker exec yashome-otbr bash /entry.sh txfall\n"
+
+
 @pytest.mark.parametrize("age,said", [(None, False), (0, True), (590, True), (610, False), (-30, True), (-120, False)])
 def test_ctl_status_says_flashing_while_a_fresh_marker_is_there(tmp_path, age, said):
     """tools/rcp-uf2-flash.sh writes `flashing` next to ctl.sh and its trap removes it; one older than 10 min (a killed
@@ -1412,10 +1453,10 @@ def test_the_helper_runs_only_the_fixed_ctl_commands(monkeypatch, tmp_path):
     (tmp_path / ".helper" / "hosts_known_hosts").write_text("")
     seen = []
     monkeypatch.setattr(h, "run", lambda cmd, cfg, timeout=10, input=None: seen.append((cmd, input)) or
-                        subprocess.CompletedProcess(cmd, 0, "routes_fixed=0\nrunning=true\nagent=up\nradio=yes\nflashing=1\nstate=leader\nleaderweight=255\ntxpower=20\ntrel_peers=1\nbad line\n"
+                        subprocess.CompletedProcess(cmd, 0, "routes_fixed=0\nrunning=true\nagent=up\nradio=yes\nflashing=1\ntxpower_fallback=20\ntxpower_refused=20\nstate=leader\nleaderweight=255\ntxpower=20\ntrel_peers=1\nbad line\n"
                                                     "srp=thread-node-a fd00:db8:1:1::3\nsrp=thread-node-b fd00:db8:1:1::4\nsrp=a;b fd00::1\nsrp=x 1.2.3.4\n", ""))
     st, out = h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "status"})
-    assert out == {"rc": 0, "out": {"routes_fixed": "0", "running": "true", "agent": "up", "radio": "yes", "flashing": "1", "state": "leader", "leaderweight": "255", "txpower": "20", "trel_peers": "1",
+    assert out == {"rc": 0, "out": {"routes_fixed": "0", "running": "true", "agent": "up", "radio": "yes", "flashing": "1", "txpower_fallback": "20", "txpower_refused": "20", "state": "leader", "leaderweight": "255", "txpower": "20", "trel_peers": "1",
                                     "srp": ["thread-node-a fd00:db8:1:1::3", "thread-node-b fd00:db8:1:1::4"]}}
     assert seen[-1][0][-1] == h.THREAD_CTL + h.priv('"$C" status', 30)
     h.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "tester", "cmd": "leaderweight", "weight": 255})
@@ -2094,6 +2135,103 @@ def test_the_radio_url_starts_the_radio_at_its_tx_power(tmp_path, tx):
     assert f"?uart-baudrate=1000000&tx-power={tx} trel://ethusb0\"\n" in _tx_opts(tmp_path, tx)
     assert subprocess.run(["sed", "-n", r"s|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p", str(tmp_path / "opt" / "entry.sh")],
                           capture_output=True, text=True).stdout.splitlines()[0] == DELL_RADIO      # ctl.sh's radio= still finds it
+
+
+@pytest.mark.parametrize("tx", ["20", ""])
+def test_entry_txfall_starts_the_agent_without_the_tx_power(tmp_path, tx):
+    """ctl.sh txfall runs "entry.sh txfall" in the container: the options without the tx-power, the file that says so,
+    the agent started again. With no tx-power asked it refuses."""
+    before = _tx_opts(tmp_path, tx)
+    ub, log, mark = tmp_path / "ub", tmp_path / "txlog", tmp_path / "tx-fallback"
+    ub.mkdir()
+    (ub / "service").write_text(f'#!/bin/sh\necho "service $*" >> {log}\n')
+    (ub / "service").chmod(0o755)
+    r = subprocess.run(["bash", str(tmp_path / "opt" / "entry.sh"), "txfall"], capture_output=True, text=True,
+                       env={"PATH": f"{ub}:/usr/bin:/bin", "OTBR_ETC": str(tmp_path / "etc"), "TXFALL_FILE": str(mark),
+                            "OTBR_AGENT": str(tmp_path / "otbr-agent")})
+    after = (tmp_path / "etc" / "default" / "otbr-agent").read_text()
+    if tx:
+        assert r.returncode == 0 and mark.read_text() == "20\n" and after == before.replace("&tx-power=20", "")
+        assert log.read_text() == "service otbr-agent restart\n"
+    else:
+        assert r.returncode == 1 and not mark.exists() and after == before and not log.exists()
+
+
+def test_the_start_of_the_container_takes_a_stale_fallback_away_before_the_agent_starts(tmp_path):
+    """entry.sh's own start path, run: a fallback file from the last start (left over) is gone before /app/script/server
+    starts the agent, and the options carry the tx-power again."""
+    _tx_opts(tmp_path, "20")
+    mark, seen, syslog = tmp_path / "tx-fallback", tmp_path / "seen", tmp_path / "syslog"
+    mark.write_text("20\n")
+    syslog.write_text("")
+    for n, body in {"routes.sh": "exit 0", "server": f'[ -e {mark} ] && echo stale > {seen} || echo clear > {seen}'}.items():
+        (tmp_path / n).write_text("#!/bin/sh\n" + body + "\n")
+        (tmp_path / n).chmod(0o755)
+    e = (tmp_path / "opt" / "entry.sh").read_text()
+    for a, b in (("sh /routes.sh loop &", f"sh {tmp_path / 'routes.sh'} &"), ("/app/script/server", str(tmp_path / "server")),
+                 ("/var/log/syslog", str(syslog)), ("tail -f", "tail -n 0")):
+        assert a in e
+        e = e.replace(a, b)
+    (tmp_path / "start.sh").write_text(e)
+    r = subprocess.run(["bash", str(tmp_path / "start.sh")], capture_output=True, text=True, timeout=30,
+                       env={"PATH": "/usr/bin:/bin", "OTBR_ETC": str(tmp_path / "etc"), "TXFALL_FILE": str(mark),
+                            "OTBR_AGENT": str(tmp_path / "otbr-agent")})
+    assert r.returncode == 0, r.stderr
+    assert seen.read_text() == "clear\n" and not mark.exists()
+    assert "&tx-power=20 " in (tmp_path / "etc" / "default" / "otbr-agent").read_text()
+
+
+def test_each_start_of_the_container_tries_the_tx_power_again(tmp_path):
+    _tx_opts(tmp_path, "20")
+    entry = (tmp_path / "opt" / "entry.sh").read_text()
+    main = entry[entry.index("sh /routes.sh loop &"):]
+    assert main.index("fresh") < main.index("/app/script/server") and "txfall &" not in main          # cleared before the agent
+    assert 'fresh() { rm -f "$TXFALL_FILE"; opts; }' in entry
+    assert "tmpfs: [/run]" in (tmp_path / "opt" / "compose.yml").read_text()                         # and /run is new anyway
+
+
+def test_a_refused_tx_power_gets_the_agent_started_without_it_not_a_restart(net, monkeypatch):
+    """A restart would try the tx-power again and die again: the house asks for ctl.sh txfall, once per gap."""
+    _two_up(net)
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(agent="down", radio="yes", txpower_refused="20")
+    _tick()
+    assert len(_asked(net, "txfall")) == 1 and _restarts(net) == [] and me._routers["bedroom"]["restart_why"] == me.TX_REFUSED
+    me._routers["bedroom"]["status_ts"] = 0
+    _tick()
+    assert len(_asked(net, "txfall")) == 1                                            # not again within the gap
+
+
+def test_a_failed_txfall_is_no_restart_in_the_same_check(net, monkeypatch):
+    helper = core._helper
+
+    def failing(method, path, body=None, timeout=15):
+        if path == "/v1/hosts/thread" and body["cmd"] == "txfall":
+            net.calls.append((path, body))
+            return {"rc": 1, "out": {}}
+        return helper(method, path, body, timeout)
+    monkeypatch.setattr(core, "_helper", failing)
+    _two_up(net)
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(agent="down", radio="yes", txpower_refused="20")
+    _tick()
+    assert len(_asked(net, "txfall")) == 1 and _restarts(net) == [] and me._routers["bedroom"]["error"] == "txfall: ?"
+
+
+def test_the_house_shows_a_refused_tx_power_and_stops_asking_for_it(net):
+    net.status["192.0.2.33"].update(txpower="0", txpower_fallback="20")
+    _two_up(net)
+    for x in me._routers.values():
+        x["status_ts"] = 0
+    me.tick()
+    assert _asked(net, "txpower") == []                                             # it would refuse it each check
+    row = [x for x in me._health() if x["id"] == "thread:bedroom"]
+    assert row[0]["state"] == "warn" and row[0]["detail"] == me.TX_REFUSED and row[0]["args"] == ["Bedroom", "20"]
+    net.status["192.0.2.33"].pop("txpower_fallback")                                # a new start took it: asked again as usual
+    for x in me._routers.values():
+        x["status_ts"] = 0
+    me.tick()
+    assert [b["dbm"] for b in _asked(net, "txpower")] == [20]
 
 
 def test_a_radio_url_without_a_tx_power_is_as_before(tmp_path):

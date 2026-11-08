@@ -64,6 +64,17 @@ radio and `flashing` goes), `BYID` (`/dev/serial/by-id`), `BYLABEL` (`/dev/disk/
 bootloader drive's label), `DRIVE_S` (30, seconds for the drive to come), `BACK_S` (60, for the radio to come back),
 `TMPDIR` (`/tmp`, where it mounts the drive). Tests set them to stubs.
 
+### A TX power the radio refuses at the start
+
+A radio that refuses the tx-power of its URL kills the agent at its start (OpenThread's SuccessOrDie in radio.cpp, in the
+host journal: `journalctl -t otbr-agent`). `ctl.sh status` reads that line since the container started and says
+`txpower_refused=<dBm>`; the plug-in then asks `ctl.sh txfall` instead of a restart (a restart would die the same way), at
+most once per restart gap: `entry.sh txfall` in the container writes the dBm to `TXFALL_FILE` (`/run/yashome-tx-fallback`,
+a tmpfs), writes the options without the tx-power and starts the agent again. `ctl.sh status` then says
+`txpower_fallback=<dBm>`, the house stops asking for that TX power and Health warns "the radio refused TX power N dBm at its
+start: it runs at its own". Each start of the container clears the file and tries the tx-power again. A failed txfall is
+that check's error, with no restart in the same check.
+
 ### A native border router (no docker: LibreELEC)
 
 Where the probe sees the pinned native build (`/storage/otbr/bin/otbr-agent`, `thread_native=1`), the role install runs

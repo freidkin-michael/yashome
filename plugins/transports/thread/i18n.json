@@ -109,6 +109,8 @@
     "Installing again: the border router restarts": "Устанавливается заново: маршрутизатор перезапустится",
     "{0}: no radio (RCP) for {1} min. Unplug the radio and plug it in again: the house restarts the border router when it is back": "{0}: нет радио (RCP) уже {1} мин. Выньте радио и вставьте снова: когда оно вернётся, дом перезапустит пограничный маршрутизатор",
     "{0}: the radio is back": "{0}: радио снова на месте",
-    "flashing its radio": "прошивается его радио"
+    "flashing its radio": "прошивается его радио",
+    "the radio refused TX power {1} dBm at its start: it runs at its own": "радио при старте не приняло мощность {1} дБм: работает на своей",
+    "Set its TX power empty (the radio's own) or to another number": "Оставьте мощность пустой (своя у радио) или задайте другое число"
   }
 }

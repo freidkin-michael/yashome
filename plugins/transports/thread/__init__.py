@@ -46,6 +46,7 @@ MAIN_WEIGHT, OTHER_WEIGHT = 255, 64
 NATIVE_NO_NAT64 = "a native router is built without NAT64: the other border routers translate for the nodes"
 IMAGE_NAMES = "fixed by the image: its agent has these names built in"
 NO_RADIO = "no radio (RCP)"
+TX_REFUSED = "the radio refused TX power {1} dBm at its start: it runs at its own"
 FLASHING = "flashing its radio"     # tools/rcp-uf2-flash.sh at work there (ctl.sh status flashing=1): left alone
 NO_RADIO_TELL_S = 600              # a router without its radio this long: the owners' phones hear of it, and again once it is back
 RADIO_LOST = "{0}: no radio (RCP) for {1} min. Unplug the radio and plug it in again: the house restarts the border router when it is back"
@@ -406,7 +407,9 @@ def _run_settings(r: dict, st: dict, old: dict) -> None:
     w = router_settings(r["id"], r["main"])
     st["asked"] = asked = dict(old.get("asked") or {})
     nat64 = w["nat64"] and s.get("native") != "1"       # its first status: router_settings does not know it is native yet
-    for key, want, arg in (("txpower", str(w["txpower"]), {"dbm": w["txpower"]}), ("nat64", "on" if nat64 else "off", {"on": nat64})):
+    # a radio that refused the tx-power at its start (entry.sh txfall): it runs at its own; asking it again would fail each check
+    tx = "" if s.get("txpower_fallback") else str(w["txpower"])
+    for key, want, arg in (("txpower", tx, {"dbm": w["txpower"]}), ("nat64", "on" if nat64 else "off", {"on": nat64})):
         have = s.get(key)
         if have in (None, "") or have == want or want == "":
             asked.pop(key, None)
@@ -544,6 +547,21 @@ def _check_router(r: dict, now: float) -> dict:
     st["why"] = why
     # agent dead with its radio, hung past the cap, or its radio just back and the router not well: at once
     need = 1 if (s.get("agent") == "down" and s.get("radio") == "yes") or tunnel or old.get("radio_gone") else STUCK_CHECKS
+    # its agent died at the start of a tx-power the radio refused (ctl.sh status): a restart would only try it again;
+    # the agent starts without it (ctl.sh txfall), at most once per restart gap, and the row tells it (txpower_fallback)
+    st["txfall"] = old.get("txfall")
+    if s.get("txpower_refused") and not st["flashing"] and now - (old.get("txfall") or 0) > RESTART_GAP_S:
+        st["txfall"] = now
+        try:
+            k = (_ctl(r, "txfall", timeout=45).get("out") or {}).get("txfall") or "?"
+        except HTTPException as e:
+            k = f"failed: {e.detail}"
+        core.log.warning(f"[thread] {r['name']}: its radio refused TX power {s['txpower_refused']} dBm at the start; without it: {k}")
+        if k == "done":
+            st.update(bad=0, restarted=now, restart_why=TX_REFUSED)
+        else:
+            st["error"] = f"txfall: {k}"
+        return st                       # no restart in the same check: it would start the agent with the same tx-power
     if why and not st["radio_gone"] and st["bad"] >= need and now - (old.get("restarted") or 0) > RESTART_GAP_S:
         try:
             res = _ctl(r, "restart", timeout=150)
@@ -1193,6 +1211,9 @@ def _health() -> list:
             rows.append(core.health_row(rid, "warn", title, "its system was updated (kernel {1}, installed on {2})",
                                         "Check it still routes; install the role again if not", (r["name"], s["kernel"], r["installed"]["kernel"]),
                                         link="computers"))
+        elif s.get("txpower_fallback"):
+            rows.append(core.health_row(rid, "warn", title, TX_REFUSED, "Set its TX power empty (the radio's own) or to another number",
+                                        (r["name"], s["txpower_fallback"]), link="thread"))
         elif many and s.get("trel_peers") == "0":
             rows.append(core.health_row(rid, "warn", title, "no other border router seen over the LAN (TREL)",
                                         "Both on the same LAN, UDP and mDNS let through the firewall", (r["name"],), link="thread"))

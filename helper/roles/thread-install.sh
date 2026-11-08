@@ -169,6 +169,8 @@ unforward|routes|forward)
     exit 0 ;;
 kick)
     echo "kick=none" ;;
+txfall)
+    echo "txfall=none" ;;
 leaderweight)
     case "${2:-}" in ''|*[!0-9]*) echo "a number 0-255" >&2; exit 1 ;; esac
     [ "$2" -le 255 ] || { echo "a number 0-255" >&2; exit 1; }
@@ -191,7 +193,7 @@ joiner)
     for _ in 1 2 3 4 5 6 7 8 9 10; do ot commissioner state | grep -q '^active' && break; sleep 1; done
     ot commissioner joiner add "$eui" "$pskd" 180 | grep -q '^Done' && echo "joiner added" ;;
 *)
-    echo "status | restart | kick | leaderweight <n> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
+    echo "status | restart | kick | txfall | leaderweight <n> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
 esac
 EOF
 chmod 700 "$N/ctl.sh"
@@ -280,6 +282,7 @@ INSTALLED_DEBUG=$DEBUG
 INSTALLED_RADIO=$RADIO
 INSTALLED_BAUD=$BAUD
 ETC="\${OTBR_ETC:-/etc}"
+TXQ_USE="$TXQ"                 # the radio URL's tx-power; txfall empties it when the radio refused it at the agent's start
 export LD_LIBRARY_PATH=/usr/local/lib:\$LD_LIBRARY_PATH      # original line 30
 opts() {
     sed -i "s/\$INFRA_IF_NAME/$BB/" "\$ETC/sysctl.d/60-otbr-accept-ra.conf"      # original line 94
@@ -287,14 +290,29 @@ opts() {
     # its own built in and refuses --vendor-name (ctl.sh status reads the ones it really has)
     NAMES=
     "\${OTBR_AGENT:-/usr/sbin/otbr-agent}" --help 2>&1 | grep -q -- --vendor-name && NAMES=" --vendor-name $VENDOR --model-name $MODEL"
-    echo "OTBR_AGENT_OPTS=\"-I wpan0 -B $BB -d$DEBUG --rest-listen-address 127.0.0.1 --rest-listen-port $RESTPORT --data-path /var/lib/thread\$NAMES spinel+hdlc+uart:///dev/serial/by-id/$RADIO?uart-baudrate=$BAUD$TXQ trel://$TREL\"" > "\$ETC/default/otbr-agent"
+    echo "OTBR_AGENT_OPTS=\"-I wpan0 -B $BB -d$DEBUG --rest-listen-address 127.0.0.1 --rest-listen-port $RESTPORT --data-path /var/lib/thread\$NAMES spinel+hdlc+uart:///dev/serial/by-id/$RADIO?uart-baudrate=$BAUD\$TXQ_USE trel://$TREL\"" > "\$ETC/default/otbr-agent"
     echo "OTBR_WEB_OPTS=\"-I wpan0 -d$DEBUG -a 127.0.0.1 -p 8089\"" > "\$ETC/default/otbr-web"     # original line 97
 }
+# A radio that refuses the tx-power of its URL kills the agent at its start (OpenThread's SuccessOrDie in radio.cpp). The
+# agent logs to the host journal, so the host sees it (ctl.sh status: txpower_refused) and the house asks for
+# "entry.sh txfall" (ctl.sh txfall): the agent starts again without the tx-power, the file says so (ctl.sh status:
+# txpower_fallback=<dBm>). fresh() clears it at every start of the container (also a tmpfs there), so each start tries
+# the tx-power again.
+TXFALL_FILE="\${TXFALL_FILE:-/run/yashome-tx-fallback}"
+fresh() { rm -f "\$TXFALL_FILE"; opts; }
+txfall() {
+    [ -n "\$TXQ_USE" ] || { echo "no tx-power asked" >&2; return 1; }
+    echo "\${TXQ_USE#&tx-power=}" > "\$TXFALL_FILE"
+    TXQ_USE=
+    opts
+    service otbr-agent restart >/dev/null 2>&1 || service otbr-agent start
+}
 if [ "\${1:-}" = opts ]; then opts; exit 0; fi
+if [ "\${1:-}" = txfall ]; then txfall; exit \$?; fi
 shutdown() { echo "Shutting down"; /app/script/server shutdown; exit 0; }      # original lines 68-73
 trap shutdown TERM INT                                                         # original line 75
 sh /routes.sh loop &                  # the routes guard beside the router (routes.sh)
-opts
+fresh                                 # the options; no tx-power fallback of an earlier start (txfall)
 /app/script/server                                                             # original line 99
 while [[ ! -f /var/log/syslog ]]; do sleep 1; done                             # original lines 101-103
 tail -f /var/log/syslog &                                                      # original lines 105-106
@@ -403,7 +421,20 @@ status)
     [ "$r" = true ] || exit 0
     # the agent may die while its container runs (its radio unplugged: "RCP device disconnected"): with its radio there
     # the house restarts at once; with none it waits for the radio
-    echo "agent=$(docker exec yashome-otbr pgrep -x otbr-agent >/dev/null 2>&1 && echo up || echo down)"
+    a=$(docker exec yashome-otbr pgrep -x otbr-agent >/dev/null 2>&1 && echo up || echo down)
+    echo "agent=$a"
+    # entry.sh started the agent without its tx-power: the radio refused it at the start (ctl.sh txfall)
+    f=$(timeout 10 docker exec yashome-otbr cat /run/yashome-tx-fallback 2>/dev/null) || f=
+    case "$f" in ''|*[!0-9-]*) f= ;; *) echo "txpower_fallback=$f" ;; esac     # dBm only
+    # the agent died at this container's start of the tx-power in its URL: OpenThread's SuccessOrDie logs
+    # "<function>() at radio.cpp:<line>: <exit code>" to this host's journal; of the URL only tx-power is read there (the
+    # baud rate is the HDLC interface's). The house then calls ctl.sh txfall.
+    tx=$(sed -n 's|^TXQ_USE="&tx-power=\(-\{0,1\}[0-9]\{1,2\}\)".*|\1|p' entry.sh | head -1)
+    if [ "$a" = down ] && [ -n "$tx" ] && [ -z "$f" ]; then
+        s=$(docker inspect -f '{{.State.StartedAt}}' yashome-otbr 2>/dev/null) && s=$(date -d "$s" '+%Y-%m-%d %H:%M:%S' 2>/dev/null) &&
+            timeout 10 journalctl -t otbr-agent --since "$s" -o cat --no-pager 2>/dev/null | grep -q '() at radio[.]cpp:[0-9]*: ' &&
+            echo "txpower_refused=$tx"
+    fi
     echo "state=$(ot state | head -1)"
     echo "leaderweight=$(ot leaderweight | head -1)"
     echo "txpower=$(ot txpower | head -1 | cut -d' ' -f1)"
@@ -422,6 +453,9 @@ restart)
     timeout 120 docker compose restart && echo restarted ;;
 kick)
     kick "$(sed -n 's|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p' entry.sh | head -1)" ;;
+txfall)
+    # the agent again without the tx-power its radio refused at the start (entry.sh txfall; status said txpower_refused)
+    timeout 30 docker exec yashome-otbr bash /entry.sh txfall && echo "txfall=done" ;;
 pair)
     # pair <IPv6>: the house's pair request (a form on stdin, docs/pairing.md) to a Thread node's /yash/pair; prints
     # pair_status=<HTTP code, 0 = not reached> and pair_reply=<its answer>. The form is never on a command line.
@@ -465,7 +499,7 @@ joiner)
     for _ in 1 2 3 4 5 6 7 8 9 10; do ot commissioner state | grep -q '^active' && break; sleep 1; done
     ot commissioner joiner add "$eui" "$pskd" 180 | grep -q '^Done' && echo "joiner added" ;;
 *)
-    echo "status | restart | kick | leaderweight <n> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
+    echo "status | restart | kick | txfall | leaderweight <n> | txpower <dBm> | nat64 on|off | joiner | pair <IPv6> | unforward" >&2; exit 1 ;;
 esac
 EOF
 chmod 700 ctl.sh routes.sh entry.sh

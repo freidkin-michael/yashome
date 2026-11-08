@@ -934,9 +934,9 @@ def post_hosts_player(cfg, body):
 # the docker router's ctl.sh, else a native one's (thread-install.sh writes either)
 THREAD_CTL = 'C=/opt/yashome-thread/ctl.sh; [ -e "$C" ] || C=/storage/otbr/ctl.sh; '
 THREAD_SLACK = 15                   # the helper's own timeout beyond the remote one (a host with no timeout(1))
-THREAD_TIMEOUT = {"status": 30, "restart": 150, "kick": 90, "leaderweight": 30, "txpower": 30, "nat64": 30, "joiner": 40, "pair": 45}
+THREAD_TIMEOUT = {"status": 30, "restart": 150, "kick": 90, "txfall": 45, "leaderweight": 30, "txpower": 30, "nat64": 30, "joiner": 40, "pair": 45}
 PAIR_FIELDS = ("house_id", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_password", "ota_password")   # docs/pairing.md, Thread
-THREAD_KEYS = ("running", "agent", "radio", "state", "leaderweight", "txpower", "nat64", "trel_peers", "routes_fixed", "native", "kick", "flashing")
+THREAD_KEYS = ("running", "agent", "radio", "state", "leaderweight", "txpower", "nat64", "trel_peers", "routes_fixed", "native", "kick", "flashing", "txpower_fallback", "txpower_refused", "txfall")
 # installed_<key>: the settings the router was installed with (its entry.sh), each checked as the install argument it was
 THREAD_INSTALLED = {"installed_backbone": "backbone", "installed_trel": "trel", "installed_data": "data",
                     "installed_vendor": "vendor_name", "installed_model": "model_name", "installed_restport": "restport",
