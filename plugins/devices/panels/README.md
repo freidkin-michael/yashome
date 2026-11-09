@@ -19,7 +19,7 @@ Setup: turn `panels` on in Settings -> Maintenance -> Plug-ins and update. `make
 
 On top: **Panel builder**, **Pair a panel** (Android tablet or ESP screen) and the launcher row. Each panel is a card with its
 live picture (`/panel-view`); a click on the picture opens the builder (`/panel-builder`) inside the tab,
-"All panels" returns. The top of the canvas is the panel's status bar: the builder keeps new, moved and aligned widgets below it (36 px on an ESP screen, on Android the view's icon and its margin); a widget saved there earlier stays until it is moved. A widget's Icon field is offered on Android panels only (the server refuses an icon elsewhere), and Save leaves an icon out of an ESP screen's layout. The error of a refused Save stays until the next change or Undo. A widget's **Layer** row says its place on the page ("3 of 7", 1 in front) and moves it to the front, one up, one down or to the back (the layout's order is the drawing order on both kinds of screen; each move is one Undo step); a selected widget only gets an outline and stays in its layer, and a second click on it selects the widget under it. The Panel builder button and the card's pen open the builder in the same tab (no new window: an installed dashboard would open it as another app). Each card has its
+"All panels" returns. The top of the canvas is the panel's status bar: the builder keeps new, moved and aligned widgets below it (36 px on an ESP screen, on Android the view's icon and its margin); a widget saved there earlier stays until it is moved. A widget's Icon field (bulb, socket, thermometer, drop, fan, TV, AC) is offered on any widget of an Android panel and on a toggle, dimmer, button or sensor of an ESP screen; the knob has none (the server refuses an icon elsewhere, and Save leaves it out of such a widget). The canvas draws it as the panel does: over the text, a sensor's own text as a caption above the value; yellow while the tile is on, blue on a sensor, grey otherwise. The error of a refused Save stays until the next change or Undo. A widget's **Layer** row says its place on the page ("3 of 7", 1 in front) and moves it to the front, one up, one down or to the back (the layout's order is the drawing order on both kinds of screen; each move is one Undo step); a selected widget only gets an outline and stays in its layer, and a second click on it selects the widget under it. The Panel builder button and the card's pen open the builder in the same tab (no new window: an installed dashboard would open it as another app). Each card has its
 actions as icon buttons with a tooltip: open in the builder, Open beside, Flash (ESP) or Pair again (tablet), the room, Delete;
 under them the tablet's last heartbeat, the ESP screen's MAC confirm and its firmware state. They work for an offline panel too.
 Every card says its kind, with an icon: "Android tablet" (the launcher) or "ESP screen" (its own firmware).
@@ -216,6 +216,11 @@ which may write anywhere under `panel/`. Their commands go to
 `panel/<name>/cmd/<device>/<code>`, and the plug-in passes on only the exact commands a widget of an ESP
 panel sends (a device a panel only shows cannot be switched through it).
 
+An icon on an ESP screen is a PNG (`firmware/icons/tile_<name>.png`, 64 px, white on alpha, drawn by `firmware/make_icons.py`
+from the paths the Android view uses), resized at build time to 0.36 of the widget's smaller side; the firmware carries only the
+icons and sizes its layout uses, and a widget without an icon is built exactly as before. The colour is LVGL's image recolour,
+set by the widget's own topic, so a page shown again from its cache gets it at once.
+
 On the screen (docs/device-state.md) a toggle, dimmer, sensor or temperature whose device is offline
 is greyed and takes no tap, one waiting for its report dimmed: the plug-in publishes
 `panel/<name>/away` (retained) within a second of a change. A tap on a dimmer leaves the bar where
@@ -247,6 +252,41 @@ The clock and the date on the screens are texts the core sends every minute (ret
 `profiles/` (the board, display, touch and backlight blocks); the generator draws the widgets. The
 screens do not onboard other nodes (`provision`), and their fallback Wi-Fi has a password
 (`PANELS_AP_PASSWORD`).
+
+### The description in flash (fwdesc)
+
+An ESP screen keeps a description of itself in flash, in fwgen's format (fwgen `docs/device-description.md`, the
+section on the copy in flash), so a USB reader (fwgen's `tools/board_probe.py`, `tools/fwdesc.py`, the builder's
+"Connect a board") tells what is on the board with no network:
+
+- `firmware/gen.py` writes `fwgen_description.h` next to `main.yaml`: `FWGEN_HASH` and `FWGEN_DESC` (fwgen schema 1:
+  `device` with name, title as `friendly`, chip, flash size, `board` = the hw profile, `kind: house`; `modules` with
+  the profile's pins; `buses`; plus `panel`: hw, size, rotation, pages, widget types and count), then the writer
+  `fwgen_fwdesc_sync()`. `esphome: on_boot` (priority -100) calls it: it writes the partition only when the
+  description differs (log `fwdesc written: hash ...`, else `fwdesc up to date`). The description has no date: the
+  same layout gives the same bytes and hash. A starter firmware says `mac_suffix: true` instead of a topic prefix.
+- `esp32: partitions: fwgen-<flash size>.csv` (16MB for `waveshare7` and `onx35`): ESPHome's own layout at the
+  same offsets, app1 8 KB shorter, `fwdesc` (data, subtype 0x40, 0x2000) in those 8 KB. The `ota:` entry has
+  `allow_partition_access: true`.
+- `firmware/fwgen_fwdesc.h` and `firmware/fwgen-{2,4,8,16}MB.csv` are copies of fwgen's `tools/fwgen_fwdesc.h` and
+  `partitions/`; `tests/plugins/test_panels_fwdesc.py` fails when they drift (fwgen tree at `FWGEN_DIR`, default
+  `~/fwgen`). The knob (`gen_knob.py`) has no description yet.
+
+A screen flashed over USB with a factory image gets the table at once. A screen in use has ESPHome's table, and a
+**Flash** sends only the app, so it logs `no fwdesc partition (older partition table)` until its table is changed
+once over the air, in two steps:
+
+1. An ordinary flash (**Flash** on its card) of a firmware built with this generator: the running firmware must
+   carry `allow_partition_access`, or the screen refuses step 2 ("Device only supports app updates").
+2. The partition table over OTA, with ESPHome 2026.7's `esphome upload <main.yaml> --device <ip>
+   --partition-table` (the table of that build, `--file <partition-table.bin>` to name it). The house has no
+   button for it: run it in the build server's container, where the build of step 1 left its files. The screen
+   checks the table (the running app must keep its place), writes it and restarts; on its next boot it logs
+   `fwdesc written`.
+
+Do not reset or unplug a screen within 60 s of either OTA: until safe mode marks the boot good (after a minute)
+a reset counts as a failed boot and can roll back to the old firmware; during step 2 a power cut can leave a screen
+that boots only after a flash over USB.
 
 ## Broker accounts of the screens
 
@@ -317,9 +357,9 @@ without a touch bring the first one back, and a dimmer's touch zone works only o
 100 on the 7 in), twice as far across as up or down from where the finger came down, past the last to the first and back; the touch is then spent, so
 the button under it takes no click. It does not start in the status row (top 40 px) nor on a dimmer, whose zone acts as the finger
 comes down. The names and their letters are in the
-firmware: a new or renamed page needs a flash, and a name there, like any text of a widget on an ESP screen, holds no `$` (ESPHome reads it as a variable) and only letters of the screen's Roboto (no Hebrew, no emoji): the builder and the server refuse the rest. A name too long for its place still saves; Save says how many will end in dots, by the average letter. The Wi-Fi label is as wide as its text and the link and motion dots follow it.
+firmware: a new or renamed page needs a flash, and a name there, like any text of a widget on an ESP screen, holds no `$` (ESPHome reads it as a variable) and only letters of the screen's Roboto (no Hebrew, no emoji): the builder and the server refuse the rest. A name too long for its place still saves; Save says how many will end in dots, by the average letter. The Wi-Fi label is as wide as its text and the link and motion dots follow it. A font size that only sensor captions use carries only the captions' letters, not the Latin and Cyrillic sets: a caption is fixed text, so a new one needs a flash anyway.
 
-Before a flash the house reads the size lines of the build log: over 95 % of the app partition, over 60 % of static RAM, or no such lines at all, and the screen is not touched; the job ends in an error that says why. A build for USB is not checked. A panel sends its free internal memory every 10 s; under 32 KB free or 16 KB in one block for 2 minutes, Health warns. PSRAM, where LVGL puts its objects first, is not watched.
+Before a flash the house reads the size lines of the build log: over 95 % of the app partition, over 60 % of static RAM, or no such lines at all, and the screen is not touched; the job ends in an error that says why. A build for USB is not checked. A panel sends its free internal memory every 10 s; under 32 KB free or 16 KB in one block for 2 minutes, Health warns. Each firmware's memory is kept too (`heap_builds.json`, the last two builds of each panel): the median of both readings over its first 10 minutes of uptime, from a boot, once per build. Health warns when a new build leaves over 25 % less free memory, or a largest block over 33 % smaller, than the build before it, and when a panel's first measured build keeps under twice the floor (64 KB, 32 KB). PSRAM, where LVGL puts its objects first, is not watched.
 
 On Android the launcher's corner (240x120 real pixels, top left) takes touches before the page: Save warns of widgets there, in canvas pixels, so a denser screen may be warned of more than is lost.
 

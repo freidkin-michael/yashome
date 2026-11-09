@@ -14,6 +14,9 @@ into the generator's i2c/sensor/binary_sensor/interval), touch (body of the one
 touchscreen item, id `touch`), options (layout flag -> more lists). Profile text
 may use ${name} and ${t_<key>} (a translated word from EN/STRINGS).
 """
+import base64
+import gzip
+import hashlib
 import json
 import re
 import sys
@@ -179,6 +182,9 @@ WFACTOR = 0.56
 
 def desired_px(w):
     """Font size the widget wants, before the family cap."""
+    if tile_icon(w):            # under an icon: half the height; a value under its caption 0.38 (view.html)
+        cap = bool(tile_caption(w))
+        w = dict(w, h=int(w["h"] * (0.38 if cap else 0.5)), **({"text": ""} if cap else {}))
     pad = int(w.get("pad", 8))
     ih = max(6, w["h"] - 2 * pad)
     iw = max(6, w["w"] - 2 * pad)
@@ -259,6 +265,55 @@ def dim_apply(w, idx, level_expr):
             f"lv_obj_set_x(id({wid}_lbl), -fw_); "
             f"std::string t_ = std::string({wtext_json}) + \" \" + to_string(lv_) + \"%\"; "
             f"lv_label_set_text(id({wid}_lbl), t_.c_str()); lv_label_set_text(id({wid}_lbl2), t_.c_str());")
+
+
+TILE_ICONS = ("bulb", "plug", "thermo", "drop", "fan", "tv", "ac")     # parts/02_layouts.py _TILE_ICONS: icons/tile_<k>.png
+ICON_TYPES = ("toggle", "dimmer", "button", "sensor", "temp")         # the ESP widgets that draw one
+TILE_LIT, TILE_VALUE, TILE_OFF, TILE_CAP = "0xFFD54A", "0x7FC4FF", "0x8A94A6", "0xAAB4C3"   # view.html's colours
+
+
+def tile_icon(w):
+    """The icon an ESP widget draws over its text, or None."""
+    return w.get("icon") if w.get("type") in ICON_TYPES and w.get("icon") in TILE_ICONS else None
+
+
+def tile_caption(w):
+    """A sensor's own text goes under its icon as a caption, the value below it (view.html)."""
+    return str(w.get("text") or "") if tile_icon(w) and w["type"] == "sensor" else ""
+
+
+def cap_glyphs(chars):
+    """A caption font's glyphs: the captions' letters that Roboto has (a glyphset draws no other either)."""
+    return sorted(c for c in chars if c.isprintable() and PAGE_NAME_LETTERS.fullmatch(c))
+
+
+def tile_plan(w, px):
+    """The view's column: the icon (0.36 of the smaller side), the caption, the text in font px, 3 % of the height
+    apart, centred. (icon side, icon top, caption px, caption top, text top), from the widget's top."""
+    s, gap = int(round(min(w["w"], w["h"]) * 0.36)), w["h"] * 0.03
+    cap_px = min(MAXPX["text"], max(10, int(round(w["h"] * 0.12)))) if tile_caption(w) else 0
+    cap_h = cap_px * 1.2 + gap if cap_px else 0
+    top = (w["h"] - s - gap - cap_h - px * 1.17) / 2
+    return s, int(round(top)), cap_px, int(round(top + s + gap)), int(round(top + s + gap + cap_h))
+
+
+def tile_image(A, w, wid, px, pos, ind):
+    """The icon's image line; pos: its place, as LVGL keys. Its first colour: a value's blue, else off."""
+    s = tile_plan(w, px)[0]
+    col = TILE_VALUE if w["type"] in ("sensor", "temp") else TILE_OFF
+    A(f"{ind}- image: {{ id: {wid}_i, {pos}, src: ic_tile_{tile_icon(w)}_{s}, image_recolor: {col},"
+      f" image_recolor_opa: COVER, clickable: false }}")
+
+
+def tile_mid(w, px):
+    """(icon centre, text centre) as offsets from the widget's centre: for the children of a button (align CENTER)."""
+    s, top, _, _, ty = tile_plan(w, px)
+    return int(round(top + s / 2 - w["h"] / 2)), int(round(ty + px * 1.17 / 2 - w["h"] / 2))
+
+
+def tile_recolor(wid, lit):
+    """The handler line that lights the icon while C++ lit is true."""
+    return f"        - lambda: 'lv_obj_set_style_image_recolor(id({wid}_i), lv_color_hex(({lit}) ? {TILE_LIT} : {TILE_OFF}), 0);'"
 
 
 WX_KINDS = ("sun", "moon", "psun", "pmoon", "cloud", "fog", "drizzle", "rain", "snow", "storm")
@@ -1109,6 +1164,7 @@ def generate(name, layout, *, starter=False, service_key=None):
             raise ValueError(f"hw {hw} does not support widget types {bad}")
     text, icons, headers = _gen(name, layout, prof, hw, bool(starter), service_key)
     files = {"main.yaml": text.encode("utf-8"), **{h: (Path(__file__).parent / h).read_bytes() for h in headers}}
+    files.update(fwdesc_files(name, layout, prof, hw, bool(starter)))
     for f in icons:
         p = ICONS_DIR / f
         if not p.is_file():
@@ -1163,6 +1219,7 @@ def _prepare(g):
     check_topics(g.name, g.widgets)
     g.pages = [] if g.starter or len(layout.get("pages") or []) < 2 else layout["pages"]
     g.headers = [RESYNC_H, CACHE_H] if g.pages else [RESYNC_H]      # one page: nothing is shown again, no cache
+    g.fwdesc_csv = fwdesc_csv(prof)
     g.cached = {}                   # topic -> (cache index, pages it fills): _mqtt writes it, _lvgl's on_load reads it
     g.clock_sid = {}                # id(clock/date widget) -> its mqtt_subscribe text sensor
     ids = [p["id"] for p in g.pages]
@@ -1205,6 +1262,7 @@ def _prepare(g):
     for w in g.rm:
         for key in rm_fonts(w):
             g.fonts[key] = font_id(*key)
+    caps = set()
     for w in g.widgets:
         if w["type"] in ("weather", "ac", "remote"):
             continue
@@ -1213,6 +1271,12 @@ def _prepare(g):
         g.extra.setdefault(key, set()).update(str(w.get("text") or "") + str(w.get("suffix") or ""))
         if w["type"] == "date":                                  # the house's date, in whatever language it speaks
             g.extra[key].update(LETTERS)
+        if tile_caption(w):
+            key = ("text", tile_plan(w, fit_px(w))[2])
+            caps.add(key)
+            g.extra.setdefault(key, set()).update(tile_caption(w))
+    g.cap_only = caps - set(g.fonts)          # a size only captions use: fixed texts, so their letters alone
+    g.fonts.update((key, font_id(*key)) for key in caps)
     g.net_txt = {k: wexpr("net_" + k, EN["net_" + k]) for k in ("boot", "wifi", "home")}     # C++: the house's words
 
 
@@ -1227,10 +1291,11 @@ def _head(g):
     A("esphome:")
     A("  name: ${name}")
     A("  friendly_name: ${name}")
-    A(f"  includes: [{', '.join(g.headers)}]")
+    A(f"  includes: [{', '.join(g.headers + [FWDESC_H])}]")
+    A("  on_boot: { priority: -100, then: [lambda: 'fwgen_fwdesc_sync();'] }")     # the description into flash
     if g.starter:
         A("  name_add_mac_suffix: true")
-    A(prof["yaml"].rstrip("\n"))
+    A(fwdesc_esp32(prof["yaml"], g.fwdesc_csv).rstrip("\n"))
     # INFO, not DEBUG: at DEBUG this LVGL build trips the task watchdog
     A("logger: { level: INFO, hardware_uart: %s }" % prof["console"])
 
@@ -1290,6 +1355,8 @@ def _ota_wifi(g):
     A("ota:")
     A("  - platform: esphome")
     A("    password: !secret ota_password")
+    if g.fwdesc_csv:                # the partition table can change over the air (esphome upload --partition-table)
+        A("    allow_partition_access: true")
     A("    on_begin:")
     A("      then:")
     # Flash writes block the main loop, so LVGL never redraws on its own: show the
@@ -1445,11 +1512,13 @@ def _msg_toggle(g, w, st, wid):
         f'            id: {wid}',
         '            state:',
         f'              checked: !lambda \'{cond}\'',
+        *([tile_recolor(wid, f"lv_obj_has_state(id({wid}), LV_STATE_CHECKED)")] if tile_icon(w) else []),
     ])]
 
 
 def _msg_dimmer(g, w, st, wid):
     idx = g.dim_idx[id(w)]
+    lit = [tile_recolor(wid, f"id(g_dim_on{idx}) && id(g_dim_lvl{idx}) > 0")] if tile_icon(w) else []
     done = (f'        - lambda: \'id(g_dim_t{idx}) = 0;'
             f' lv_obj_set_style_bg_opa(id({wid}), LV_OPA_COVER, LV_PART_INDICATOR);\'')
     msgs = [(st, [
@@ -1461,6 +1530,7 @@ def _msg_dimmer(g, w, st, wid):
         f' \'return id(g_dim_on{idx}) ? id(g_dim_lvl{idx}) : 0;\'',
         '        - lambda: |-',
         '            ' + dim_apply(w, idx, f'id(g_dim_lvl{idx})'),
+        *lit,
     ])]
     if w.get("onoff_topic"):
         msgs.append((w["onoff_topic"], [
@@ -1474,12 +1544,13 @@ def _msg_dimmer(g, w, st, wid):
             f' \'return id(g_dim_on{idx}) ? id(g_dim_lvl{idx}) : 0;\'',
             '        - lambda: |-',
             '            ' + dim_apply(w, idx, f'id(g_dim_lvl{idx})'),
+            *lit,
         ]))
     return msgs
 
 
 def _msg_value(g, w, st, wid):
-    pre = w.get("text", "") if w["type"] == "sensor" else ""
+    pre = w.get("text", "") if w["type"] == "sensor" and not tile_icon(w) else ""     # with an icon: the caption
     pre_json = js((pre + " ") if pre else "")
     on_t, off_t = w.get("text_on"), w.get("text_off")
     if on_t or off_t:
@@ -1516,7 +1587,9 @@ def _msg_away(g):
         wid = "w_" + w["id"]
         body.append(f'            {{ char c_ = life_({js(dev)});')
         body.append("              lv_opa_t o_ = c_ == 'o' ? LV_OPA_40 : (c_ == 'w' ? LV_OPA_70 : LV_OPA_COVER);")
-        for obj in ((wid, wid + "_clipa", wid + "_clipb") if w["type"] == "dimmer" else (wid,)):
+        objs = (wid, wid + "_clipa", wid + "_clipb") if w["type"] == "dimmer" else (wid,)
+        objs += (wid + "_i",) * bool(tile_icon(w) and w["type"] != "toggle") + (wid + "_cap",) * bool(tile_caption(w))
+        for obj in objs:
             body.append(f"              lv_obj_set_style_opa(id({obj}), o_, 0);")
         if w["type"] == "dimmer":
             body.append(f"              id(g_dim_off{g.dim_idx[id(w)]}) = c_ == 'o';")
@@ -1724,6 +1797,8 @@ def _fonts(g):
                                  if c not in base and c.isprintable()))
             A(f'  - {{ file: "gfonts://Roboto@500", id: {fid}, size: {px}, bpp: 4,'
               f' glyphs: {js(base + add)} }}')
+        elif (f, px) in g.cap_only and cap_glyphs(extra[(f, px)]):
+            A(f'  - {{ file: "gfonts://Roboto@500", id: {fid}, size: {px}, bpp: 4, glyphs: {js(cap_glyphs(extra[(f, px)]))} }}')
         else:
             A(f'  - {{ file: "gfonts://Roboto@500", id: {fid}, size: {px}, bpp: 4, glyphsets: {glyphsets}, glyphs: ["{DEG}"] }}')
     A('  - { file: "gfonts://Roboto@500", id: f_ota, size: 64, bpp: 4, glyphs: %s }' % js(sorted(set(" .%0123456789AEOT"))))
@@ -1748,6 +1823,10 @@ def _images(g):
     for k in (RM_ICONS if g.rm else ()):
         icons.append(f"ir_{k}.png")
         A(f"  - {{ file: icons/ir_{k}.png, id: ic_ir_{k}, type: RGB565, transparency: alpha_channel }}")
+    tiles = sorted({(tile_icon(w), tile_plan(w, fit_px(w))[0]) for w in g.widgets if tile_icon(w)})
+    for k, s in tiles:              # drawn at its size here: no scaling on the panel
+        A(f"  - {{ file: icons/tile_{k}.png, id: ic_tile_{k}_{s}, resize: {s}x{s}, type: RGB565, transparency: alpha_channel }}")
+    icons.extend(dict.fromkeys(f"tile_{k}.png" for k, _ in tiles))
     A("")
 
 
@@ -1764,11 +1843,18 @@ def _hw_lists(g):
 def _lv_text(g, w, wid, fid, fg, align, px):
     """clock, date, temp, label, sensor: one label whose text a topic sets (or a fixed one)."""
     A, t = g.A, w["type"]
-    _pre = w.get("text", "")
+    _pre = "" if tile_icon(w) else w.get("text", "")
     init = {"clock": "00:00", "date": "", "temp": "--" + w.get("suffix", ""),
             "label": w.get("text", ""),
             "sensor": ((_pre + " ") if _pre else "") + DASH}[t]
     y_lbl = w["y"] + max(0, (w["h"] - int(px * 1.17)) // 2)
+    if tile_icon(w):
+        s, top, cap_px, cap_y, y_lbl = tile_plan(w, px)
+        tile_image(A, w, wid, px, f"x: {w['x'] + (w['w'] - s) // 2}, y: {w['y'] + top}", "        ")
+        if cap_px:
+            A(f"        - label: {{ id: {wid}_cap, x: {w['x']}, y: {w['y'] + cap_y}, width: {w['w']}, text_align: CENTER,"
+              f" text: {js(tile_caption(w))}, text_font: {font_id('text', cap_px)}, text_color: {TILE_CAP} }}")
+        y_lbl += w["y"]
     A("        - label:")
     A(f"            id: {wid}")
     A(f"            x: {w['x']}")
@@ -1796,7 +1882,12 @@ def _lv_toggle(g, w, wid, fid, fg, align, px):
     A("            border_width: 0")
     A("            shadow_width: 0")
     A("            widgets:")
-    A(f"              - label: {{ align: CENTER, text: {js(w.get('text', ''))}, text_font: {fid} }}")
+    if tile_icon(w):
+        iy, ty = tile_mid(w, px)
+        tile_image(A, w, wid, px, f"align: CENTER, y: {iy}", "              ")
+        A(f"              - label: {{ align: CENTER, y: {ty}, text: {js(w.get('text', ''))}, text_font: {fid} }}")
+    else:
+        A(f"              - label: {{ align: CENTER, text: {js(w.get('text', ''))}, text_font: {fid} }}")
     if w.get("cmd_topic"):
         A("            on_click:")
         if w.get("cmd_on") or w.get("cmd_off"):
@@ -1823,7 +1914,12 @@ def _lv_button(g, w, wid, fid, fg, align, px):
     A("            border_width: 0")
     A("            shadow_width: 0")
     A("            widgets:")
-    A(f"              - label: {{ align: CENTER, text: {js(w.get('text', ''))}, text_font: {fid}, text_color: {fg} }}")
+    lbl_y = ""
+    if tile_icon(w):
+        iy, ty = tile_mid(w, px)
+        tile_image(A, w, wid, px, f"align: CENTER, y: {iy}", "              ")
+        lbl_y = f"y: {ty}, "
+    A(f"              - label: {{ align: CENTER, {lbl_y}text: {js(w.get('text', ''))}, text_font: {fid}, text_color: {fg} }}")
     if w.get("cmd_topic"):
         A("            on_click:")
         A(f"              - mqtt.publish: {{ topic: {js(w['cmd_topic'])}, payload: {js(w.get('cmd_payload', ''))} }}")
@@ -1865,12 +1961,17 @@ def _lv_dimmer(g, w, wid, fid, fg, align, px):
         A(f"                  id: {wid}_{lbl}")
         A("                  align: LEFT_MID")
         A("                  x: 0")
+        if tile_icon(w):
+            A(f"                  y: {tile_mid(w, px)[1]}")
         A(f"                  width: {w['w']}")
         A("                  text_align: CENTER")
         A(f"                  text: {init_txt}")
         A(f"                  text_font: {fid}")
         A(f"                  text_color: {col}")
         A("                  clickable: false")
+    if tile_icon(w):
+        s, top = tile_plan(w, px)[:2]
+        tile_image(A, w, wid, px, f"x: {w['x'] + (w['w'] - s) // 2}, y: {w['y'] + top}", "        ")
 
 
 # each widget type's LVGL objects on the main page; weather, ac and remote draw with fonts of their own.
@@ -2207,6 +2308,122 @@ def _touch(g):
         A("          int tx = touch.x, ty = touch.y;")
     for w in g.dimmers:
         _touch_dimmer(g, w)
+
+
+# ---------------------------------------------------------------- fwdesc: the description in flash
+# fwgen's format (its docs/device-description.md, the copy in flash). fwgen_fwdesc.h and fwgen-<size>.csv next to
+# this file are copies of fwgen's tools/fwgen_fwdesc.h and partitions/ (test_panels_fwdesc.py catches drift).
+FWDESC_H = "fwgen_description.h"            # generated: FWGEN_HASH, FWGEN_DESC and the writer
+FWDESC_SIZES = ("2MB", "4MB", "8MB", "16MB")
+_PIN_KEY = re.compile(r"pins?$|^pin_|^(sda|scl)$")
+
+
+def fwdesc_flash(prof):
+    m = re.search(r"^\s+flash_size:\s*(\S+)", prof["yaml"], re.M)
+    return m.group(1).upper() if m else None
+
+
+def fwdesc_csv(prof):
+    """fwgen's partition table for the profile's flash size (next to this file), None for a size without one."""
+    size = fwdesc_flash(prof)
+    return f"fwgen-{size}.csv" if size in FWDESC_SIZES else None
+
+
+def fwdesc_esp32(text, csv):
+    """The profile's YAML with esp32: partitions: <csv> under its flash_size line."""
+    if not csv:
+        return text
+    return re.sub(r"^(\s+)(flash_size:.*)$", lambda m: f"{m.group(1)}{m.group(2)}\n{m.group(1)}partitions: {csv}",
+                  text, count=1, flags=re.M)
+
+
+def _fwdesc_pin(v):
+    if isinstance(v, dict):         # an expander pin: {ch422g: io_ex, number: 1} -> io_ex.1
+        hub = next((str(x) for k, x in v.items() if k not in ("number", "mode", "inverted")), None)
+        return f"{hub}.{v.get('number')}" if hub and "number" in v else _fwdesc_pin(v.get("number"))
+    m = re.fullmatch(r"(?:GPIO)?(\d+)", str(v).strip())
+    return f"GPIO{m.group(1)}" if m else None
+
+
+def _fwdesc_pins(item, pre=""):
+    out = {}
+    for k, v in item.items():
+        if isinstance(v, dict) and _PIN_KEY.search(str(k)) and "number" not in v:
+            out.update(_fwdesc_pins(v, f"{pre}{k}."))      # data_pins: {red: [...], ...}
+        elif _PIN_KEY.search(str(k)) or pre:
+            pin = ",".join(filter(None, map(_fwdesc_pin, v))) if isinstance(v, list) else _fwdesc_pin(v)
+            if pin:
+                out[f"{pre}{k}"] = pin
+    return out
+
+
+def fwdesc_modules(prof):
+    """Parts of the board with their pins, from the profile: display, touch, backlight, expander, buses."""
+    try:
+        doc = yaml.safe_load(prof["yaml"]) or {}
+        doc["touchscreen"] = [yaml.safe_load(prof["touch"])]
+        i2c = yaml.safe_load((prof.get("lists") or {}).get("i2c") or "[]") or []
+    except yaml.YAMLError:
+        return [], {}
+    mods = []
+    for sec, items in doc.items():
+        for it in items if isinstance(items, list) else [items]:
+            if not isinstance(it, dict):
+                continue
+            pins = _fwdesc_pins(it)
+            if pins or "address" in it:
+                mod = {"type": str(it.get("platform") or it.get("model") or sec), "pins": pins}
+                if it.get("id"):
+                    mod["title"] = str(it["id"])
+                if "address" in it:
+                    mod["params"] = {"address": hex(it["address"]) if isinstance(it["address"], int) else str(it["address"])}
+                mods.append(mod)
+    buses = {"i2c": [{"id": b.get("id", "i2c0"), "sda": _fwdesc_pin(b.get("sda")), "scl": _fwdesc_pin(b.get("scl")),
+                      "frequency": str(b.get("frequency", "50kHz"))} for b in i2c]} if i2c else {}
+    return mods, buses
+
+
+def fwdesc_description(name, layout, prof, hw, starter):
+    """The panel's description in fwgen's schema v1 (device, modules, buses) plus "panel": what the layout holds.
+    No build date: the same layout gives the same bytes and hash; a starter build carries the MAC suffix."""
+    widgets = [] if starter else [w for w in layout.get("widgets", []) if w.get("type") not in ("camera", "voice")]
+    kinds = {}
+    for w in widgets:
+        kinds[w["type"]] = kinds.get(w["type"], 0) + 1
+    dev = {"name": name, "friendly": str(layout.get("title") or name), "chip": str(prof.get("chip") or "").lower(),
+           "flash_size": fwdesc_flash(prof),
+           "board": {"id": f"house-{hw}", "kind": "house", "physical": True, "label": prof["label"]}}
+    dev.update({"mac_suffix": True} if starter else {"topic_prefix": name})
+    mods, buses = fwdesc_modules(prof)
+    pages = 0 if starter else max(1, len(layout.get("pages") or []))
+    desc = {"schema": 1, "device": dev, "modules": mods, "buses": buses, "entities": [],
+            "panel": {"hw": hw, "w": layout.get("w"), "h": layout.get("h"), "rotation": layout.get("rotation", prof.get("rotation", 0)),
+                      "pages": pages, "widgets": dict(sorted(kinds.items())), "widget_count": len(widgets),
+                      "partitions": fwdesc_csv(prof)},
+            "build": {}}
+    raw = json.dumps(desc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    desc["build"] = {"hash": hashlib.sha256(raw).hexdigest()[:12]}     # fwgen's canonical_hash, no date
+    return desc
+
+
+def fwdesc_files(name, layout, prof, hw, starter):
+    """{FWDESC_H: header, fwgen-<size>.csv: table}: as fwgen's describe.header(desc, fwdesc=True)."""
+    desc = fwdesc_description(name, layout, prof, hw, starter)
+    raw = json.dumps(desc, ensure_ascii=False, separators=(",", ":"))
+    if len(raw.encode("utf-8")) > 2048:     # fwgen's payload(): the gzip+base64 wrapper above 2 KB
+        z = base64.b64encode(gzip.compress(raw.encode("utf-8"), mtime=0)).decode()
+        raw = json.dumps({"enc": "gzip+base64", "data": z}, separators=(",", ":"))
+    if ")FWGEN\"" in raw:
+        raise ValueError("panel title must not contain )FWGEN\"")
+    head = ("// Generated by the panels gen.py. Device description (fwgen schema v1), kept in flash by the writer below\n"
+            "#pragma once\n"
+            f'static const char FWGEN_HASH[] = "{desc["build"]["hash"]}";\n'
+            f'static const char FWGEN_DESC[] = R"FWGEN({raw})FWGEN";\n')
+    out = {FWDESC_H: (head + (HERE / "fwgen_fwdesc.h").read_text(encoding="utf-8")).encode("utf-8")}
+    csv = fwdesc_csv(prof)
+    if csv:
+        out[csv] = (HERE / csv).read_bytes()
+    return out
 
 
 def main(argv=None):

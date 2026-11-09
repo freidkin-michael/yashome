@@ -13,6 +13,7 @@ import queue
 import re
 import secrets
 import socket
+import statistics
 import subprocess
 import sys
 import threading
@@ -36,6 +37,14 @@ HOLD_LIMIT_S = 900
 FLASH_MAX_PCT, RAM_MAX_PCT = 95, 60   # of the app partition, of static RAM: 3 pages on the 3.5 in screen use 20 and 35
 HEAP_LOW_B, BLOCK_LOW_B = 32768, 16384    # the tightest panel idles at 98 KB free, 52 KB in one block (05.11)
 HEAP_LOW_S, HEAP_FRESH_S = 120, 120   # low this long before Health says so; older than this a reading says nothing
+# A build's memory: the median of heap_free and heap_block over a panel's first BUILD_WINDOW_S of uptime (LVGL allocates as
+# the pages are first drawn), at least BUILD_MIN_N readings; a reboot starts the window again. Compared with the build
+# before it: less free memory by more than BUILD_DROP_FREE, or a largest block smaller by more than BUILD_DROP_BLOCK, is a
+# warn. A first build (none before it) must keep twice the floor (2 x HEAP_LOW_B / BLOCK_LOW_B): its proof on the wall.
+# 2 pages cost about 1 % heap and 4 % block on the 3.5 in screen (07.11), so these are real regressions, not noise.
+BUILD_WINDOW_S, BUILD_MIN_N = 600, 3
+BUILD_DROP_FREE, BUILD_DROP_BLOCK = 0.25, 0.33
+BUILDS = core.plugin_state_file("panels", "heap_builds.json")
 JOBS = core.plugin_state_file("panels", "jobs.json")
 _STATE_KEYS = {"state_topic", "onoff_topic", "temp_state", "mode_state", "fan_state", "room_state", "power_state"}
 ESP_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,22}[a-z0-9])?")
@@ -44,6 +53,68 @@ _lock = threading.Lock()
 _new: dict = {}
 _ips: dict = {}
 _heap: dict = {}
+_win: dict = {}                       # panel -> {build, up, free: [], block: []}: the readings of its current window
+
+
+def _load_builds() -> dict:
+    """{panel: {"cur": {build, free, block}, "prev": {...}}}: the last two builds' memory, kept over a restart."""
+    try:
+        d = json.loads(BUILDS.read_text())
+    except (OSError, ValueError):
+        return {}
+    ok = lambda b: isinstance(b, dict) and isinstance(b.get("build"), str) and all(        # noqa: E731
+        isinstance(b.get(k), (int, float)) and not isinstance(b.get(k), bool) and b[k] >= 0 for k in ("free", "block"))
+    return {n: {k: v[k] for k in ("cur", "prev") if ok(v.get(k))} for n, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+
+
+_builds: dict = _load_builds()
+
+
+def _build_id(name: str) -> str:
+    """The firmware the panel runs: the house's last finished flash of it (its job id), else the one measured before
+    (a flash by USB or before this was kept looks like the same build), else "unknown"."""
+    rec = _jobs.get(name) or {}
+    if rec.get("phase") == "done" and isinstance(rec.get("id"), str):
+        return rec["id"]
+    return ((_builds.get(name) or {}).get("cur") or {}).get("build") or "unknown"
+
+
+def _uptime_reading(name: str, payload: bytes):
+    """A reboot (uptime back down) starts the build's window again; past BUILD_WINDOW_S the window is closed. While the
+    house flashes the panel (safe mode, upload, its reboot) there is no window: its boots are not the new build's yet."""
+    try:
+        up = float(payload)
+    except (TypeError, ValueError):
+        return
+    if not math.isfinite(up) or up < 0:
+        return
+    with _lock:
+        if _busy(name):
+            _win.pop(name, None)
+            return
+        w = _win.get(name)
+        if w is None or up < w["up"]:
+            w = _win[name] = {"up": up, "free": [], "block": []}
+        w["up"] = up
+        _close_window(name, w)
+
+
+def _close_window(name: str, w: dict):
+    """Past BUILD_WINDOW_S of uptime with enough readings: that build's memory (once per build). Caller holds _lock."""
+    if w.get("closed") or w["up"] < BUILD_WINDOW_S or min(len(w["free"]), len(w["block"])) < BUILD_MIN_N:
+        return
+    w["closed"] = True
+    w["build"] = _build_id(name)          # at the close, not the open: the job says "done" a little after the new firmware boots
+    b = _builds.setdefault(name, {})
+    if (b.get("cur") or {}).get("build") == w["build"]:
+        return                                           # measured already (a reboot later in that build's life)
+    if b.get("cur"):
+        b["prev"] = b["cur"]
+    b["cur"] = {"build": w["build"], "free": statistics.median(w["free"]), "block": statistics.median(w["block"])}
+    try:
+        core.atomic_json_dump(BUILDS, _builds, indent=1)
+    except OSError as e:
+        core.log.warning(f"[panels] {BUILDS.name}: {e.strerror}")
 
 
 def _load_jobs() -> dict:
@@ -85,6 +156,9 @@ def _heap_reading(name: str, key: str, payload: bytes):
     if not math.isfinite(v):
         return
     with _lock:
+        w = _win.get(name)
+        if w is not None and not w.get("closed") and w["up"] < BUILD_WINDOW_S:
+            w["free" if key == "heap_free" else "block"].append(v)      # a window that began after a boot, still open
         h = _heap.setdefault(name, {"low": None})
         h[key], h["seen"] = v, time.time()
         if h.get("heap_free", HEAP_LOW_B) >= HEAP_LOW_B and h.get("heap_block", BLOCK_LOW_B) >= BLOCK_LOW_B:
@@ -121,6 +195,8 @@ def _on_mqtt(parts, payload, retain):
                 _ips.pop(parts[1], None)
     elif len(parts) == 3 and parts[2] in ("heap_free", "heap_block") and parts[1] in P._layouts and not retain:
         _heap_reading(parts[1], parts[2], payload)
+    elif len(parts) == 3 and parts[2] == "uptime" and parts[1] in P._layouts and not retain:
+        _uptime_reading(parts[1], payload)
     elif len(parts) == 5 and parts[2] == "cmd" and not retain:
         name, dev, code = parts[1], parts[3], parts[4]
         if (dev, code) not in allowed_commands(name):
@@ -129,7 +205,7 @@ def _on_mqtt(parts, payload, retain):
         core.mqtt_command(dev, code, payload, "/".join(parts))
 
 
-core.MQTT_SUBSCRIPTIONS.extend(["panel/_new/+", "panel/+/ip", "panel/+/cmd/+/+", "panel/+/heap_free", "panel/+/heap_block"])
+core.MQTT_SUBSCRIPTIONS.extend(["panel/_new/+", "panel/+/ip", "panel/+/cmd/+/+", "panel/+/heap_free", "panel/+/heap_block", "panel/+/uptime"])
 # its handler is the panels plug-in's one for panel/ (__init__._voice_cmd), which passes these topics on
 
 
@@ -784,6 +860,20 @@ def _health():
             rows.append(core.health_row(f"panel-heap:{name}", "warn", "Panel {0}", "free memory is low: {1} KB, largest block {2} KB",
                                         "Take widgets or a page off this panel and flash it",
                                         (name, round(h.get("heap_free", 0) / 1024), round(h.get("heap_block", 0) / 1024))))
+    for name, b in list(_builds.items()):
+        cur, prev, kb = b.get("cur"), b.get("prev"), lambda v: round(v / 1024)        # noqa: E731
+        if name not in P._layouts or not cur:
+            continue
+        if prev and (cur["free"] < prev["free"] * (1 - BUILD_DROP_FREE) or cur["block"] < prev["block"] * (1 - BUILD_DROP_BLOCK)):
+            rows.append(core.health_row(f"panel-build:{name}", "warn", "Panel {0}",
+                                        "its new firmware left less memory: {1} KB free (was {2}), largest block {3} KB (was {4})",
+                                        "Take widgets or a page off this panel and flash it, or flash the layout before",
+                                        (name, kb(cur["free"]), kb(prev["free"]), kb(cur["block"]), kb(prev["block"]))))
+        elif not prev and (cur["free"] < 2 * HEAP_LOW_B or cur["block"] < 2 * BLOCK_LOW_B):
+            rows.append(core.health_row(f"panel-build:{name}", "warn", "Panel {0}",
+                                        "its first measured firmware has {1} KB free, largest block {2} KB: under twice the floor ({3} KB, {4} KB)",
+                                        "Take widgets or a page off this panel and flash it",
+                                        (name, kb(cur["free"]), kb(cur["block"]), kb(2 * HEAP_LOW_B), kb(2 * BLOCK_LOW_B))))
     return rows
 
 

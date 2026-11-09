@@ -25,7 +25,8 @@ _KNOB_MAX_ROWS = 4
 _WIDGET_TYPES = {"clock", "date", "temp", "label", "toggle", "dimmer", "button", "sensor",
                  "camera", "voice", "climate", "weather", "ac", "remote", "touchmouse"}
 _ANDROID_ONLY = {"camera", "voice", "touchmouse"}
-_TILE_ICONS = {"bulb", "plug", "thermo", "drop", "fan", "tv", "ac"}   # an Android tile's icon (view.html TILE_ICONS)
+_TILE_ICONS = {"bulb", "plug", "thermo", "drop", "fan", "tv", "ac"}   # a tile's icon (widgets.js TILE_ICONS)
+_ESP_ICON_TYPES = {"toggle", "dimmer", "button", "sensor", "temp"}     # the ESP widgets that draw one (gen.py ICON_TYPES)
 _LEGACY_TYPES = {"temp"}     # an older name: the builder turns it into "sensor" when it loads a layout; valid, never offered
 LAYOUT_CHECKS: list = []     # fn(name, body) before a layout is stored: a deployment's own limits (the public demo's)
 BUILDER_LIMITS: dict = {}    # what the builder offers: {"hide": [element ids], "only": a panel, "notice": text}; empty = all
@@ -197,8 +198,10 @@ def _check_widget(w, hw: str, allowed_cmd: set):
         if isinstance(w.get(k), bool) or not isinstance(w.get(k), (int, float)) or not math.isfinite(w[k]) \
                 or not -10000 <= w[k] <= 100000:
             raise HTTPException(400, f"widget {wid} missing numeric '{k}' (-10000..100000)")
-    if w.get("icon") is not None and (w["icon"] not in _TILE_ICONS or hw != "android"):
-        raise HTTPException(400, f"widget {wid}: icon is one of {', '.join(sorted(_TILE_ICONS))}, on Android panels")
+    if w.get("icon") is not None and (w["icon"] not in _TILE_ICONS or hw in _KNOB_HWS
+                                      or (hw != "android" and wtype not in _ESP_ICON_TYPES)):
+        raise HTTPException(400, f"widget {wid}: icon is one of {', '.join(sorted(_TILE_ICONS))}; on an ESP screen only on a"
+                                 f" {', '.join(sorted(_ESP_ICON_TYPES))}, none on the knob")
     for k in ("bg", "fg", "accent"):
         v = w.get(k)
         if v is not None and not (isinstance(v, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", v)):

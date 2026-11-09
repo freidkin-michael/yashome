@@ -563,6 +563,17 @@ function dimPercent(w, raw, devices) {
   if (c && typeof c.max === 'number') { const lo = c.min || 0; return Math.max(0, Math.min(100, Math.round((n - lo) / ((c.max - lo) || 1) * 100))); }
   return Math.round(n);
 }
+// a tile's icon (parts/02_layouts.py _TILE_ICONS): 24-unit paths in the tile's state colour; make_icons.py
+// draws the ESP panels' tile_<name>.png from them
+const TILE_ICONS = {
+  "bulb": "<path fill=\"currentColor\" d=\"M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2zm-3 18h6v1a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-1z\"/>",
+  "plug": "<path fill=\"currentColor\" d=\"M9 2v5H7v4a5 5 0 0 0 4 4.9V22h2v-6.1A5 5 0 0 0 17 11V7h-2V2h-2v5h-2V2H9z\"/>",
+  "thermo": "<path fill=\"currentColor\" d=\"M12 2a3 3 0 0 0-3 3v9.3a5 5 0 1 0 6 0V5a3 3 0 0 0-3-3zm0 2a1 1 0 0 1 1 1v10.4l.4.3a3 3 0 1 1-2.8 0l.4-.3V5a1 1 0 0 1 1-1z\"/>",
+  "drop": "<path fill=\"currentColor\" d=\"M12 2s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11z\"/>",
+  "fan": "<path fill=\"currentColor\" d=\"M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm1-9c3 0 4 2.5 3 5l-2.4 3.2A2 2 0 0 0 13 10V2zm9 11c0 3-2.5 4-5 3l-3.2-2.4c.1-.2.2-.4.2-.6h8zm-11 9c-3 0-4-2.5-3-5l2.4-3.2c.2.1.4.2.6.2v8zM2 11c0-3 2.5-4 5-3l3.2 2.4c-.1.2-.2.4-.2.6H2z\"/>",
+  "tv": "<path fill=\"currentColor\" d=\"M3 5h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v2H7v-2h3v-2H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v9h16V7H4z\"/>",
+  "ac": "<path fill=\"currentColor\" d=\"M3 5h18a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm2 4v1h14V9H5zm1 7h2v4H6v-4zm5 0h2v5h-2v-5zm5 0h2v4h-2v-4z\"/>"
+ };
 const irIconSets = () => IR_ICON_SETS.map(([g, ks]) => [g, ks.filter(k => IR_ICON[k])]);
-window.PW = {dimPercent, irKey, irGroup, irVisible, irIconSets, wxHtml, wxMode, wxFs, wxSvg, wxKind, acMarkup, acApply, acSlide, acFs, acIcon, irIcon, remoteHtml, rmHtml, rmFs, rmMin, rmPress, sampleWeather, SAMPLE_AC};
+window.PW = {TILE_ICONS, dimPercent, irKey, irGroup, irVisible, irIconSets, wxHtml, wxMode, wxFs, wxSvg, wxKind, acMarkup, acApply, acSlide, acFs, acIcon, irIcon, remoteHtml, rmHtml, rmFs, rmMin, rmPress, sampleWeather, SAMPLE_AC};
 })();

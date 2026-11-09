@@ -1,6 +1,6 @@
-"""The panel builder's Icon field (the sweep's house, a real page): an ESP screen takes no icon, so the field is not
-offered there and a layout that still carries one saves without it, while an Android panel keeps its icon; after a
-refused Save a real click on the header's Undo steps back and takes the stale error away, and Save passes again."""
+"""The panel builder's Icon field (the sweep's house, a real page): an ESP screen's sensor offers it and keeps the icon
+on Save, as an Android panel does; after a Save the server refuses (a bad colour) a real click on the header's Undo
+steps back and takes the stale error away, and Save passes again."""
 import asyncio
 import json
 import pathlib
@@ -29,7 +29,7 @@ STATE = """JSON.stringify((() => { const w = layout.find(x => x.id === '%s') || 
           err: s.style.color === 'rgb(255, 107, 107)', depth: undoStack.length}; })())""" % WID
 PICK = """(() => { const f = document.getElementById('picon'); f.value = 'thermo'; f.dispatchEvent(new Event('change', {bubbles: true}));
   return '{}'; })()"""
-CARRY = """(() => { cur().icon = 'thermo'; commit(); return '{}'; })()"""                 # as a session from before this check left it
+CARRY = """(() => { cur().icon = 'thermo'; commit(); return '{}'; })()"""                 # set as the field would
 BAD = """(() => { cur().bg = 'red'; render(); commit(); return '{}'; })()"""             # any change the server refuses
 STORED = """(async () => JSON.stringify((await api('GET', '/api/panels/' + curPanel + '/layout')).widgets.find(w => w.id === '%s')))()""" % WID
 
@@ -101,14 +101,14 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
 
 
 @pytest.mark.skipif(CHROME is None, reason="no Chrome here")
-def test_an_esp_panel_takes_no_icon_and_undo_clears_a_refused_save(monkeypatch):
+def test_an_esp_sensor_keeps_its_icon_and_undo_clears_a_refused_save(monkeypatch):
     sys.path.insert(0, str(ROOT / "tests"))
     import ui_sweep
     monkeypatch.setattr(ui_sweep, "_cdp", _run)
     r = ui_sweep.sweep()
-    assert r["esp_ready"] and r["esp"]["sel"] == WID and r["esp"]["shown"] is False, r          # no Icon field on an ESP panel
-    assert r["carried"]["err"] is False and r["carried"]["status"].startswith("\u2713"), r     # one Save, no icon sent
-    assert "icon" not in r["carried_stored"], r
+    assert r["esp_ready"] and r["esp"]["sel"] == WID and r["esp"]["shown"] is True, r           # an ESP sensor draws an icon
+    assert r["carried"]["err"] is False and r["carried"]["status"].startswith("\u2713"), r     # one Save, the icon kept
+    assert r["carried_stored"].get("icon") == "thermo", r
     assert r["refused"]["err"] is True and r["refused"]["depth"] > 0, r
     u = r["undone"]
     assert u["bg"] is None and u["depth"] == r["refused"]["depth"] - 1 and u["status"] == "", r

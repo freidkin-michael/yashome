@@ -65,6 +65,10 @@
   .w .lbl { white-space:nowrap; overflow:hidden; padding:0; pointer-events:none; font-family:Roboto,system-ui,sans-serif;
             line-height:1.25; position:relative; z-index:1; }
   .w .fill { position:absolute; left:0; bottom:0; height:100%; opacity:.9; pointer-events:none; }
+  /* a widget with an icon: the icon over its text, as the panel view draws it */
+  .w.withicon { flex-direction:column; gap:3%; }
+  .w .ticon { position:relative; z-index:1; flex:none; pointer-events:none; } .w .ticon svg { display:block; width:100%; height:100%; }
+  .w .tcap { position:relative; z-index:1; color:#AAB4C3; white-space:nowrap; line-height:1.2; pointer-events:none; }
   .w .handle { position:absolute; right:0; bottom:0; width:14px; height:14px; background:var(--acc2); cursor:nwse-resize; border-top-left-radius:4px; z-index:2; }
   .props { width:330px; flex:none; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
   .props.hidden { display:none; }
@@ -708,6 +712,9 @@ let HW_LIST = [];          // /api/panels/hw: {hw,label,kind,w,h,can}
 let CAMS = [];             // /api/cameras: {id,name} -- all cameras of the home for the Camera widget
 let pendingHw = {};        // hw of panels created here and not saved yet -> goes into the first PUT
 function hwEntry(hw){ return HW_LIST.find(h => h.hw === hw); }
+// gen.py ICON_TYPES: the ESP widgets that draw an icon; an Android tile draws one on any widget, the knob none
+const ESP_ICON_TYPES = ['toggle','dimmer','button','sensor','temp'];
+function iconHere(w, hw){ return hw==='android' || (!isKnob() && ESP_ICON_TYPES.includes(w.type)); }
 function isKnob(){ const e = hwEntry(panelHw[curPanel]); return e ? e.kind === 'list' : panelHw[curPanel] === KNOB_HW; }
 const TIPS_CANVAS = () => T('New widget is "Text"; pick the type on the right.') + '<hr>'
   + [T('Drag to move, corner to resize'), T('Click a selected widget again: the one under it'), T('Arrows: 1 px, with Shift: one grid step'), T('Ctrl+D: duplicate'),
@@ -782,9 +789,9 @@ function curTitle(){ const v=(document.getElementById('panelTitle').value||'').t
 function curRotation(){ const v=document.getElementById('panelRot').value; return v===''?undefined:+v; }
 function layoutBody(){
   if(isKnob()) layout.forEach((w,i)=>{ w.x=0; w.y=34+44*i; w.w=240; w.h=40; });
-  // an icon is drawn by Android tiles only and the server refuses it elsewhere: it never goes to another screen
-  const android=(pendingHw[curPanel]||panelHw[curPanel])==='android';
-  const widgets=android ? layout : layout.map(w=>{ if(w.icon==null) return w; const c={...w}; delete c.icon; return c; });
+  // an icon goes only where the panel draws it (the server refuses it elsewhere)
+  const hw=pendingHw[curPanel]||panelHw[curPanel];
+  const widgets=layout.map(w=>{ if(w.icon==null || iconHere(w, hw)) return w; const c={...w}; delete c.icon; return c; });
   const o={w:curW,h:curH,widgets,pages,title:curTitle()};
   if(pendingHw[curPanel]) o.hw=pendingHw[curPanel]; const r=curRotation(); if(r!==undefined) o.rotation=r;
   if(panelHw[curPanel]==='android'){ const v=document.getElementById('barTm').value; o.bar = v ? [{type:'touchmouse', receiver:v}] : []; }
@@ -1069,7 +1076,19 @@ function render(){
       if(w.type==='ac') PW.acApply(pv, sw, PW.SAMPLE_AC, false);
       el.appendChild(pv);
     } else {
-    lbl.textContent = previewText(w);
+    const ic = iconHere(w, panelHw[curPanel]) && PW.TILE_ICONS[w.icon], capd = ic && w.type==='sensor' && w.text;
+    if(ic){                                  // as view.html: the icon over the text, lit while the tile is on
+      el.classList.add('withicon'); el.style.borderRadius='12px';
+      const i=document.createElement('div'), s=Math.round(Math.min(w.h, w.w)*0.36*SCALE), dv=liveVal(w);
+      i.className='ticon'; i.style.width=i.style.height=s+'px';
+      i.style.color = tOn || (w.type==='dimmer' && (dv==null || +dv>0)) ? '#FFD54A' : w.type==='sensor' ? '#7FC4FF' : '#8A94A6';
+      i.innerHTML='<svg viewBox="0 0 24 24">'+ic+'</svg>';
+      el.appendChild(i);
+      if(capd){ const c=document.createElement('div'); c.className='tcap'; c.textContent=w.text;
+                c.style.fontSize=(Math.max(10, Math.round(w.h*0.12))*SCALE)+'px'; el.appendChild(c); }
+      lbl.style.fontSize = (fontPx({...w, h:w.h*(capd?0.38:0.5), text:capd?'':w.text})*SCALE)+'px';
+    }
+    lbl.textContent = previewText(capd ? {...w, text:''} : w);
     el.appendChild(lbl);
     }
     const h=document.createElement('div'); h.className='handle'; el.appendChild(h);
@@ -1244,7 +1263,7 @@ function syncProps(){
   ppad.value=(w.pad!=null?w.pad:8);
   pbg.value=w.bg||'#232a36'; pfg.value=w.fg||'#ffffff'; paccent.value=w.accent||'#177a75';
   document.getElementById('picon').value=w.icon||'';
-  document.getElementById('piconRow').style.display = panelHw[curPanel]==='android' ? '' : 'none';
+  document.getElementById('piconRow').style.display = iconHere(w, panelHw[curPanel]) ? '' : 'none';
   pstate.value=w.state_topic||''; pcmd.value=w.cmd_topic||''; pcmdp.value=w.cmd_payload||''; pdim.value=w.dim_topic||''; psuffix.value=w.suffix||'';
   // device dropdown: match state/cmd topic back to a device id, and offer only the
   // devices this widget type can drive (keeping an already-bound one regardless)
@@ -1295,7 +1314,7 @@ pfit.onchange=()=>{ const w=cur(); if(w){ w.fit=pfit.checked; psize.disabled=pfi
 psize.oninput=()=>{ const w=cur(); if(!w) return; const mx=FONT_MAX(w); let v=+psize.value; if(v>mx){ v=mx; psize.value=mx; } if(v>0) w.size=v; else delete w.size; render(); };
 ppad.oninput=()=>{ const w=cur(); if(w){ w.pad=Math.max(0,+ppad.value||0); render(); } };
 palign.onchange=()=>{ const w=cur(); if(w){ w.align=palign.value; render(); } };
-document.getElementById('picon').onchange=()=>{ const w=cur(); if(!w) return; const v=document.getElementById('picon').value; if(v) w.icon=v; else delete w.icon; render(); };   // shown on Android panels only (syncProps)
+document.getElementById('picon').onchange=()=>{ const w=cur(); if(!w) return; const v=document.getElementById('picon').value; if(v) w.icon=v; else delete w.icon; render(); };   // shown where the panel draws it (syncProps)
 pbg.oninput=()=>{ const w=cur(); if(w){ w.bg=pbg.value; render(); } };
 document.getElementById('pbgClr').onclick=()=>{ const w=cur(); if(w){ delete w.bg; render(); } };
 pfg.oninput=()=>{ const w=cur(); if(w){ w.fg=pfg.value; render(); } };

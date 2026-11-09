@@ -42,6 +42,8 @@ def cases():
     lone["widgets"] = [dict(w, onoff_topic=None) if w["type"] == "dimmer" else w for w in lone["widgets"]]
     lone["widgets"] = [{k: v for k, v in w.items() if v is not None} for w in lone["widgets"]]
     out[f"{hw}.dimmer_without_onoff"] = (tg.NAME, lone, {})
+    out[f"{hw}.icons"] = (tg.NAME, tg.with_icons(tg.layout(hw)), {})
+    out["waveshare7.pages_icons"] = (tg.NAME, tg.with_icons(tg.two_pages()), {"service_key": "k" * 32})
     for kinds in (("toggle",), ("dimmer",), ("climate",), ("toggle", "dimmer", "climate", "dimmer")):
         out["knob." + "-".join(kinds)] = (tk.NAME, tk.knob([tk.row(k, i) for i, k in enumerate(kinds)]), {})
     out["knob.starter"] = (tk.NAME, {"hw": "knob128", "widgets": []}, {"starter": True})

@@ -7,13 +7,17 @@ ac_*  AC tile buttons, white shapes on alpha, 64x64: cool = snowflake,
 ir_*  IR remote keys, white on alpha, 64x64, from 24-unit paths; the panel
       recolours them (image_recolor), dot = the four colour keys.
 wx_*  weather, 10 kinds, 96x96 in colour.
+tile_* a tile's icon, white on alpha, 64x64, from the 24-unit SVG paths of
+      PW.TILE_ICONS in ../static/widgets.js (the shapes the Android view draws).
 Usage: make_icons.py [outdir]   (default: icons/ next to this script)
 """
+import json
 import math
 import os
+import re
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 S = 4
 W = (255, 255, 255, 255)
@@ -140,19 +144,21 @@ def ir_font(px):
 
 
 def speaker(d):
-    poly(d, [(4, 10), (4, 14), (7, 14), (11, 17), (11, 7), (7, 10)])
+    poly(d, [(3, 9), (3, 15), (7, 15), (12, 19), (12, 5), (7, 9)])
 
 
+# volume keys: a big speaker and a thick sign; sound-wave arcs fall apart into dots at the
+# ~20 px a small panel scales these 64 px icons down to, and 1 vs 2 waves cannot be told apart
 def vol_up(d):
-    speaker(d); arc(d, 15, 12, 3.5, -46, 46); arc(d, 17.5, 12, 7, -46, 46)
+    speaker(d); ir_line(d, [(15, 12), (21.5, 12)], w=3); ir_line(d, [(18.25, 8.75), (18.25, 15.25)], w=3)
 
 
 def vol_down(d):
-    speaker(d); arc(d, 15, 12, 3.5, -46, 46)
+    speaker(d); ir_line(d, [(15, 12), (21.5, 12)], w=3)
 
 
 def mute(d):
-    speaker(d); ir_line(d, [(15, 9), (21, 15)]); ir_line(d, [(21, 9), (15, 15)])
+    speaker(d); ir_line(d, [(15, 9), (21, 15)], w=3); ir_line(d, [(21, 9), (15, 15)], w=3)
 
 
 def chevron(d, up):
@@ -356,6 +362,111 @@ def wx_draw(kind):
 WX_KINDS = ("sun", "moon", "psun", "pmoon", "cloud", "fog", "drizzle", "rain", "snow", "storm")
 
 
+TILE_N = 64 * S
+
+
+def tile_paths():
+    """{name: SVG path data} of PW.TILE_ICONS in widgets.js."""
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "static", "widgets.js"), encoding="utf-8").read()
+    block = json.loads(re.search(r"const TILE_ICONS = (\{.*?\n *\});", src, re.S).group(1))
+    return {k: re.search(r' d="([^"]+)"', v).group(1) for k, v in block.items()}
+
+
+def arc_pts(x1, y1, rx, ry, phi, large, sweep, x2, y2, n=24):
+    """An SVG elliptical arc as n points, by the SVG spec's endpoint to centre conversion (F.6.5)."""
+    if (x1, y1) == (x2, y2):
+        return []
+    if not rx or not ry:
+        return [(x2, y2)]
+    c, s = math.cos(math.radians(phi)), math.sin(math.radians(phi))
+    dx, dy = (x1 - x2) / 2, (y1 - y2) / 2
+    xp, yp = c * dx + s * dy, -s * dx + c * dy
+    rx, ry = abs(rx), abs(ry)
+    lam = xp * xp / (rx * rx) + yp * yp / (ry * ry)
+    if lam > 1:
+        rx, ry = rx * math.sqrt(lam), ry * math.sqrt(lam)
+    k = math.sqrt(max(0.0, rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp) / (rx * rx * yp * yp + ry * ry * xp * xp))
+    k = -k if large == sweep else k
+    cxp, cyp = k * rx * yp / ry, -k * ry * xp / rx
+    cx, cy = c * cxp - s * cyp + (x1 + x2) / 2, s * cxp + c * cyp + (y1 + y2) / 2
+    a1 = math.atan2((yp - cyp) / ry, (xp - cxp) / rx)
+    da = math.atan2((-yp - cyp) / ry, (-xp - cxp) / rx) - a1
+    if sweep and da < 0:
+        da += 2 * math.pi
+    elif not sweep and da > 0:
+        da -= 2 * math.pi
+    out = []
+    for i in range(1, n + 1):
+        a = a1 + da * i / n
+        out.append((cx + c * rx * math.cos(a) - s * ry * math.sin(a), cy + s * rx * math.cos(a) + c * ry * math.sin(a)))
+    return out
+
+
+def path_polys(d):
+    """SVG path data (M L H V C S A Z, absolute or relative) as closed polygons in path units; a curve as 24 points."""
+    toks = re.findall(r"[MmLlHhVvCcSsAaZz]|-?(?:\d+\.?\d*|\.\d+)", d)
+    polys, cur, i, cmd, last = [], [], 0, "M", None
+    x = y = sx = sy = 0.0
+
+    def num():
+        nonlocal i
+        i += 1
+        return float(toks[i - 1])
+    while i < len(toks):
+        if toks[i].isalpha():
+            cmd = toks[i]
+            i += 1
+            if cmd in "Zz":
+                polys += [cur] * bool(cur)
+                cur, x, y = [], sx, sy
+                continue
+        ox, oy, c = (x, y, cmd.upper()) if cmd.islower() else (0.0, 0.0, cmd)
+        prev, last = last, None
+        if c == "M":
+            polys += [cur] * bool(cur)
+            x, y = ox + num(), oy + num()
+            sx, sy, cur = x, y, [(x, y)]
+            cmd = "l" if cmd == "m" else "L"
+        elif c == "L":
+            x, y = ox + num(), oy + num()
+            cur.append((x, y))
+        elif c == "H":
+            x = ox + num()
+            cur.append((x, y))
+        elif c == "V":
+            y = oy + num()
+            cur.append((x, y))
+        elif c in "CS":
+            p = [(ox + num(), oy + num()) for _ in range(3 if c == "C" else 2)]
+            if c == "S":             # the first control point: the last one reflected, or the current point
+                p.insert(0, (2 * x - prev[0], 2 * y - prev[1]) if prev else (x, y))
+            for n in range(1, 25):
+                t, u = n / 24, 1 - n / 24
+                cur.append(tuple(u ** 3 * a + 3 * u * u * t * b + 3 * u * t * t * e + t ** 3 * f
+                                 for a, b, e, f in zip((x, y), p[0], p[1], p[2])))
+            x, y, last = p[2][0], p[2][1], p[1]
+        elif c == "A":
+            rx, ry, phi, large, sweep = (num() for _ in range(5))
+            ex, ey = ox + num(), oy + num()
+            cur += arc_pts(x, y, rx, ry, phi, large, sweep, ex, ey)
+            x, y = ex, ey
+        else:
+            raise ValueError(f"path command {cmd} is not drawn")
+    return polys + [cur] * bool(cur)
+
+
+def tile_draw(d):
+    """One tile icon: the subpaths filled even-odd (a subpath inside another is a hole), white on alpha."""
+    mask, k = Image.new("1", (TILE_N, TILE_N), 0), TILE_N / 24
+    for p in path_polys(d):
+        m = Image.new("1", mask.size, 0)
+        ImageDraw.Draw(m).polygon([(x * k, y * k) for x, y in p], fill=1)
+        mask = ImageChops.logical_xor(mask, m)
+    im = Image.new("RGBA", mask.size, (255, 255, 255, 0))
+    im.putalpha(mask.convert("L"))
+    return im.resize((64, 64), Image.LANCZOS)
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
     os.makedirs(out, exist_ok=True)
@@ -366,7 +477,10 @@ def main():
             im.resize((64, 64), Image.LANCZOS).save(os.path.join(out, f"{prefix}_{k}.png"), optimize=True)
     for k in WX_KINDS:
         wx_draw(k).save(os.path.join(out, f"wx_{k}.png"), optimize=True)
-    print("icons:", len(AC_KINDS) + len(IR_KINDS) + len(WX_KINDS), "->", out)
+    tiles = tile_paths()
+    for k, d in tiles.items():
+        tile_draw(d).save(os.path.join(out, f"tile_{k}.png"), optimize=True)
+    print("icons:", len(AC_KINDS) + len(IR_KINDS) + len(WX_KINDS) + len(tiles), "->", out)
 
 
 if __name__ == "__main__":

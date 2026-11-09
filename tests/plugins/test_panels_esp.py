@@ -1029,6 +1029,115 @@ def test_low_memory_reaches_health_only_when_it_lasts_and_is_fresh(monkeypatch):
         assert esp._heap["wall"]["heap_block"] == 50000.0
 
 
+def _boot(name, free, block, up_to=660, step=60):
+    """One boot of a panel: uptime from 0 every 30 s, heap_free and heap_block every `step` s, as the firmware sends them."""
+    up = 0
+    while up <= up_to:
+        esp._on_mqtt(["panel", name, "uptime"], str(up).encode(), False)
+        if up % step == 0:
+            esp._on_mqtt(["panel", name, "heap_free"], str(free).encode(), False)
+            esp._on_mqtt(["panel", name, "heap_block"], str(block).encode(), False)
+        up += 30
+
+
+@pytest.fixture
+def builds(monkeypatch, tmp_path):
+    monkeypatch.setattr(me, "_layouts", {"wall": {"hw": "onx35", "widgets": []}})
+    for k, v in (("_heap", {}), ("_win", {}), ("_builds", {}), ("_jobs", {})):
+        monkeypatch.setattr(esp, k, v)
+    monkeypatch.setattr(esp, "BUILDS", tmp_path / "heap_builds.json")
+    monkeypatch.setattr(esp, "_arp", lambda: {"x": 1})
+    return lambda: [r for r in esp._health() if r["id"] == "panel-build:wall"]
+
+
+def test_a_build_that_took_memory_is_told_with_its_numbers(builds):
+    _boot("wall", 135452, 88064)                                             # the firmware it runs (no flash by the house yet)
+    assert esp._builds["wall"]["cur"] == {"build": "unknown", "free": 135452, "block": 88064} and builds() == []
+    esp._jobs["wall"] = {"id": "j2", "phase": "done"}                       # the house flashed it: it reboots
+    _boot("wall", 98000, 87000)                                             # -28 % free
+    r = builds()
+    assert len(r) == 1 and r[0]["state"] == "warn" and r[0]["args"] == ["wall", "96", "132", "85", "86"]
+    assert json.loads(esp.BUILDS.read_text())["wall"]["prev"]["build"] == "unknown"     # kept over a restart
+    esp._jobs["wall"] = {"id": "j3", "phase": "done"}
+    _boot("wall", 99000, 54000)                                             # free about the same as j2, block -38 %
+    assert len(builds()) == 1 and builds()[0]["args"][3:] == ["53", "85"]
+    esp._jobs["wall"] = {"id": "j4", "phase": "done"}
+    _boot("wall", 80000, 40000)                                             # -19 % free, -26 % block: within the margins
+    assert builds() == []
+
+
+def test_a_build_is_measured_once_from_its_boot_and_a_reboot_starts_the_window_again(builds):
+    esp._jobs["wall"] = {"id": "j1", "phase": "done"}
+    _boot("wall", 135000, 88000, up_to=300)                                 # rebooted at 5 min: half a window
+    assert "wall" not in esp._builds
+    _boot("wall", 120000, 80000)                                            # the next boot, a whole window
+    assert esp._builds["wall"]["cur"] == {"build": "j1", "free": 120000, "block": 80000}
+    _boot("wall", 60000, 30000)                                             # a later boot of the same build: not again
+    assert esp._builds["wall"]["cur"]["free"] == 120000 and "prev" not in esp._builds["wall"]
+
+
+def test_the_new_build_is_measured_when_its_flash_job_says_done_after_it_booted(builds, monkeypatch):
+    """An OTA: safe mode, upload, the new firmware boots and sends its uptime while the job is still "uploading"; the
+    job says done a little later (polled). The window is the new build's, measured once that is known."""
+    t = [1000.0]
+    monkeypatch.setattr(esp.time, "time", lambda: t[0])
+    _boot("wall", 135000, 88000)
+    assert esp._builds["wall"]["cur"]["build"] == "unknown"
+    esp._jobs["wall"] = {"id": "j2", "phase": "uploading", "hold": True, "started": t[0]}
+    _boot("wall", 90000, 60000, up_to=90)                                    # the new firmware's first readings, job not done
+    assert "wall" not in esp._win
+    esp._jobs["wall"].update(phase="done")
+    for up in range(120, 690, 30):                                           # the same boot goes on
+        esp._on_mqtt(["panel", "wall", "uptime"], str(up).encode(), False)
+        if up % 60 == 0:
+            esp._on_mqtt(["panel", "wall", "heap_free"], b"90000", False)
+            esp._on_mqtt(["panel", "wall", "heap_block"], b"60000", False)
+    assert esp._builds["wall"]["cur"] == {"build": "j2", "free": 90000, "block": 60000}
+    assert esp._builds["wall"]["prev"]["build"] == "unknown" and len(builds()) == 1     # -33 % free: told
+
+
+def test_a_job_done_inside_the_window_names_the_build_at_the_close(builds):
+    esp._jobs["wall"] = {"id": "j5", "phase": "uploading", "started": 0}     # not held: a window opens
+    for up in range(0, 690, 30):
+        if up == 300:
+            esp._jobs["wall"]["phase"] = "done"
+        esp._on_mqtt(["panel", "wall", "uptime"], str(up).encode(), False)
+        if up % 60 == 0:
+            esp._on_mqtt(["panel", "wall", "heap_free"], b"90000", False)
+            esp._on_mqtt(["panel", "wall", "heap_block"], b"60000", False)
+    assert esp._builds["wall"]["cur"]["build"] == "j5"
+
+
+def test_a_window_needs_its_boot_and_its_readings(builds):
+    esp._on_mqtt(["panel", "wall", "uptime"], b"5000", False)               # the house came up with the panel long up
+    for up in range(5000, 5700, 30):
+        esp._on_mqtt(["panel", "wall", "uptime"], str(up).encode(), False)
+        esp._on_mqtt(["panel", "wall", "heap_free"], b"50000", False)
+        esp._on_mqtt(["panel", "wall", "heap_block"], b"20000", False)
+    assert "wall" not in esp._builds                                        # not the first 10 min of a build
+    _boot("wall", 50000, 20000, up_to=900, step=300)                        # readings at 0 and 300 inside the window: too few
+    assert "wall" not in esp._builds
+    _boot("wall", 50000, 20000, up_to=660, step=270)                        # readings at 0, 270, 540: three, just enough
+    assert esp._builds["wall"]["cur"]["free"] == 50000
+
+
+def test_a_first_build_must_keep_twice_the_floor(builds):
+    _boot("wall", 60000, 40000)                                             # under 64 KB free
+    r = builds()
+    assert len(r) == 1 and r[0]["args"] == ["wall", "59", "39", "64", "32"]
+    esp._builds.clear()
+    _boot("wall", 70000, 40000)
+    assert builds() == []
+
+
+@pytest.mark.parametrize("text", ["", "[]", "{", '{"wall": {"cur": {"build": "x", "free": "1", "block": 2}}}', '{"wall": {"cur": {"build": 1, "free": 1, "block": 2}}}'])
+def test_a_bad_builds_file_keeps_nothing(monkeypatch, tmp_path, text):
+    f = tmp_path / "heap_builds.json"
+    f.write_text(text)
+    monkeypatch.setattr(esp, "BUILDS", f)
+    assert esp._load_builds() in ({}, {"wall": {}})
+
+
 def test_low_memory_waits_for_both_readings(monkeypatch):
     monkeypatch.setattr(me, "_layouts", {"wall": {"hw": "onx35", "widgets": []}})
     monkeypatch.setattr(esp, "_heap", {})

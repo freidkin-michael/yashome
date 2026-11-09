@@ -1,3 +1,4 @@
+import copy
 import re
 import sys
 from pathlib import Path
@@ -352,7 +353,7 @@ def test_a_weather_tile_on_page_two_gets_the_retained_weather_again_after_the_co
     assert all(f'"{t}"' in topics for t in want) and rep["count"] == topics.count('"') // 2
     assert "restart" not in topics and "safe_mode" not in topics
     assert "mqtt_resync::again(" in body and rep["then"][1] == {"delay": gen.RESYNC_STEP}
-    assert doc["esphome"]["includes"] == [gen.RESYNC_H, gen.CACHE_H] and b"subscribe_" in files[gen.RESYNC_H]
+    assert doc["esphome"]["includes"] == [gen.RESYNC_H, gen.CACHE_H, gen.FWDESC_H] and b"subscribe_" in files[gen.RESYNC_H]
 
 
 def two_pages():
@@ -381,7 +382,7 @@ def test_a_page_shown_again_runs_its_widgets_handlers_with_the_last_payload_of_e
     from the cache for each topic of its widgets, and its clocks and dates take their text sensor's last text."""
     files = gen.generate(NAME, two_pages(), service_key="k" * 16)
     doc = yaml.load(files["main.yaml"].decode(), Loader=EspLoader)
-    assert doc["esphome"]["includes"] == [gen.RESYNC_H, gen.CACHE_H] and b"heap_caps_malloc" in files[gen.CACHE_H]
+    assert doc["esphome"]["includes"] == [gen.RESYNC_H, gen.CACHE_H, gen.FWDESC_H] and b"heap_caps_malloc" in files[gen.CACHE_H]
     on_msg = {m["topic"]: m["then"] for m in doc["mqtt"]["on_message"]}
     scripts = {s["id"]: s for s in doc["script"]}
     keys = {}
@@ -416,3 +417,59 @@ def test_one_page_has_no_cache_and_no_page_handlers():
     files = gen.generate(NAME, lay)
     text = files["main.yaml"].decode()
     assert gen.CACHE_H not in files and "page_cache" not in text and "on_load" not in text and "pc_0" not in text
+
+
+def with_icons(lay):
+    """The layout with an icon on each toggle, dimmer, button and sensor (a sensor's caption: "Temp")."""
+    lay = copy.deepcopy(lay)
+    for w in lay["widgets"]:
+        if w["type"] in ("toggle", "dimmer"):
+            w["icon"] = "bulb"
+        elif w["type"] == "button":
+            w["icon"] = "tv"
+        elif w["type"] == "sensor":
+            w.update(icon="thermo", text="Temp")
+    return lay
+
+
+def test_an_icon_is_an_image_over_the_text_coloured_by_the_widget_topic():
+    plain = gen.generate(NAME, layout("waveshare7"))
+    assert "tile_" not in plain["main.yaml"].decode() and not any("tile_" in f for f in plain)
+    files = gen.generate(NAME, with_icons(layout("waveshare7")))
+    text = files["main.yaml"].decode()
+    assert sorted(f for f in files if "tile_" in f) == ["icons/tile_bulb.png", "icons/tile_thermo.png", "icons/tile_tv.png"]
+    imgs = re.findall(r"file: icons/tile_(\w+)\.png, id: ic_tile_\1_(\d+), resize: (\d+)x\d+", text)
+    assert imgs and all(a == b for _, a, b in imgs) and len(imgs) == len(set(imgs))
+    tg = next(w for w in layout("waveshare7")["widgets"] if w["id"] == "tg")
+    side = round(min(tg["w"], tg["h"]) * 0.36)
+    assert "- image: { id: w_tg_i, align: CENTER, y: " in text and f"src: ic_tile_bulb_{side}," in text
+    assert "lv_obj_set_style_image_recolor(id(w_tg_i), lv_color_hex((lv_obj_has_state(id(w_tg), LV_STATE_CHECKED))" \
+        " ? 0xFFD54A : 0x8A94A6), 0);" in text
+    assert "lv_obj_set_style_image_recolor(id(w_dim_i), lv_color_hex((id(g_dim_on1) && id(g_dim_lvl1) > 0)" in text
+    assert "id: w_temp_cap" in text and 'text: "Temp"' in text and "image_recolor: 0x7FC4FF" in text
+    assert "return std::string(\"\") +" in text          # the value has no prefix: its text is the caption
+
+
+
+def test_a_caption_size_of_its_own_carries_only_the_captions_letters():
+    """A size only sensor captions use holds their letters, not the Latin and Cyrillic sets (about 26 KB a size);
+    a size a widget's own text uses too keeps the sets, and a layout with no caption is as it was."""
+    def sensor(i, cap):
+        return {"id": f"s{i}", "type": "sensor", "x": 0, "y": 100 * i, "w": 150, "h": 80, "icon": "thermo", "text": cap,
+                "suffix": "C", "state_topic": f"home/state/sensor_{i}/temperature"}
+    caps = ["Kitchen \u0442", "Hall"]      # i18n: a Cyrillic letter
+    lay = dict(layout("waveshare7"), widgets=[sensor(i, c) for i, c in enumerate(caps)])
+    px = gen.tile_plan(lay["widgets"][0], gen.fit_px(lay["widgets"][0]))[2]
+    head = f'id: f_text_{px}, size: {px}, bpp: 4, '
+    text = gen.generate(NAME, copy.deepcopy(lay))["main.yaml"].decode()
+    assert head + f"glyphs: {gen.js(sorted(set(''.join(caps))))} }}" in text
+    lay["widgets"].append({"id": "lb", "type": "label", "x": 300, "y": 0, "w": 200, "h": 40, "text": "x", "size": px,
+                           "fit": False})
+    assert gen.fit_px(lay["widgets"][-1]) == px
+    assert head + "glyphsets: [" in gen.generate(NAME, lay)["main.yaml"].decode()
+
+def test_an_icon_on_a_page_is_coloured_again_from_the_cache():
+    text = gen.generate(NAME, with_icons(two_pages()))["main.yaml"].decode()
+    at = text.index("  - id: pc_0")
+    script = text[at:text.index("\nmqtt:", at)]
+    assert "lv_obj_set_style_image_recolor(id(w_t1_i)" in script and "lv_obj_set_style_image_recolor(id(w_t2_i)" in script
