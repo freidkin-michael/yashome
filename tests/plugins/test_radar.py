@@ -158,7 +158,7 @@ def test_the_description_s_radar_roles_are_read_with_the_node_s_prefix(rd):
     assert me.can_calibrate(spec)
     got = rd.get("/api/radar/devices", headers=HOUSE).json()["devices"]
     # the per-gate channels are drawn by the radar section; the presence stays in Readings
-    assert got == {"radar_t": {"calibrate": True, "hide": ["g0_move_threshold", "g0_move_energy"]}}
+    assert got["radar_t"] == {"calibrate": True, "hide": ["g0_move_threshold", "g0_move_energy"], "zones": True}
 
 
 def test_a_description_without_engineering_mode_edits_zones_but_does_not_calibrate():

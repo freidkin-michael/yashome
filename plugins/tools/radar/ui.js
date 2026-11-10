@@ -92,6 +92,43 @@
     };
   };
 
+  // ---- keep presence while still: the server holds the presence; here the option, its settings and the hold now ----
+  const WHY = {exit: 'walked out through the exit gates', max: 'the longest hold passed', silent: 'no target for long', offline: 'radar offline', off: 'turned off'};
+  const hm = t => new Date(t * 1000).toTimeString().slice(0, 5);
+  const HOLD = [['exit_from', 'Exit gates, from', 1], ['exit_to', 'Exit gates, to', 1], ['empty_s', 'Empty after the exit, s', 1],
+    ['max_s', 'Longest hold, min', 60], ['silent_s', 'Released when the radar sees no target, min', 60]];
+  const holdStatus = (c, s) => !c.on ? '' : s.held ? i18n('Held since {0}', hm(s.since))
+    : s.released ? i18n('Released at {0}: {1}', hm(s.released.at), i18n(WHY[s.released.why] || s.released.why)) : i18n('Not held: nobody seen yet');
+  const hold = async (box, d) => {
+    let h;
+    try { h = await api(`/api/radar/${enc(d.id)}/hold`); } catch(e){ box.textContent = e.message || String(e); return; }
+    const c = h.config, L = h.limits;
+    const nums = HOLD.map(([k, label, sc]) => `<div class="row"><span class="rlabel">${esc(i18n(label))}</span><span class="rval"><input type="number" data-hk="${k}"
+      data-sc="${sc}" min="${L[k][0] / sc}" max="${L[k][1] / sc}" step="1" value="${Math.round(c[k] / sc)}" style="width:72px"></span></div>`).join('');
+    const tops = [['moving_topic', 'Moving target topic'], ['still_topic', 'Still target topic'], ['distance_topic', 'Moving distance topic (cm)']]
+      .map(([k, label]) => `<div class="row"><span class="rlabel">${esc(i18n(label))}</span><span class="rval"><input type="text" data-ht="${k}" value="${esc(c[k] || '')}"
+      style="width:240px"></span></div>`).join('');
+    box.className = '';
+    box.innerHTML = `<div class="row"><span class="rlabel">${esc(i18n('Keep presence while still'))}<br><span class="bindcaption">${
+      esc(i18n('While the radar sees anyone its OFF is ignored; released after a walk out through the exit gates and an empty room'))}</span></span>
+      <span class="rval"><input type="checkbox" data-hon${c.on ? ' checked' : ''}></span></div><div class="bindcaption" data-hstat>${esc(holdStatus(c, h.state))}</div>
+      ${Home.advanced(`<div class="bindcaption">${esc(i18n('A gate is 0.75 m; the exit gates are the ones by the door (by default the farthest one).'))}</div>${nums}${tops}`)}`;
+    const patch = async body => {
+      try { await send('PATCH', `/api/radar/${enc(d.id)}/hold`, body); Home.toast(i18n('Saved')); hold(box, d); }
+      catch(e){ Home.toast(i18n(e.message || String(e))); }
+    };
+    box.querySelector('[data-hon]').onchange = e => patch({on: e.target.checked});
+    box.querySelectorAll('[data-hk]').forEach(el => { el.onchange = () => patch({[el.dataset.hk]: Math.round(Number(el.value) * Number(el.dataset.sc))}); });
+    box.querySelectorAll('[data-ht]').forEach(el => { el.onchange = () => patch({[el.dataset.ht]: el.value.trim()}); });
+    const again = async () => {                         // the status line follows the hold while the card is open
+      await sleep(5000);
+      if(!box.isConnected || !c.on) return;
+      try { const n = await api(`/api/radar/${enc(d.id)}/hold`); const st = box.querySelector('[data-hstat]'); if(st) st.textContent = holdStatus(n.config, n.state); } catch(e){ return; }
+      again();
+    };
+    again();
+  };
+
   // ---- the wizard ----
   // one gate: its moving and still bars, a line for the peak (sampling) or the threshold (check)
   const bar = (v, mark, color) => `<div style="flex:1;position:relative;height:100%;background:var(--card2, rgba(148,163,184,.12));border-radius:3px">
@@ -223,13 +260,16 @@
     modalSections: [{match: d => !!radar[d.id], order: 6, hideCodes: d => (radar[d.id] || {}).hide || [],
       html: d => `<h3>${esc(i18n('Presence radar'))}</h3>${radar[d.id].calibrate ? `<div class="row"><span class="rlabel">${esc(i18n('Thresholds from the empty room'))}</span>
           <span class="rval"><button class="dlg-btn" data-rcal>${Home.icon('chart', 14)} ${esc(i18n('Calibrate presence'))}</button></span></div>` : ''}
-        <details data-rzones><summary>${esc(i18n('Zones'))}</summary><div data-rzbox class="bindcaption">\u2026</div></details>`,
+        ${radar[d.id].hold ? '<div data-rhold class="bindcaption">\u2026</div>' : ''}
+        ${radar[d.id].zones ? `<details data-rzones><summary>${esc(i18n('Zones'))}</summary><div data-rzbox class="bindcaption">\u2026</div></details>` : ''}`,
       wire(box, d){
         const b = box.querySelector('[data-rcal]');
         if(b) b.onclick = () => wizard(d.id);
+        const hb = box.querySelector('[data-rhold]');
+        if(hb) hold(hb, d);
         const det = box.querySelector('[data-rzones]');
         let done = false;
-        det.addEventListener('toggle', () => { if(det.open && !done){ done = true; const z = box.querySelector('[data-rzbox]'); z.className = ''; zones(z, d); } });
+        if(det) det.addEventListener('toggle', () => { if(det.open && !done){ done = true; const z = box.querySelector('[data-rzbox]'); z.className = ''; zones(z, d); } });
       }}],
   });
 })();

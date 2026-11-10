@@ -40,7 +40,7 @@ SETUP = """(() => {
   Home.api = async (path, opts) => {
     const method = (opts && opts.method) || 'GET', body = opts && opts.body ? JSON.parse(opts.body) : null;
     calls.push([method, path, body]);
-    if(path === '/api/radar/devices') return {devices: {sensor_1: {calibrate: true, hide: []}}};
+    if(path === '/api/radar/devices') return {devices: {sensor_1: {calibrate: true, hide: [], zones: true}}};
     if(path === '/api/radar/sensor_1' && method === 'GET') return CFG;
     if(path === '/api/radar/sensor_1'){ zjob = {id: 'job1', state: 'writing', sent: 0, total: 2, round: 1, gap: 3, stuck: true,
       items: [item('threshold', 'move', 1, 35), item('timeout', null, null, 30)]}; return JSON.parse(JSON.stringify(zjob)); }

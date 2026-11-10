@@ -28,6 +28,26 @@ them through `core.use("fwdesc").description_of(device)` and adds a "Presence ra
   are kept in `plugin-state/radar/open.json`; the loop sends OFF until the broker takes it). The seconds and the margin are
   set in the window; the last ones used are kept in `plugin-data/radar/settings.json` as the next defaults (with `timeout_max`, `gap`, `readback`, `tries`).
 
+**Keep presence while still** (off by default; on the card of any generic-MQTT device with a presence: a bool sensor
+coded `presence`, or one whose topic ends in `presence/state`). An LD2410 says OFF when someone sits
+or lies still long enough. With the option on, once the presence goes ON it stays ON while the radar reports any target
+(its moving or still target, or its own presence); the radar's OFF is not passed on. The hold is released when:
+- someone moved at the exit gates (Advanced: from - to, 0-8, by default the farthest moving gate) and then the room was
+  empty (no moving and no still target) for 20 s (3-600); moving at another gate after that cancels the exit;
+- the longest hold passed (2 h, 5 min - 12 h);
+- the radar reported no target at all for 10 min (1-60 min): a stuck radar;
+- the radar was offline for that same time (its availability topic, or no state for long: the core's liveness):
+  its last still=ON does not keep the hold, and the presence becomes OFF ("radar offline");
+- the option is turned off (the hold ends at once).
+The card says "Held since hh:mm" or "Released at hh:mm: <why>". The hold is applied where the core takes in a
+generic-MQTT report (`core.VALUE_FILTERS`), so the status cache, the rules and bindings (a light bound to the presence), the history
+and the dashboard all see the held value, with no edit of a rule. The radar's own value stays visible as the channel
+`presence_raw`, beside `radar_moving`, `radar_still` and `radar_moving_distance` (cm; gate = distance / 75 cm): a part
+of the device (`radar-hold`) the plug-in adds while the option is on. Their topics default to ESPHome's ld2410 names
+beside the presence (`<x>_moving`, `<x>_still`, `sensor/<x>_moving_distance`) and can be set in Advanced. The settings
+are kept in `plugin-data/radar/hold.json`, the holds and their timers in `plugin-state/radar/hold-state.json`: a restart
+keeps a hold. Nothing is sent to the device. A release is a report of the device's presence (the radar's own value then).
+
 **Writing.** An LD2410 drops writes sent back to back (radar-1, 05.10: it needed about 3 s between two). So Apply and
 Send to the device run a job in the background: only the values that differ from the device's current ones are written,
 one at a time, `gap` s apart (3 s; Advanced -> Pause between two writes, 0.5-10 s, `PATCH /api/radar/settings {gap}`);
@@ -49,12 +69,14 @@ Routes (all with the house token):
 
 | route | what |
 |---|---|
-| `GET /api/radar/devices` | `{devices: {id: {calibrate, hide}}}`: the devices whose description has radar entities |
+| `GET /api/radar/devices` | `{devices: {id: {calibrate, hide, zones, hold}}}`: the devices whose description has radar entities (zones), and those with a presence that can be held (hold) |
 | `GET /api/radar/{id}` | the zones: `gates`, `gate_m`, `move`/`still` (lists per gate, null = not said), `limits`, `one` (`max_move_gate`, `max_still_gate`, `timeout`: value, min, max, step, unit), `calibrate`, `settings` |
 | `POST /api/radar/{id}` | `{move, still, max_move_gate, max_still_gate, timeout}` (lists per gate, null = unchanged): the write job at once (see the jobs row); 409 when one runs for the device |
 | `GET /api/radar/jobs/{jid}` | a write: `{state: reading / writing / checking / done / stopped / error, sent, total, round, gap, tries, error, items: [{key, way, gate, value, ok, tries, unchanged}]}` (`ok` null: no state topic, not read back) |
 | `POST /api/radar/{id}/calibrate` | `{seconds}`: engineering mode on, measuring; the session (409 when one runs for the device) |
 | `GET /api/radar/sessions/{sid}` | `{state: sampling / sampled / checking, seconds, elapsed, gates, live, peak, old, now, presence, job}` (`now`: the thresholds as last read back; `job`: the last Apply, as in the jobs row); each read keeps it alive |
+| `GET /api/radar/{id}/hold` | keep presence while still: `{config (exit_from, exit_to, empty_s, max_s, silent_s, the three topics, on), limits, state (held, since, released {why: exit / max / silent / offline / off, at}, raw, moving, still, gate)}` |
+| `PATCH /api/radar/{id}/hold` | `{on, exit_from, exit_to, empty_s, max_s, silent_s, moving_topic, still_topic, distance_topic}`: clamped; off releases at once; as GET |
 | `PATCH /api/radar/settings` | `{seconds, margin, timeout_max, gap, readback, tries}`: the settings, clamped (`gap` 0.5-10 s, `readback` 2-30 s, `tries` 1-5) |
 | `POST /api/radar/sessions/{sid}/propose` | `{margin}`: `{margin, move, still}` (lists per gate) |
 | `POST /api/radar/sessions/{sid}/apply` | `{move, still}`: the changed thresholds written in the background (`job` of the view); state checking |
@@ -64,6 +86,7 @@ Routes (all with the house token):
 | file | what |
 |---|---|
 | `__init__.py` | the roles, the proposal, the sessions and their broker connection, the routes above |
+| `_hold.py` | keep presence while still: the filter, the releases, its routes |
 | `ui.js`, `i18n.json` | the section of the device window, the zones, the calibration window (`HomePlugins.openWindow('radar.calibrate', id)`) |
 | `requires` | `fwdesc` |
 

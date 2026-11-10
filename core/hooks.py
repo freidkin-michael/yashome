@@ -17,6 +17,7 @@ KEY_REFUSALS: list = []      # fn(token, method, path) -> a reason: a known key,
 WS_FILTERS: list = []        # fn(websocket, payload) -> payload: what this /ws caller may see
 HEALTH_CHECKS: list = []     # fn() -> [row]: a plug-in's rows on the health page (see health_row)
 ON_REPORT: list = []         # fn(dev_id, values: dict, ts): a device's own report (not a command's echo), the channels it carries; inline, fast
+VALUE_FILTERS: list = []     # fn(dev_id, values: dict, retain) -> dict: a generic-MQTT report before the cache, rules, bindings and history see it
 ON_EVENT: list = []          # fn(event: dict): everything that happens in the house (a state change, a command, a rule, a device going offline or back); called inline: keep it fast, it must not raise
 ADMIN_CHECKS: list = []      # fn(request) -> True: the caller is an administrator of the house (a family phone so marked); see is_admin_request
 GUEST_NOTIFY: list = []      # fn({id, code, ua}): a browser asks to come in (no secret in it); inline, fast: hand slow work to a thread

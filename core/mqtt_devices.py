@@ -118,6 +118,7 @@ def _handle_mqtt_state(dev_id, role, code, payload, retain=False):
             v = _scale(c, v)   # generic-mqtt sensors honour "scale" too
         values[cc] = v
         raw[cc] = rawd[cc]
+    values = _filter_values(dev_id, values, retain)
     prev = _status_copy(dev_id, {})
     prev_vals = prev.get("values") or {}
     # When a device declares an availability topic, a RETAINED state frame must not
@@ -148,6 +149,20 @@ def _handle_mqtt_state(dev_id, role, code, payload, retain=False):
             if cc in prev_vals and bool(prev_vals[cc]) == newv:
                 continue
             _inching_hook(dev_id, cc, newv)   # auto-off window on ANY turn-on
+
+
+def _filter_values(dev_id: str, values: dict, retain: bool) -> dict:
+    """The one place a plug-in may change what a device reported (a radar's presence held): the cache, the rules,
+    the bindings, the history and the dashboard all get what VALUE_FILTERS hand back; a filter that raises is skipped."""
+    for fn in list(VALUE_FILTERS):
+        try:
+            got = fn(dev_id, dict(values), retain)
+        except Exception as e:                                                   # noqa: BLE001
+            log.warning(f"[filter] {getattr(fn, '__name__', fn)}: {type(e).__name__}: {e}")
+            continue
+        if isinstance(got, dict):
+            values = got
+    return values
 
 
 def _mqtt_generic_publish_set(cfg, code, val, kind):

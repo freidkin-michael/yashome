@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- radar 0.3.0: "Keep presence while still" on the card of a radar with a presence (off by default): once ON, the presence
+  stays ON while the radar sees any target; released after a walk out through the exit gates and 20 s of an empty room,
+  after 2 h, after 10 min with no target, or when turned off (all in Advanced; `GET|PATCH /api/radar/{id}/hold`). Rules,
+  bindings and history see the held value; the radar's own one is the channel `presence_raw`. A restart keeps a hold.
+  Core: `VALUE_FILTERS`, the one place a plug-in may change a generic-MQTT report before anything sees it.
 - panels: fwgen's new partition tables copied (fwgen 66199a1): two equal app slots as large as 64K alignment allows,
   fwdesc 8 KB, nvs 128 KB + the leftover (16 MB: app 0x7E0000 each, fwdesc 0xFD0000, nvs 0xFD2000). Screens already
   flashed keep their table; an app-only OTA fits while the image is at most 7928 KB (today about 2.8-3 MB).

@@ -1,0 +1,345 @@
+"""Keep presence while still: once a radar's presence goes ON it stays ON while the radar reports any target (moving or
+still); the radar's own OFF is not passed on. It is released when someone moved at the exit gates and the room was
+empty for `empty_s` after that, after the longest hold (`max_s`), when the radar reported no target at all for
+`silent_s` (stuck, power cut), or when the option is turned off. Applied in core.VALUE_FILTERS, so the status cache,
+rules, bindings and history all see the held value; the radar's own value stays visible as `<presence>_raw`, a
+channel of the part this module adds. Nothing is ever sent to the device."""
+import json
+import threading
+import time
+
+from fastapi import HTTPException, Request
+
+import app as core
+
+PART = "radar-hold"
+GATE_CM = 75                    # an LD2410 gate is 0.75 m; its moving distance comes in cm
+DEFAULTS = {"on": False, "exit_from": None, "exit_to": None, "empty_s": 20, "max_s": 7200, "silent_s": 600,
+            "moving_topic": "", "still_topic": "", "distance_topic": ""}
+LIMITS = {"exit_from": (0, 8), "exit_to": (0, 8), "empty_s": (3, 600), "max_s": (300, 43200), "silent_s": (60, 3600)}
+TOPICS = ("moving_topic", "still_topic", "distance_topic")
+SIG = {"radar_moving": "moving", "radar_still": "still", "radar_moving_distance": "mdist"}
+SAVE_S = 10                     # the timers of a hold are written at most this often (a change of `held` at once)
+_lock = threading.RLock()
+_cfg = {}                       # device id -> its settings (plugin-data/radar/hold.json)
+_st = {}                        # device id -> its hold (plugin-state/radar/hold-state.json)
+_saved = [0.0]
+_dirty = [False]                # timers changed since the last write
+
+
+def _wall() -> float:
+    return time.time()
+
+
+def _cfg_path():
+    return core.plugin_data("radar") / "hold.json"
+
+
+def _st_path():
+    return core.plugin_state("radar") / "hold-state.json"
+
+
+def _read(p) -> dict:
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_cfg() -> None:
+    p = _cfg_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    core.atomic_json_dump(p, _cfg, indent=1)
+
+
+def _save_st() -> None:
+    p = _st_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    core.atomic_json_dump(p, _st, indent=1)
+    _saved[0], _dirty[0] = _wall(), False
+
+
+# ---- which devices: a generic-MQTT device with a presence (a bool sensor named so) ----
+def presence_of(dev: dict):
+    """The presence channel of a device: the bool sensor coded `presence`, else one whose topic ends in presence/state."""
+    if not dev or dev.get("transport") != "mqtt":
+        return None
+    own = [c for c in dev.get("controls") or [] if c.get("part") != PART and c.get("kind") == "sensor" and c.get("vtype") == "bool"]
+    for c in own:
+        if c.get("code") == "presence" and c.get("state_topic"):
+            return c
+    return next((c for c in own if str(c.get("state_topic") or "").endswith("presence/state")), None)
+
+
+def candidates() -> dict:
+    return {d["id"]: c["code"] for d in list(core.DEVICES.values()) if (c := presence_of(d))}
+
+
+def derived(topic: str) -> dict:
+    """ESPHome's ld2410 names beside the presence: <x>_moving, <x>_still (binary_sensor), <x>_moving_distance (sensor)."""
+    if not topic.endswith("presence/state"):
+        return {k: "" for k in TOPICS}
+    base = topic[:-len("presence/state")]
+    return {"moving_topic": base + "moving/state", "still_topic": base + "still/state",
+            "distance_topic": base.replace("/binary_sensor/", "/sensor/") + "moving_distance/state"}
+
+
+def config(dev_id: str) -> dict:
+    """The settings of a device with the defaults filled in: the exit gates default to its farthest moving gate."""
+    dev = core.DEVICES.get(dev_id) or {}
+    c = presence_of(dev)
+    out = {**DEFAULTS, **(_cfg.get(dev_id) or {})}
+    top = derived(str((c or {}).get("state_topic") or ""))
+    for k in TOPICS:
+        out[k] = out[k] or top[k]
+    last = _last_gate(dev_id, dev)
+    out["exit_from"] = last if out["exit_from"] is None else out["exit_from"]
+    out["exit_to"] = last if out["exit_to"] is None else out["exit_to"]
+    out["presence"] = (c or {}).get("code")
+    out["presence_topic"] = (c or {}).get("state_topic")
+    return out
+
+
+def _last_gate(dev_id: str, dev: dict) -> int:
+    vals = (core.status_copy(dev_id, {}).get("values") or {})
+    for c in dev.get("controls") or []:
+        if str(c.get("code") or "").endswith("max_move_gate"):
+            v = vals.get(c["code"])
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                return max(0, min(8, int(v)))
+    return 8
+
+
+def _part(dev_id: str) -> None:
+    """The radar's raw presence and its targets as channels of the device (diagnostic): the core routes their frames."""
+    c = config(dev_id)
+    if not (_cfg.get(dev_id) or {}).get("on") or not c["presence"]:
+        core.drop_part(dev_id, PART)
+        return
+    ch = [{"code": f"{c['presence']}_raw", "kind": "sensor", "vtype": "bool", "label": "Presence (radar, raw)",
+           "state_topic": c["presence_topic"]}]
+    for code, key, extra in (("radar_moving", "moving_topic", {"vtype": "bool"}), ("radar_still", "still_topic", {"vtype": "bool"}),
+                             ("radar_moving_distance", "distance_topic", {"unit": "cm"})):
+        if c[key]:
+            ch.append({"code": code, "kind": "sensor", "label": {"radar_moving": "Moving target", "radar_still": "Still target",
+                       "radar_moving_distance": "Moving distance"}[code], "state_topic": c[key], **extra})
+    core.extend_device(dev_id, PART, ch, "mqtt")
+
+
+def _state(dev_id: str) -> dict:
+    s = _st.setdefault(dev_id, {"held": False, "since": None, "exit_at": None, "empty_since": None,
+                                "last_target": None, "released": None, "sig": {}})
+    s.setdefault("offline_since", None)
+    return s
+
+
+# ---- the filter: every report of a held device passes here ----
+def filter_values(dev_id: str, values: dict, retain: bool) -> dict:
+    c = _cfg.get(dev_id)
+    if not c or not c.get("on"):
+        return values
+    cfg = config(dev_id)
+    p = cfg["presence"]
+    now, keep = _wall(), False
+    with _lock:
+        s = _state(dev_id)
+        sig = s["sig"]
+        for code, key in SIG.items():
+            if code in values:
+                sig[key] = values[code]
+        if p in values:
+            sig["raw"] = bool(values[p])
+        if not retain:                                  # a retained frame on a reconnect is no reading of now
+            _dirty[0] = True
+            if sig.get("moving") or sig.get("still") or sig.get("raw"):
+                s["last_target"], s["empty_since"] = now, None
+            elif s["empty_since"] is None:
+                s["empty_since"] = now
+            if s["held"] and sig.get("moving") and ("radar_moving" in values or "radar_moving_distance" in values):
+                g = _gate(sig.get("mdist"))
+                if g is not None:                       # moved at the exit gates, or inside the room again
+                    s["exit_at"] = now if cfg["exit_from"] <= g <= cfg["exit_to"] else None
+            if p in values and values[p] and not s["held"]:
+                s.update(held=True, since=now, exit_at=None, released=None, last_target=now, empty_since=None)
+                keep = True
+        if s["held"] and p in values:
+            values[p] = True
+    if keep:
+        _save_st()
+    return values
+
+
+def _gate(mdist):
+    try:
+        return max(0, min(8, int(float(mdist) // GATE_CM)))
+    except (TypeError, ValueError):
+        return None
+
+
+def why_release(dev_id: str, now: float):
+    cfg = config(dev_id)
+    with _lock:
+        s = _state(dev_id)
+        if not s["held"]:
+            return None
+        if s["exit_at"] is not None and s["empty_since"] is not None and s["empty_since"] >= s["exit_at"] \
+                and now - s["empty_since"] >= cfg["empty_s"]:
+            return "exit"
+        if now - (s["since"] or now) >= cfg["max_s"]:
+            return "max"
+        # a still target is said once and then stays ON: only a radar that says no target at all for long counts
+        if s["empty_since"] is not None and now - s["empty_since"] >= cfg["silent_s"]:
+            return "silent"
+        if s["offline_since"] is not None and now - s["offline_since"] >= cfg["silent_s"]:
+            return "offline"
+    return None
+
+
+def release(dev_id: str, why: str) -> None:
+    """The hold ends: the presence becomes what the radar says now (OFF when it is offline), and the rules see that edge."""
+    p = config(dev_id)["presence"]
+    with _lock:
+        s = _state(dev_id)
+        if not s["held"]:
+            return
+        s.update(held=False, exit_at=None, released={"why": why, "at": _wall()})
+        raw = bool(s["sig"].get("raw")) and why != "offline"
+    _save_st()
+    dev = core.DEVICES.get(dev_id)
+    if dev is None or not p:
+        return
+    core.log.info(f"[radar] {dev_id}: presence hold released ({why}), now {raw}")
+    cur = core.status_copy(dev_id, {"online": True, "values": {}, "raw": {}})
+    if (cur.get("values") or {}).get(p) != raw:
+        cur.setdefault("values", {})[p] = raw
+        core.store_status(dev_id, cur, codes={p})
+        core.fire_sensor_triggers(dev_id, dev, {p: raw})
+
+
+def _offline(dev_id: str, now: float) -> None:
+    """Offline (its availability topic, or the core's liveness: no state for long) counts as no target: its last
+    still=ON must not keep a hold; released after silent_s like a radar that sees nobody."""
+    online = core.status_copy(dev_id, {}).get("online")
+    with _lock:
+        s = _state(dev_id)
+        if online is False and s["offline_since"] is None:
+            s["offline_since"], _dirty[0] = now, True
+        elif online is not False and s["offline_since"] is not None:
+            s["offline_since"], _dirty[0] = None, True
+
+
+def tick(now: float = None) -> None:
+    now = _wall() if now is None else now
+    for dev_id in [d for d, c in list(_cfg.items()) if c.get("on")]:
+        _offline(dev_id, now)
+        why = why_release(dev_id, now)
+        if why:
+            release(dev_id, why)
+    if _dirty[0] and now - _saved[0] >= SAVE_S:
+        with _lock:
+            _save_st()
+
+
+def view(dev_id: str) -> dict:
+    with _lock:
+        s = dict(_state(dev_id))
+        sig = dict(s.pop("sig", {}))
+    return {**s, "raw": sig.get("raw"), "moving": sig.get("moving"), "still": sig.get("still"), "gate": _gate(sig.get("mdist"))}
+
+
+def load() -> None:
+    """The settings and the holds as they were (a restart keeps a hold, its timers too)."""
+    with _lock:
+        _cfg.clear()
+        _cfg.update({k: v for k, v in _read(_cfg_path()).items() if isinstance(v, dict)})
+        _st.clear()
+        _st.update({k: v for k, v in _read(_st_path()).items() if isinstance(v, dict)})
+
+
+# ---- routes ----
+class HoldBody(core.Body):
+    on: bool | None = None
+    exit_from: int | None = None
+    exit_to: int | None = None
+    empty_s: int | None = None
+    max_s: int | None = None
+    silent_s: int | None = None
+    moving_topic: str | None = None
+    still_topic: str | None = None
+    distance_topic: str | None = None
+
+
+def _dev(dev_id: str) -> dict:
+    dev = core.DEVICES.get(dev_id)
+    if presence_of(dev) is None:
+        raise HTTPException(404, "no such radar device")
+    return dev
+
+
+@core.app.get("/api/radar/{dev_id}/hold")
+def api_hold(dev_id: str, request: Request):
+    """The option, its settings (defaults filled in), their ranges and the hold now."""
+    core.house_token_only(request)
+    _dev(dev_id)
+    return {"device": dev_id, "config": config(dev_id), "limits": LIMITS, "state": view(dev_id)}
+
+
+@core.app.patch("/api/radar/{dev_id}/hold")
+def api_hold_set(dev_id: str, body: HoldBody, request: Request):
+    """Turn the option on or off (off releases a hold at once), set the exit gates, the times, the target topics."""
+    core.house_token_only(request)
+    _dev(dev_id)
+    got = {k: v for k, v in body.model_dump().items() if v is not None}
+    with _lock:
+        cur = dict(_cfg.get(dev_id) or {})
+        for k, v in got.items():
+            if k in LIMITS:
+                lo, hi = LIMITS[k]
+                cur[k] = max(lo, min(hi, int(v)))
+            elif k in TOPICS:
+                if any(ch in v for ch in "#+\0") or len(v) > 200:
+                    raise HTTPException(400, f"{k}: one topic, no wildcards")
+                cur[k] = v.strip()
+            else:
+                cur[k] = bool(v)
+        if cur.get("exit_from") is not None and cur.get("exit_to") is not None and cur["exit_from"] > cur["exit_to"]:
+            cur["exit_from"], cur["exit_to"] = cur["exit_to"], cur["exit_from"]
+        was_on = bool((_cfg.get(dev_id) or {}).get("on"))
+        _cfg[dev_id] = cur
+        _save_cfg()
+    if was_on and not cur.get("on"):
+        release(dev_id, "off")
+    elif cur.get("on") and not was_on:
+        raw = (core.status_copy(dev_id, {}).get("values") or {}).get(config(dev_id)["presence"])
+        with _lock:
+            s = _state(dev_id)
+            s["sig"]["raw"] = bool(raw)
+            if raw:                                     # someone is there now: held from now
+                now = _wall()
+                s.update(held=True, since=now, exit_at=None, released=None, last_target=now, empty_since=None)
+        _save_st()
+    _part(dev_id)
+    core.mqtt_resubscribe_generic()
+    return {"device": dev_id, "config": config(dev_id), "limits": LIMITS, "state": view(dev_id)}
+
+
+def _forget(dev: dict) -> None:
+    with _lock:
+        a, b = _cfg.pop(dev.get("id"), None), _st.pop(dev.get("id"), None)
+    if a is not None or b is not None:
+        _save_cfg()
+        _save_st()
+
+
+def start() -> None:
+    """Once the devices are known: the parts of the held devices, and their topics subscribed."""
+    for dev_id in list(_cfg):
+        _part(dev_id)
+    core.mqtt_resubscribe_generic()
+
+
+load()
+core.VALUE_FILTERS.append(filter_values)
+core.DEVICE_REMOVED.append(_forget)
+core.STARTUP_TASKS.append(start)

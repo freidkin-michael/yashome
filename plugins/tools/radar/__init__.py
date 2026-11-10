@@ -12,7 +12,9 @@ from fastapi import HTTPException, Request
 
 import app as core
 
-PLUGIN = {"name": "Presence radar", "version": "0.2.0", "icon": "chart", "title": "Presence radar",
+from . import _hold
+
+PLUGIN = {"name": "Presence radar", "version": "0.3.0", "icon": "chart", "title": "Presence radar",
           "description": "Zones and calibration of a yashGen presence radar (LD2410): thresholds per gate, from the empty room."}
 
 GATE_M = 0.75                   # one LD2410 gate is 0.75 m of distance
@@ -113,13 +115,11 @@ def _of_device(dev_id: str):
 
 
 def radar_devices() -> dict:
-    """{device id: {calibrate, hide}}: the devices whose description has radar entities; hide = their card's channels that
-    the radar section shows instead (the per-gate ones)."""
+    """{device id: {calibrate, hide, zones, hold}}: the devices whose description has radar entities (zones) and those
+    with a presence that can be held (hold); hide = their card's channels the radar section shows instead (per gate)."""
     fw = core.use("fwdesc")
     out = {}
-    if fw is None:
-        return out
-    for dev in list(core.DEVICES.values()):
+    for dev in list(core.DEVICES.values()) if fw is not None else []:
         if dev.get("transport") != "mqtt":
             continue
         try:
@@ -131,7 +131,9 @@ def radar_devices() -> dict:
         topics = {x["state"] for k in ("threshold", "energy") for w in ("move", "still") for x in spec[k][w].values()}
         topics |= {x["state"] for x in spec["one"].values()} | ({spec["engineering"]["state"]} if spec["engineering"] else set())
         hide = [c["code"] for c in dev.get("controls") or [] if c.get("state_topic") in topics]
-        out[dev["id"]] = {"calibrate": can_calibrate(spec), "hide": hide}
+        out[dev["id"]] = {"calibrate": can_calibrate(spec), "hide": hide, "zones": True}
+    for dev_id in _hold.candidates():                       # "Keep presence while still": any radar with a presence
+        out.setdefault(dev_id, {"calibrate": False, "hide": [], "zones": False})["hold"] = True
     return out
 
 
@@ -547,6 +549,7 @@ def _loop() -> None:
     while True:
         try:
             reap()
+            _hold.tick()
         except Exception as e:                              # noqa: BLE001
             core.log.warning(f"[radar] reap: {e}")
         time.sleep(2)
