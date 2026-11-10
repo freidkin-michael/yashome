@@ -341,6 +341,10 @@
    "Hands the house Wi-Fi to an ESP device that lost it (it opens its own setup Wi-Fi), so nobody walks there with a phone."
   ],
   [
+   "Presence radar",
+   "Zones and calibration of a yashGen presence radar (LD2410): thresholds per gate, from the empty room."
+  ],
+  [
    "Counts",
    "Numbers for an outside status page (Homepage): devices online and offline, rules, events a minute. The house does not need it."
   ],

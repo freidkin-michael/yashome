@@ -16,6 +16,8 @@ hardware description, JSON schema v1) and `<node>/fwgen/hash` on every connect. 
 
 A new hash never changes the device's card by itself: `changes` lists the channels the card lacks and the ones the description lost.
 
+- other plug-ins ask through `core.use("fwdesc")`: `known(node)` (a description of the node is kept: a yashGen node; the
+  Thread Nodes tab) and `description_of(device)` (its node and description with every `~/` topic expanded; the radar plug-in);
 - a node with a description is skipped by the Add ESPHome discovery (`core.DISCOVERY_IGNORE`): its Home Assistant configs make no second card.
 - removing the device also empties its `homeassistant/+/<node>/+/config`.
 

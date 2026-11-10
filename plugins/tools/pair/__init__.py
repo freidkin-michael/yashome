@@ -580,9 +580,14 @@ def _code_of(topic: str, node: str) -> str:
     return re.sub(r"[^a-z0-9_]", "_", (parts[-2] if len(parts) >= 3 else parts[-1]).lower())[:48] or "x"
 
 
+def _num(v, default):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else default
+
+
 def card_from_description(node: str, rec: dict) -> dict:
     """The house's card of a device that describes itself (no discovery): its entities as channels (sensor, binary_sensor,
-    text_sensor, switch; others are left for later), the topics expanded with the node's prefix."""
+    text_sensor, switch, number with a command topic: a setting; others are left for later), the topics expanded with the
+    node's prefix."""
     d = rec["description"]
     dev = d.get("device") or {}
     controls, skipped = [], []
@@ -591,6 +596,8 @@ def card_from_description(node: str, rec: dict) -> dict:
         if not isinstance(t, str):
             continue
         t = node + t[1:] if t.startswith("~/") else t
+        cmd = e.get("command_topic") if isinstance(e.get("command_topic"), str) else ""
+        cmd = node + cmd[1:] if cmd.startswith("~/") else cmd
         code, label, dom = _code_of(t, node), str(e.get("name") or "")[:60] or _code_of(t, node), e.get("domain")
         adv = e.get("role") in ("rssi", "uptime", "wifi_signal", "ip_address", "ssid", "mac_address") \
             or e.get("category") in ("config", "diagnostic")              # the device's own setting or diagnostic: folded
@@ -603,8 +610,11 @@ def card_from_description(node: str, rec: dict) -> dict:
         elif dom == "text_sensor":
             c = {"kind": "sensor_text", "code": code, "label": label, "ro": True, "state_topic": t}
         elif dom == "switch":
-            c = {"kind": "switch", "code": code, "label": label, "state_topic": t, "command_topic": t.rsplit("/", 1)[0] + "/command",
-                 "payload_on": "ON", "payload_off": "OFF"}
+            c = {"kind": "switch", "code": code, "label": label, "state_topic": t, "command_topic": cmd or t.rsplit("/", 1)[0] + "/command",
+                 "payload_on": str(e.get("payload_on") or "ON"), "payload_off": str(e.get("payload_off") or "OFF")}
+        elif dom == "number" and cmd:                                     # a setting of the device: a number field
+            c = {"kind": "setting_int", "code": code, "label": label, "state_topic": t, "command_topic": cmd,
+                 "min": _num(e.get("min"), 0), "max": _num(e.get("max"), 100), "step": _num(e.get("step"), 1), "unit": str(e.get("unit") or "")}
         else:
             skipped.append(f"{dom}:{code}")
             continue
@@ -697,6 +707,11 @@ def pair_revoke(node: str, request: Request):
     if not revoke(node):
         raise HTTPException(404, "no such pairing")
     return {"ok": True}
+
+
+def paired(node: str) -> bool:
+    """The house paired this node (other plug-ins ask through core.use("pair"))."""
+    return node in (_load(PAIRINGS) or {})
 
 
 def discovery_ignore(names: set) -> bool:

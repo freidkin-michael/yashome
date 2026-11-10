@@ -153,13 +153,29 @@
     } catch(e){ Home.toast(e.message || String(e)); }
   };
 
+  // a yashGen node (described or paired): pair makes its card, discovery never lists it; its card, else wait for it
+  const openYash = async n => {
+    let v;
+    try { v = await api('/api/thread'); } catch(e){ Home.toast(e.message || String(e)); return; }
+    const id = ((v.nodes || []).find(x => x.ext === n.ext) || {}).device;
+    if(!id){ Home.toast(i18n('"{0}" is still pairing: its card comes in a moment', n.name || n.ext)); return; }
+    if(!(Home.devices() || []).some(d => d.id === id)) await Home.reloadDevices();
+    Home.openDevice(id);
+  };
+
   const nodes = box => {
-    let lifeTimer = null;
+    let lifeTimer = null, pollTimer = null, polls = 0;
+    const reloaded = new Set();          // device ids the page was reloaded for once (a card made after the page loaded)
     const draw = async () => {
       if(!box.isConnected) return;
       let v;
       try { v = await api('/api/thread'); } catch(e){ box.innerHTML = `<div class="bindcaption">${esc(e.message || e)}</div>`; return; }
       keep(v);
+      const fresh = v.nodes.filter(n => n.device && !reloaded.has(n.device) && !(Home.devices() || []).some(d => d.id === n.device));
+      if(fresh.length){ fresh.forEach(n => reloaded.add(n.device)); try { await Home.reloadDevices(); } catch(e){ /* drawn as before */ } }
+      // a node still pairing: the list is read again every 5 s for 2 minutes, its button turns into its card
+      clearTimeout(pollTimer);
+      if(v.nodes.some(n => n.yash && !n.device) && polls++ < 24) pollTimer = setTimeout(draw, 5000);
       const all = Home.devices() || [];
       const dev = id => all.find(d => d.id === id);
       const row = (n, i) => {
@@ -169,6 +185,7 @@
         const title = `<b${d ? ` data-open="${esc(d.id)}" style="cursor:pointer"` : ''}>${esc(nm)}</b>${ren}${nm !== host ? ` <span class="bindcaption">${esc(host)}</span>` : ''}`;
         const links = nodeLinks(n);
         const act = n.border_router ? '' : d ? `<button class="dlg-btn" data-open="${esc(d.id)}">${esc(i18n('Open its card'))}</button>`
+          : n.yash ? `<button class="dlg-btn" data-yash="${i}">${esc(i18n('Open its card'))}</button>`
           : n.name ? `<button class="dlg-btn primary" data-add="${i}">${esc(i18n('Add to the house'))}</button>` : '';
         // the text on the left, its one button on the right: a node is two short lines, not a tall box
         return `<div style="${CARD};display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0">
@@ -193,6 +210,7 @@
       };
       clearInterval(lifeTimer); lifeTimer = setInterval(life, 5000); life();
       box.querySelectorAll('[data-add]').forEach(b => b.onclick = async () => { b.disabled = true; await addToHouse(v.nodes[+b.dataset.add]); draw(); });
+      box.querySelectorAll('[data-yash]').forEach(b => b.onclick = async () => { b.disabled = true; await openYash(v.nodes[+b.dataset.yash]); polls = 0; draw(); });
     };
     draw();
   };

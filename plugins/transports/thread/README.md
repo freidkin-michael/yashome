@@ -191,7 +191,10 @@ often not the main router's), else the computer name of a border router. A node 
 ESPHome node's id, `esphome_node` or topic prefix such as `home/thread-node-a`, `-` or `_`), or the one picked by hand
 (kept by EUI-64 or extended address; `POST /api/thread/node`, no control in the UI). A node with no house device gets "Add to the house": its ESPHome
 device by the host name (`POST /api/esphome/add`, the name asked), then it is matched again; a node with one shows that
-device's name and opens its card, where a Thread section gives its role and links. A house device that is a Thread
+device's name and opens its card. A yashGen node (`yash` in the view: fwdesc keeps its description or pair paired it) is never
+in the ESPHome discovery: pair makes its card, so its button is "Open its card", which reads the list again and opens the card,
+or says the node is still pairing (the tab reads the list every 5 s for 2 minutes until the card is there). Every
+`GET /api/thread` matches the nodes again, so a card made after the last read shows at once; where a Thread section gives its role and links. A house device that is a Thread
 router gets a "T" mark on the home map (`window.MapMarks`, `GET /api/thread/marks`).
 
 The last list is kept in `plugin-state/thread/nodes.json`. After a restart of the house it stands in, stale, until the first

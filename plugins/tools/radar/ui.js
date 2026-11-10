@@ -1,0 +1,235 @@
+// Presence radar: in the window of a yashGen LD2410 device, its zones (thresholds per gate, the farthest gates, the hold
+// time) and the calibration wizard: the empty room measured with engineering mode on, thresholds proposed, applied and
+// checked live. The server switches engineering mode off at the end, on cancel, on an error and when nobody asks.
+(() => {
+  const esc = Home.escapeHtml;
+  const api = (path, opts) => Home.api(path, opts);
+  const send = (method, path, body) => api(path, {method, headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : undefined});
+  const enc = encodeURIComponent;
+  let radar = {};                        // device id -> {calibrate, hide}
+  const load = async () => {
+    if(!Home.can('GET /api/radar/devices')) return;
+    try { radar = (await api('/api/radar/devices')).devices || {}; } catch(e){ radar = {}; }
+  };
+  const meters = (g, m) => i18n('{0} m', (g * m).toFixed(2));
+  const num = v => v === null || v === undefined ? '' : String(Math.round(v));
+  const pct = v => Math.max(0, Math.min(100, Number(v) || 0));
+  const NA_WHY = 'The device never said this value, so it is not written (some radars ignore it at near gates).';
+
+  // ---- a write in the background (the server paces it, reads it back and writes again what did not take) ----
+  const ONE = [['max_move_gate', 'Farthest gate, moving'], ['max_still_gate', 'Farthest gate, still'], ['timeout', 'Hold time after the last presence']];
+  const running = j => !!j && ['reading', 'writing', 'checking'].includes(j.state);
+  const what = x => x.key === 'threshold' ? i18n(x.way === 'move' ? 'gate {0}, moving' : 'gate {0}, still', x.gate)
+    : i18n((ONE.find(([k]) => k === x.key) || [x.key, x.key])[1]);
+  const progress = j => j.state === 'reading' ? i18n('Reading the values of the device...')
+    : j.state === 'checking' ? i18n('Reading back what the device took: {0} of {1} written', j.sent, j.total)
+    : i18n('Writing {0} of {1}, {2} s apart', j.sent, j.total, j.gap);
+  const result = j => {
+    if(j.state === 'error') return i18n(j.error || 'The values were not written');
+    if(j.state === 'stopped') return i18n('Stopped: {0} of {1} written', j.sent, j.total);
+    const mine = j.items.filter(x => !x.unchanged), ok = mine.filter(x => x.ok === true).length;
+    const bad = mine.filter(x => x.ok === false).map(what), blind = mine.filter(x => x.ok === null).map(what);
+    if(!mine.length) return i18n('Nothing to write: the device has these values already');
+    return [bad.length ? i18n('{0} of {1} taken; not taken: {2}', ok, mine.length, bad.join(', ')) : i18n('{0} of {1} taken', ok, mine.length),
+      blind.length ? i18n('written, not read back: {0}', blind.join(', ')) : ''].filter(Boolean).join('; ');
+  };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // how the server writes (Advanced): key, label, why, min, max, step
+  const WRITE = [['gap', 'Pause between two writes, s', 'the radar drops writes sent back to back', 0.5, 10, 0.5],
+    ['readback', 'Wait for the read-back, s', 'after a write the device says its values again', 2, 30, 1],
+    ['tries', 'Tries per value', 'a value that did not take is written again', 1, 5, 1]];
+
+  // ---- the zones: every gate's two thresholds, the farthest gates and the hold time, sent as edited ----
+  const zones = async (box, d, note) => {
+    let c;
+    try { c = await api(`/api/radar/${enc(d.id)}`); } catch(e){ box.textContent = e.message || String(e); return; }
+    // a value the device never said is not written: n/a, read-only (generic: unknown state, never a guess)
+    const L = c.limits, inp = (w, g, v) => v === null ? `<input type="text" value="${esc(i18n('n/a'))}" title="${esc(i18n(NA_WHY))}" disabled style="width:64px">`
+      : `<input type="number" data-w="${w}" data-g="${g}" min="${L.min}" max="${L.max}" step="${L.step}" value="${num(v)}" style="width:64px">`;
+    const rows = c.gates.map(g => `<tr><td>${g}</td><td class="bindcaption">${esc(meters(g, c.gate_m))}</td>
+      <td>${c.move[g] === undefined ? '' : inp('move', g, c.move[g])}</td><td>${c.still[g] === undefined ? '' : inp('still', g, c.still[g])}</td></tr>`).join('');
+    const one = ONE.filter(([k]) => c.one[k]).map(([k, label]) => { const x = c.one[k];
+      return `<div class="row"><span class="rlabel">${esc(i18n(label))}</span><span class="rval"><input type="number" data-fix="${k}" min="${x.min}" max="${x.max}" step="${x.step}"
+        value="${num(x.value)}" style="width:72px"> <span class="unit">${esc(i18n(x.unit || ''))}</span></span></div>`; }).join('');
+    box.innerHTML = `<div class="bindcaption">${esc(i18n('A gate is 0.75 m of distance. A lower threshold sees less movement; n/a: the device did not say.'))}</div>
+      <table class="rzt" style="width:100%;border-collapse:collapse;margin:6px 0"><tr class="bindcaption"><td>${esc(i18n('Gate'))}</td><td>${esc(i18n('From'))}</td>
+      <td>${esc(i18n('Moving, %'))}</td><td>${esc(i18n('Still, %'))}</td></tr>${rows}</table>${one}
+      <div class="row"><button class="dlg-btn primary" data-zsave>${esc(i18n('Send to the device'))}</button></div>
+      <div class="bindcaption" data-zjob>${esc(note || '')}</div>
+      ${Home.advanced(`<div class="row"><span class="rlabel">${esc(i18n('Longest hold time offered, s'))}<br><span class="bindcaption">${
+        esc(i18n('the device takes up to 65535 s'))}</span></span><span class="rval"><input type="number" data-tmax min="10" max="65535" value="${c.settings.timeout_max}"
+        style="width:80px"></span></div>${WRITE.map(([k, label, why, lo, hi, step]) => `<div class="row"><span class="rlabel">${esc(i18n(label))}<br><span
+        class="bindcaption">${esc(i18n(why))}</span></span><span class="rval"><input type="number" data-set="${k}" min="${lo}" max="${hi}" step="${step}"
+        value="${c.settings[k]}" style="width:80px"></span></div>`).join('')}`)}`;
+    const setting = (sel, key) => { const el = box.querySelector(sel);
+      el.onchange = async () => {
+        try { await send('PATCH', '/api/radar/settings', {[key]: Number(el.value)}); Home.toast(i18n('Saved')); zones(box, d); }
+        catch(e){ Home.toast(i18n(e.message || String(e))); }
+      }; };
+    setting('[data-tmax]', 'timeout_max');
+    WRITE.forEach(([k]) => setting(`[data-set="${k}"]`, k));
+    box.querySelector('[data-zsave]').onclick = async ev => {
+      const body = {move: c.gates.map(() => null), still: c.gates.map(() => null)};
+      let n = 0;
+      box.querySelectorAll('[data-w]').forEach(e => { const g = +e.dataset.g, w = e.dataset.w;
+        if(e.value.trim() !== '' && Number(e.value) !== c[w][g]){ body[w][g] = Number(e.value); n++; } });
+      box.querySelectorAll('[data-fix]').forEach(e => { const k = e.dataset.fix;
+        if(e.value.trim() !== '' && Number(e.value) !== c.one[k].value){ body[k] = Number(e.value); n++; } });
+      if(!n){ Home.toast(i18n('Nothing changed')); return; }
+      const btn = ev.currentTarget, line = box.querySelector('[data-zjob]');
+      btn.disabled = true;
+      let j;
+      try { j = await send('POST', `/api/radar/${enc(d.id)}`, body); }
+      catch(e){ btn.disabled = false; Home.toast(i18n(e.message || String(e))); return; }
+      while(running(j)){                                // the window may close meanwhile: then nobody follows it
+        line.textContent = progress(j);
+        await sleep(1000);
+        if(!box.isConnected) return;
+        try { j = await api(`/api/radar/jobs/${enc(j.id)}`); } catch(e){ line.textContent = i18n(e.message || String(e)); btn.disabled = false; return; }
+      }
+      Home.toast(i18n(j.state === 'done' ? 'Sent to the device' : 'The values were not written'));
+      zones(box, d, result(j));
+    };
+  };
+
+  // ---- the wizard ----
+  // one gate: its moving and still bars, a line for the peak (sampling) or the threshold (check)
+  const bar = (v, mark, color) => `<div style="flex:1;position:relative;height:100%;background:var(--card2, rgba(148,163,184,.12));border-radius:3px">
+    <div style="position:absolute;bottom:0;left:0;right:0;height:${pct(v)}%;background:${color};border-radius:3px"></div>${mark === null || mark === undefined ? ''
+    : `<div style="position:absolute;left:-2px;right:-2px;bottom:${pct(mark)}%;border-top:2px solid var(--txt)"></div>`}</div>`;
+  const chart = (v, marks, markName) => `<div style="display:flex;gap:6px;height:150px;margin:8px 0" data-chart>${v.gates.map((g, i) =>
+      `<div style="flex:1;display:flex;flex-direction:column;min-width:0"><div style="flex:1;display:flex;gap:2px">${bar(v.live.move[i], marks.move[i], 'var(--accent)')}${
+        bar(v.live.still[i], marks.still[i], 'var(--on)')}</div><div class="bindcaption" style="text-align:center;white-space:nowrap">${esc(meters(g, v.gate_m))}</div></div>`).join('')}</div>
+    <div class="bindcaption"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--accent)"></span> ${esc(i18n('moving'))} &nbsp; <span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--on)"></span> ${esc(i18n('still'))}
+      &nbsp; \u2014 ${esc(i18n(markName))}</div>`;
+
+  const wizard = async devId => {
+    let c;
+    try { c = await api(`/api/radar/${enc(devId)}`); } catch(e){ Home.toast(i18n(e.message || String(e))); return; }
+    const d = (Home.devices() || []).find(x => x.id === devId) || {id: devId};
+    let sid = null, timer = null, step = '', view = null, prop = null, applied = null;
+    const stop = async () => {
+      clearInterval(timer); timer = null;
+      if(!sid) return null;
+      const s = sid; sid = null;
+      try { return (await send('DELETE', `/api/radar/sessions/${s}`)).off; } catch(e){ return false; }
+    };
+    Home.openModal(`<div class="head"><button class="closebtn" onclick="closeModal()">\u00d7</button><h2>${esc(i18n('Calibrate presence'))}</h2></div>
+      <div class="body"><section><div class="bindcaption">${esc(Home.showName ? Home.showName(d.name || devId) : d.name || devId)}</div><div data-rstep></div><div data-rlive></div></section></div>
+      <div class="mfoot"><button class="dlg-btn" data-rcancel>${esc(i18n('Cancel'))}</button></div>`,
+      'radar-cal', {onClose: () => { stop(); }});
+    const q = s => document.querySelector(s);
+    const stepBox = () => q('[data-rstep]'), liveBox = () => q('[data-rlive]');
+    q('[data-rcancel]').onclick = () => Home.closeModal();         // the same way as x: onClose ends the session
+    const fail = text => { step = 'error'; stepBox().innerHTML = `<div class="bindcaption" style="color:var(--bad)">${esc(text)}</div>`; liveBox().innerHTML = '';
+      q('[data-rcancel]').textContent = i18n('Close'); };
+
+    const live = () => {
+      const v = view, box = liveBox();
+      if(!v || !box) return;
+      if(step === 'sampling') box.innerHTML = `<div class="bindcaption">${esc(i18n('Measuring the empty room: {0} of {1} s', Math.min(v.seconds, Math.floor(v.elapsed)), v.seconds))}</div>${chart(v, v.peak, 'the highest so far')}`;
+      else if(step === 'check'){
+        const pres = v.presence.length ? v.presence.map(p => `<span style="margin-right:12px"><span style="color:var(--${p.on ? 'ok' : 'bad'})">\u25cf</span> ${esc(p.name)}: ${esc(i18n(p.on ? 'seen' : 'not seen'))}</span>`).join('')
+          : esc(i18n('The device names no presence sensor.'));
+        const said = w => applied[w].map((x, i) => ((v.now || {})[w] || [])[i] ?? x);     // what the device read back, else what was sent
+        const j = v.job, busy = running(j);                 // Done and Measure again wait for the write to end
+        q('[data-rjob]').textContent = !j ? '' : busy ? progress(j) : result(j);
+        document.querySelectorAll('[data-rdone], [data-ragain]').forEach(b => { b.disabled = busy; });
+        box.innerHTML = `<div class="row" data-pres>${pres}</div>${chart(v, {move: said('move'), still: said('still')}, 'threshold')}`;
+      }
+    };
+    const poll = async () => {
+      if(!sid) return;
+      try { view = await api(`/api/radar/sessions/${sid}`); }
+      catch(e){ sid = null; clearInterval(timer); fail(i18n('The calibration ended: engineering mode is off.')); return; }
+      if(view.state === 'error' || view.state === 'closed'){ sid = null; clearInterval(timer); fail(i18n(view.error || 'The calibration ended: engineering mode is off.')); return; }
+      if(step === 'sampling' && view.state === 'sampled'){ step = 'proposing'; await proposal(); }
+      live();
+    };
+    const follow = () => { clearInterval(timer); timer = setInterval(poll, 1000); };
+
+    // 1. the empty room
+    const start = () => {
+      step = 'start';
+      stepBox().innerHTML = `<div>${esc(i18n('Leave the room empty and step out. The radar is switched to engineering mode and the room is measured; then thresholds a little above what it saw are proposed.'))}</div>
+        <div class="row"><span class="rlabel">${esc(i18n('Measure for, seconds'))}</span><span class="rval"><input type="number" data-rsec min="10" max="300" value="${c.settings.seconds}" style="width:72px"></span></div>
+        <div class="row"><button class="dlg-btn" data-rgo>${Home.icon('play', 14)} ${esc(i18n('Start'))}</button></div>`;
+      liveBox().innerHTML = '';
+      q('[data-rgo]').onclick = async e => {
+        e.currentTarget.disabled = true;
+        const seconds = Number(q('[data-rsec]').value) || c.settings.seconds;
+        try { view = sid ? await send('POST', `/api/radar/sessions/${sid}/sample`, {seconds}) : await send('POST', `/api/radar/${enc(devId)}/calibrate`, {seconds}); }
+        catch(err){ fail(i18n(err.message || String(err))); return; }
+        sid = view.id;
+        sampling();
+      };
+    };
+    const sampling = () => {
+      step = 'sampling';
+      stepBox().innerHTML = `<div>${esc(i18n('Keep the room empty.'))}</div>`;
+      live(); follow();
+    };
+
+    // 2. the proposal: background peak + margin, old and new side by side, editable; a value never said is n/a, never written
+    const proposal = async (margin) => {
+      try { prop = await send('POST', `/api/radar/sessions/${sid}/propose`, margin === undefined ? {} : {margin}); }
+      catch(e){ fail(i18n(e.message || String(e))); return; }
+      step = 'propose';
+      const v = view, na = ` title="${esc(i18n(NA_WHY))}"`, unknown = (w, i) => v.old[w][i] === null || v.old[w][i] === undefined;
+      const cell = (w, i) => unknown(w, i) ? `<td class="bindcaption">${num(v.peak[w][i]) || '-'}</td><td class="bindcaption"${na}>${esc(i18n('n/a'))}</td>
+          <td><input type="text" data-pw="${w}" data-g="${i}" value="${esc(i18n('n/a'))}" disabled${na} style="width:60px"></td>`
+        : `<td class="bindcaption">${num(v.peak[w][i]) || '-'}</td><td class="bindcaption">${num(v.old[w][i])}</td>
+          <td><input type="number" data-pw="${w}" data-g="${i}" min="0" max="100" value="${num(prop[w][i])}" style="width:60px"${prop[w][i] === null ? ' disabled' : ''}></td>`;
+      stepBox().innerHTML = `<div class="row"><span class="rlabel">${esc(i18n('Margin above the empty room'))}</span><span class="rval"><input type="number" data-rmargin min="0" max="100"
+          value="${prop.margin}" style="width:64px"> <span class="unit">%</span></span></div>
+        <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+        <tr class="bindcaption"><td>${esc(i18n('From'))}</td><td colspan="3">${esc(i18n('Moving: empty room, now, new'))}</td><td colspan="3">${esc(i18n('Still: empty room, now, new'))}</td></tr>
+        ${v.gates.map((g, i) => `<tr><td class="bindcaption">${esc(meters(g, v.gate_m))}</td>${cell('move', i)}${cell('still', i)}</tr>`).join('')}</table></div>
+        <div class="row" style="gap:8px"><button class="dlg-btn primary" data-rapply>${esc(i18n('Apply'))}</button><button class="dlg-btn" data-ragain>${esc(i18n('Measure again'))}</button></div>`;
+      liveBox().innerHTML = '';
+      q('[data-rmargin]').onchange = e => proposal(Number(e.target.value));
+      q('[data-ragain]').onclick = () => start();
+      q('[data-rapply]').onclick = async e => {
+        e.currentTarget.disabled = true;
+        const body = {move: v.gates.map(() => null), still: v.gates.map(() => null)};
+        document.querySelectorAll('[data-pw]').forEach(x => { if(x.value.trim() !== '' && !x.disabled) body[x.dataset.pw][+x.dataset.g] = Number(x.value); });
+        try { view = await send('POST', `/api/radar/sessions/${sid}/apply`, body); }
+        catch(err){ fail(i18n(err.message || String(err))); return; }
+        applied = {move: body.move.map((x, i) => x ?? v.old.move[i]), still: body.still.map((x, i) => x ?? v.old.still[i])};
+        check();
+      };
+    };
+
+    // 3. the check: the person at their spot, presence and energies live against the new thresholds
+    const check = () => {
+      step = 'check';
+      stepBox().innerHTML = `<div>${esc(i18n('Now stand or sit at your usual spot: the radar must see you. After a change it may see a ghost for about 15 s.'))}</div>
+        <div class="bindcaption" data-rjob></div>
+        <div class="row" style="gap:8px"><button class="dlg-btn primary" data-rdone>${Home.icon('check', 14)} ${esc(i18n('Done'))}</button><button class="dlg-btn" data-ragain>${esc(i18n('Measure again'))}</button></div>`;
+      q('[data-ragain]').onclick = () => { clearInterval(timer); start(); follow(); };
+      q('[data-rdone]').onclick = async () => {
+        const off = await stop();
+        Home.toast(i18n(off === false ? 'Engineering mode could not be switched off yet: the house tries again' : 'Calibrated; engineering mode is off'));
+        Home.openDevice(devId);
+      };
+      live();
+    };
+    start();
+  };
+
+  HomePlugins.register({
+    onReload: [load],
+    windows: [{id: 'radar.calibrate', open: devId => wizard(devId)}],
+    modalSections: [{match: d => !!radar[d.id], order: 6, hideCodes: d => (radar[d.id] || {}).hide || [],
+      html: d => `<h3>${esc(i18n('Presence radar'))}</h3>${radar[d.id].calibrate ? `<div class="row"><span class="rlabel">${esc(i18n('Thresholds from the empty room'))}</span>
+          <span class="rval"><button class="dlg-btn" data-rcal>${Home.icon('chart', 14)} ${esc(i18n('Calibrate presence'))}</button></span></div>` : ''}
+        <details data-rzones><summary>${esc(i18n('Zones'))}</summary><div data-rzbox class="bindcaption">\u2026</div></details>`,
+      wire(box, d){
+        const b = box.querySelector('[data-rcal]');
+        if(b) b.onclick = () => wizard(d.id);
+        const det = box.querySelector('[data-rzones]');
+        let done = false;
+        det.addEventListener('toggle', () => { if(det.open && !done){ done = true; const z = box.querySelector('[data-rzbox]'); z.className = ''; zones(z, d); } });
+      }}],
+  });
+})();

@@ -118,6 +118,22 @@ A device of the generic MQTT transport has a section "Firmware and hardware" (fo
 
 Case 3 shows only its one line.
 
+## Radar roles (LD2410)
+
+An LD2410 module lists its settings as entities with a `role` (and a `gate` 0-8 where it is per gate; topics may start with
+`~/` = `<node>/`); the plug-in radar (plugins/tools/radar/README.md) draws the zones and the calibration from them:
+
+| role | entity | fields |
+|---|---|---|
+| `radar_move_threshold`, `radar_still_threshold` | number, one per gate | `gate`, unit %, `min`/`max`/`step`, `state_topic`, `command_topic` |
+| `radar_move_energy`, `radar_still_energy` | sensor, one per gate | `gate`, unit %, `state_topic`; live only with engineering mode on |
+| `radar_max_move_gate`, `radar_max_still_gate` (2-8), `radar_timeout` (0-65535 s) | number | `min`/`max`/`step`, `state_topic`, `command_topic` |
+| `radar_engineering` | switch | `payload_on`/`payload_off` (ON/OFF), `state_topic`, `command_topic` |
+| `radar_query_params`, `radar_restart` | button | `payload_press` (PRESS), `command_topic`; query makes the device publish its settings again |
+
+Energies come at most every 2 s per entity. Names are free text: the house goes by `role` and `gate` only. A gate is
+0.75 m. The binary sensors of the description are the presence the calibration shows in its check step.
+
 ## MQTT access (the ACL)
 
 No new rule. The device accounts (`MQTT_DEVICE_USERS`) may publish everything except `home/state/#`, `home/clock/#`, a

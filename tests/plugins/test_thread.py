@@ -2510,3 +2510,23 @@ def test_a_main_router_that_leads_is_named_as_such(net):
 def test_empty_is_only_for_the_tx_power(net, key):
     me.tick()
     assert net.patch("/api/thread", headers=HOUSE, json={"routers": {"bedroom": {key: ""}}}).status_code == 400
+
+
+def test_a_yash_node_is_marked_and_its_card_made_after_the_read_is_matched_at_once(net, monkeypatch):
+    """A paired yashGen node is hidden from HA discovery: the Nodes tab must not offer "Add to the house" for it. The view
+    says it is one (fwdesc or pair knows it) and matches a card made after the node list was read."""
+    node = {"ext": "0011223344550007", "eui": None, "name": "room-radar-0a0b0c", "role": "child", "border_router": False,
+            "parent": None, "lq": None, "rssi": None, "links": [], "router": False, "device": None, "label": None}
+    plain = dict(node, ext="0011223344550008", name="esp-plain")
+    monkeypatch.setattr(me, "_nodes", {"list": [node, plain], "ts": time.time(), "asked": 0.0})
+    monkeypatch.setattr(sys.modules["yashome_plugins.pair"], "paired", lambda n: n == "room-radar-0a0b0c")
+    monkeypatch.setattr(sys.modules["yashome_plugins.fwdesc"], "known", lambda n: False)
+    got = {n["name"]: n for n in net.get("/api/thread", headers=HOUSE).json()["nodes"]}
+    assert got["room-radar-0a0b0c"]["yash"] is True and got["room-radar-0a0b0c"]["device"] is None
+    assert got["esp-plain"]["yash"] is False
+    monkeypatch.setitem(core.DEVICES, "room-radar-0a0b0c", {"id": "room-radar-0a0b0c", "transport": "mqtt", "controls": []})
+    got = {n["name"]: n for n in net.get("/api/thread", headers=HOUSE).json()["nodes"]}
+    assert got["room-radar-0a0b0c"]["device"] == "room-radar-0a0b0c" and got["esp-plain"]["device"] is None
+    monkeypatch.setattr(sys.modules["yashome_plugins.pair"], "paired", lambda n: False)
+    monkeypatch.setattr(sys.modules["yashome_plugins.fwdesc"], "known", lambda n: n == "esp-plain")      # a description alone counts too
+    assert {n["name"]: n["yash"] for n in net.get("/api/thread", headers=HOUSE).json()["nodes"]} == {"room-radar-0a0b0c": False, "esp-plain": True}

@@ -424,6 +424,25 @@ def get_build(h: str, request: Request):
     return rec
 
 
+def known(node: str) -> bool:
+    """A description of this node is kept: a yashGen node (other plug-ins ask through core.use("fwdesc"))."""
+    return bool(NODE_RE.fullmatch(node or "")) and _path("devices", node).exists()
+
+
+def description_of(dev: dict):
+    """(node, description with every "~/" topic expanded) of a device's kept description, or (node, None)."""
+    node = _node_of(dev)
+    rec = _load("devices", node) if node else None
+    if not rec:
+        return node, None
+    shown = copy.deepcopy(rec["description"])
+    for e in shown.get("entities") or []:
+        for k in ("state_topic", "command_topic"):
+            if isinstance(e, dict) and isinstance(e.get(k), str) and e[k].startswith("~/"):
+                e[k] = node + e[k][1:]
+    return node, shown
+
+
 core.NODE_SUBTOPICS["fwgen"] = on_node
 def discovery_ignore(names: set) -> bool:
     """A node with a description of its own is a Yash node: HA discovery does not make a second card of it."""

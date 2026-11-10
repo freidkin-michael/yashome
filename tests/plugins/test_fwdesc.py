@@ -307,3 +307,16 @@ def test_a_device_this_house_paired_makes_its_own_build_record_and_another_does_
     me._seen.clear()
     feed("node-a", f, h="0123456789ab")                                  # not its own hash: no record from it
     assert not (fw / "builds" / "0123456789ab.json").exists()
+
+
+def test_other_plug_ins_ask_whether_a_node_is_described_and_get_its_topics_expanded(fw, monkeypatch):
+    d = desc("air", {"device": {"name": "air", "mac_suffix": True},
+                     "entities": [{"domain": "number", "role": "radar_timeout", "state_topic": "~/number/t/state", "command_topic": "~/number/t/command"}]})
+    assert me.known("air-0a0b0c") is False and me.known("../x") is False
+    feed("air-0a0b0c", d)
+    assert me.known("air-0a0b0c") is True
+    node, got = me.description_of({"id": "air", "esphome_node": "air-0a0b0c", "controls": []})
+    assert node == "air-0a0b0c" and got["entities"][0]["command_topic"] == "air-0a0b0c/number/t/command"
+    assert got["entities"][0]["state_topic"] == "air-0a0b0c/number/t/state"
+    assert me._load("devices", "air-0a0b0c")["description"]["entities"][0]["command_topic"] == "~/number/t/command"   # the copy stays as sent
+    assert me.description_of({"id": "x", "controls": []}) == (None, None)

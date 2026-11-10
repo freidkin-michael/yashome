@@ -35,7 +35,10 @@ its Wi-Fi and its OTA password. This plug-in holds the accounts and the password
   `provision/<node>/do`). Its firmware build takes it from the house ESPHome secrets (`relay_<node>_mqtt_user` / `_password`,
   `-` as `_`), then the node is flashed with it; until then the node cannot pair devices (find shows it as not ready).
   After the device is online and has described itself (fwdesc) its card is made from the description (`POST /api/pair/{node}/card` does
-  it by hand): sensor, binary_sensor, text_sensor and switch entities, topics expanded with the node's prefix.
+  it by hand): sensor, binary_sensor, text_sensor and switch entities, and a number with a `command_topic` as a setting (min, max,
+  step, unit; folded under Advanced with category config), topics expanded with the node's prefix; a switch's own `command_topic`
+  wins over `<state topic>/../command`, its `payload_on`/`payload_off` over ON/OFF.
+- `paired(node)` for other plug-ins (`core.use("pair")`): the Thread Nodes tab knows a yashGen node by it.
 - The house's name a paired device stores: `yashome` (or the one a request names).
 
 A panel of the house pairs with `kind: "panel"`: account `dev-<name>` on `panel/<name>/#`, done when `panel/<name>/status` is online, no card (see `docs/pairing.md`).

@@ -179,6 +179,18 @@ def test_the_card_is_made_from_the_description_with_the_nodes_own_prefix():
         me.card_from_description("air", {"description": {"device": {}, "entities": [{"domain": "number", "state_topic": "air/number/x/state"}]}})
 
 
+def test_a_number_with_a_command_topic_is_a_setting_and_a_switch_takes_its_own_command_topic():
+    desc = {"device": {"name": "radar"}, "entities": [
+        {"domain": "number", "name": "Timeout", "unit": "s", "min": 0, "max": 900, "step": 5, "category": "config",
+         "state_topic": "~/number/timeout/state", "command_topic": "~/number/timeout/command"},
+        {"domain": "switch", "name": "Engineering", "state_topic": "~/switch/eng/state", "command_topic": "~/switch/eng/set"}]}
+    by = {c["code"]: c for c in me.card_from_description("radar-0a0b0c", {"description": desc})["controls"]}
+    assert by["timeout"] == {"kind": "setting_int", "code": "timeout", "label": "Timeout", "state_topic": "radar-0a0b0c/number/timeout/state",
+                             "command_topic": "radar-0a0b0c/number/timeout/command", "min": 0, "max": 900, "step": 5, "unit": "s", "advanced": True}
+    assert by["eng"]["command_topic"] == "radar-0a0b0c/switch/eng/set"
+    assert me.paired("nobody-here") is False
+
+
 def test_make_card_registers_it_once_and_only_for_a_paired_node(monkeypatch, pr, tmp_path):
     made = []
     monkeypatch.setattr(core, "_mqtt_devices_upsert", lambda e: made.append(("upsert", e["id"])))

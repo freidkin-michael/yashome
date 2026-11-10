@@ -54,6 +54,9 @@ home they can read end to end, on a Raspberry Pi or an old laptop, with a broker
   `setup/` folder with its containers, broker account, secrets and install steps. Zigbee, weather,
   TVs, IR, cameras, NFC cards and more ship with the core; `PLUGINS` in `.env` switches them on.
   A broken plug-in is logged and skipped; the house keeps running.
+- **Presence radar zones.** A yashGen LD2410 radar gets its zones (a threshold per 0.75 m gate, the farthest gates, the
+  hold time) on its card, and "Calibrate presence": the empty room is measured and thresholds just above it are proposed,
+  applied and checked live (plug-in `radar`, [plugins/tools/radar/README.md](plugins/tools/radar/README.md)).
 
 ![Home map](docs/img/map.png)
 The home map: rooms, devices on the plan, the wires between switches and lamps.

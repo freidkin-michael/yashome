@@ -1043,10 +1043,25 @@ def api_pair_status(request: Request):
 
 
 # ---- the Settings page ----
+def _yash(name: str) -> bool:
+    """A yashGen node: fwdesc keeps its description or pair paired it. Its card comes from pair, never from HA discovery."""
+    for plug, fn in (("fwdesc", "known"), ("pair", "paired")):
+        api = core.use(plug)
+        try:
+            if name and api and getattr(api, fn)(name):
+                return True
+        except Exception:                                    # noqa: BLE001 - an older plug-in without the call: not known
+            continue
+    return False
+
+
 def _view() -> dict:
     with _lock:
         routers = sorted((dict(r) for r in _routers.values()), key=lambda r: (not r["main"], r["name"].lower()))
         nodes = [dict(n) for n in _nodes["list"]] if _nodes["ts"] else [dict(n, stale=True) for n in _nodes.get("kept") or []]
+    for n in nodes:              # matched again: a card made since the last read (a paired node) shows at once
+        n["device"] = _match(n.get("name") or "", n.get("eui") or "", n.get("ext") or "")
+        n["yash"] = not n.get("border_router") and _yash(n.get("name") or "")
     for r in routers:
         for k in ("slot", "user"):
             r.pop(k, None)

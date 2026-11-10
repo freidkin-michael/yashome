@@ -101,7 +101,8 @@ function buildModal(){
   const sectBright = '';   // brightness now lives inside each channel group above
 
   const psects = HomePlugins.sectionsFor(d);
-  const hidden = new Set(psects.flatMap(s => Array.isArray(s.hideCodes) ? s.hideCodes : []));
+  const hideOf = s => typeof s.hideCodes === 'function' ? HomePlugins.safe(s.hideCodes, d) : s.hideCodes;     // a list, or one per device
+  const hidden = new Set(psects.flatMap(s => { const h = hideOf(s); return Array.isArray(h) ? h : []; }));
   const sectPlugins = psects.map((s, i) => {
     const h = HomePlugins.safe(s.html, d);
     return typeof h === 'string' && h ? `<section data-psect="${i}">${h}</section>` : '';

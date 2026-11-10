@@ -13,7 +13,7 @@ import pytest
 from tools.webpage import plugin_ui_js
 
 TOOLS = Path(__file__).resolve().parents[2] / "plugins" / "tools"
-PLUGINS = ("map", "voice", "family", "watchdog", "history", "connect")
+PLUGINS = ("map", "voice", "family", "watchdog", "history", "connect", "radar")
 
 
 def _ru(plug: str) -> dict:
@@ -41,7 +41,7 @@ def _core_words() -> set:
     return {_unescape(k) for k in re.findall(r'^\s*"((?:[^"\\]|\\.)*)"\s*:', src, re.M)}
 
 
-@pytest.mark.parametrize("plug", ("map", "voice", "watchdog", "history"))
+@pytest.mark.parametrize("plug", ("map", "voice", "watchdog", "history", "radar"))
 def test_no_user_facing_text_is_written_into_the_screen_code(plug):
     js = plugin_ui_js(TOOLS / plug)
     flat = re.sub(r"\$\{(?:[^{}]|\{[^{}]*\})*\}", "", js)                                  # what is left outside the ${...} of a template

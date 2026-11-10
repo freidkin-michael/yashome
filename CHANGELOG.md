@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- radar 0.2.0: Apply and the Zones' Send to the device write in the background (the HTTP call returns a job at once):
+  only the values that differ from the device's, one at a time 3 s apart (an LD2410 drops writes sent back to back;
+  Advanced -> Pause between two writes, 0.5-10 s, `gap`), then `radar_query_params` and a compare with what was asked;
+  a value that did not take is written again (read-back wait 8 s and 3 tries in all, both in Advanced too), and the window says "n of m written", then per value
+  taken or not taken. `GET /api/radar/jobs/{id}`; a session's view has its `job`. Closing a calibration stops a running
+  write before engineering mode goes OFF.
+- radar (new plug-in, requires fwdesc): a yashGen LD2410 radar (entities with `radar_*` roles in its description, docs/device-description.md)
+  gets a "Presence radar" section in its window: the zones (a threshold per 0.75 m gate for moving and still, the farthest gates, the
+  hold time; `GET|POST /api/radar/{id}`) and "Calibrate presence": engineering mode on, the empty room measured (30 s, live bars per gate),
+  thresholds = its peak + a margin (10) proposed beside the old ones and editable, applied, then checked live with the presence; engineering
+  mode is switched off at the end, on cancel or close, on an error, 20 s after the window stops asking and after a restart. The seconds
+  and the margin of the last calibration are kept; after a write `radar_query_params` reads the values back; the hold time is offered up
+  to 600 s (Advanced, `timeout_max`). pair: a number entity with a command topic becomes a setting of the card.
+  Core: a modal section's `hideCodes` may be a function of the device.
+- thread: a yashGen node (fwdesc has its description or pair paired it) gets "Open its card" in the Nodes tab instead of "Add to the
+  house" (whose HA discovery never lists it: the false toast "does not announce itself over MQTT"); while its card is not made yet it
+  says the node is still pairing and the tab reads the list again. `GET /api/thread` matches the nodes again on every read.
+
 - thread: a border router whose radio is gone (a nice!nano RCP hangs after a warm reboot of its computer, error -110):
   after 2 min the house power-cycles the hub it sits behind (`ctl.sh kick`, at most 3 times 5 min apart; the dock on
   the Dell; only a hub that is itself behind a hub: a first hub's root port carries the whole dock and its network adapter), after 10 min the owners hear of it on their phones, and once more when it is back. Core: `core.owner_notice`
