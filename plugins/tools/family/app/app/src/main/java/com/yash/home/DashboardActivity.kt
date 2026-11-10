@@ -32,6 +32,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
+// AC modes drawn in a colour of their own (res/drawable/ac_<mode>.xml): never tinted
+private val COLOURED = setOf("cool", "heat", "dry")
+private const val KEEP_COLOUR = "keep-colour"
+
 /** Native home dashboard: cloud /state, tabs (my screen, security, favourites, rooms, all), live from /ws, control via REST. */
 class DashboardActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
@@ -372,7 +376,8 @@ class DashboardActivity : AppCompatActivity() {
         v.background = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = dp(14).toFloat(); setColor(if (sel) getColor(R.color.brand_fill) else getColor(R.color.rm_key)) }
         when (v) {
-            is android.widget.ImageButton -> if (sel) v.setColorFilter(android.graphics.Color.WHITE) else v.clearColorFilter()
+            // cool, heat, dry keep their own colour (a dark rim reads on the lit fill); the rest turn white
+            is android.widget.ImageButton -> if (sel && v.tag != KEEP_COLOUR) v.setColorFilter(android.graphics.Color.WHITE) else v.clearColorFilter()
             is Button -> v.setTextColor(if (sel) android.graphics.Color.WHITE else getColor(R.color.brand_text))
         }
     }
@@ -461,7 +466,8 @@ class DashboardActivity : AppCompatActivity() {
             val o = options.getJSONArray(i); val v = o.get(0).toString(); val name = o.optString(1, v)
             val res = resources.getIdentifier("ac_" + v.lowercase().replace(Regex("[^a-z0-9_]"), "_"), "drawable", packageName)
             val b: View = if (res != 0) android.widget.ImageButton(this).apply {
-                setImageResource(res); scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE; setPadding(dp(10), dp(10), dp(10), dp(10)) }
+                setImageResource(res); scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE; setPadding(dp(10), dp(10), dp(10), dp(10))
+                if (v.lowercase() in COLOURED) tag = KEEP_COLOUR }
             else Button(this, null, android.R.attr.borderlessButtonStyle).apply {
                 text = name; isAllCaps = false; Remote.oneLine(this); setPadding(dp(6), 0, dp(6), 0)
             }

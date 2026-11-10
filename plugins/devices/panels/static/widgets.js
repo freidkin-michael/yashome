@@ -71,7 +71,6 @@ const CSS = `  /* Weather: one tile, icons are SVG with CSS animation (rays, clo
   .ac .row { display:flex; gap:.3em; }
   .ac .row .chip { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:0 .15em; height:var(--btnh, 1.9em); display:flex; align-items:center; justify-content:center; }
   .ac .row .chip svg { height:1.5em; width:1.5em; display:block; }
-  .ac .row .chip.on svg [stroke]:not([stroke=none]) { stroke:currentColor; } .ac .row .chip.on svg [fill]:not([fill=none]) { fill:currentColor; }
   .ac.off .trk, .ac.off .tv { opacity:.55; }`;
 const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
 const DOW_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -210,10 +209,14 @@ function wxHtml(w, WX, WX_ERR) {
 // ---- AC mode/fan icons (channel value -> SVG); no icon: the label stays
 const S_ = (body, stroke) => '<svg viewBox="0 0 24 24"' + (stroke ? ' fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"' : ' fill="currentColor"') + '>' + body + '</svg>';
 const bars = xs => S_(xs.map(x => '<rect x="' + x + '" y="5" width="3.6" height="14" rx="1.4"/>').join(''));
+// cool, heat, dry keep their own colour in every state (a lit button shows only by its background);
+// a dark rim keeps them readable on the teal of a lit button too
+const AC_RIM = '#0E1116', AC_SNOW = 'M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1M12 5.5l-2.2-2.2M12 5.5l2.2-2.2M12 18.5l-2.2 2.2M12 18.5l2.2 2.2M5.5 12l-2.2-2.2M5.5 12l-2.2 2.2M18.5 12l2.2-2.2M18.5 12l2.2 2.2';
+const acRimFill = (col, d) => '<path fill="' + AC_RIM + '" stroke="' + AC_RIM + '" stroke-width="1.6" stroke-linejoin="round" d="' + d + '"/><path fill="' + col + '" d="' + d + '"/>';
 const AC_ICON = {
-  cool: S_('<path stroke="#7CC4FF" d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1M12 5.5l-2.2-2.2M12 5.5l2.2-2.2M12 18.5l-2.2 2.2M12 18.5l2.2 2.2M5.5 12l-2.2-2.2M5.5 12l-2.2 2.2M18.5 12l2.2-2.2M18.5 12l2.2 2.2"/>', true),
-  heat: S_('<path fill="#FF9F43" d="M12 2c.6 3.8 5.5 6.2 5.5 11.2A5.5 5.5 0 0 1 6.5 13.2c0-2.2 1.1-3.8 2.3-5 .1 2 1 3.2 2.2 3.5.6-2.4-.9-5.3 1-9.7z"/>'),
-  dry: S_('<path fill="#6FB5FF" d="M12 2.5c3.2 4.6 6.2 8 6.2 11.6a6.2 6.2 0 0 1-12.4 0C5.8 10.5 8.8 7.1 12 2.5z"/>'),
+  cool: S_('<path stroke="' + AC_RIM + '" stroke-width="3.8" d="' + AC_SNOW + '"/><path stroke="#7CC4FF" d="' + AC_SNOW + '"/>', true),
+  heat: S_(acRimFill('#FF9F43', 'M12 2c.6 3.8 5.5 6.2 5.5 11.2A5.5 5.5 0 0 1 6.5 13.2c0-2.2 1.1-3.8 2.3-5 .1 2 1 3.2 2.2 3.5.6-2.4-.9-5.3 1-9.7z')),
+  dry: S_(acRimFill('#6FB5FF', 'M12 2.5c3.2 4.6 6.2 8 6.2 11.6a6.2 6.2 0 0 1-12.4 0C5.8 10.5 8.8 7.1 12 2.5z')),
   fan: S_('<ellipse cx="12" cy="6.2" rx="2.5" ry="4.6"/><ellipse cx="12" cy="6.2" rx="2.5" ry="4.6" transform="rotate(120 12 12)"/><ellipse cx="12" cy="6.2" rx="2.5" ry="4.6" transform="rotate(240 12 12)"/><circle cx="12" cy="12" r="2.2"/>'),
   auto: S_('<circle cx="12" cy="12" r="9.3"/><path d="M8.6 16.2 12 7.8l3.4 8.4M9.7 13.5h4.6"/>', true),
   low: bars([10.2]), med: bars([7.2, 13.2]), max: bars([4.2, 10.2, 16.2]),

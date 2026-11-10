@@ -11,7 +11,7 @@ both with the house's key; the Family page offers the APK.
 | `build.sh` | builds `app-release.apk` with the house's key and copies it to `plugin-state/family/yash.apk` (or the directory given) |
 | `app/build.gradle.kts` | the app; Firebase only when `app/google-services.json` is there |
 | `app/src/main/java/com/yash/home/` | `SetupActivity` (pairing, update check, Write a card for an administrator, language, debug log and Send log to the house), `DashboardActivity`, `RingService` (the alarm), `LiveService` (the house link without Firebase), `Link` (pulls and reports; no service, no heartbeat), `PushService` (Firebase pushes), `Cloud` and `SyncWorker` (Firebase side), `HomeApi` (the house's REST and sockets), `NetInfo` (the network report), `AppUpdate` / `UpdateReceiver` (self-update), widgets (`DeviceWidget`, `DeviceWidgetConfig`, `WidgetState`), the lock tile (`LockTileService`, `LockActionActivity`), `MouseActivity` (the touchpad; its receivers come from the touchmouse plug-in), `AskActivity` (typed questions and push-to-talk, the voice plug-in), `GuestNotice` and `GuestActivity` (entry requests: the notification and the Allow / Deny screen), `NfcWriteActivity` (writing a door card: the phone carries the house's commands to the card), `DoorTapActivity` (an NFC door card tapped on the phone) |
-| `tools/` | `svg2vd.py`, `ir_icons_to_vd.py`: icons to Android vector drawables |
+| `tools/` | `svg2vd.py`, `ir_icons_to_vd.py`: icons to Android vector drawables (`ac_*.xml` from the dashboard's AC_ICON: cool, heat and dry in their own colour with a dark rim; `DashboardActivity` turns a lit mode button's icon white only for the others) |
 
 ## Two ways a ring reaches the phone
 

@@ -3,7 +3,8 @@
 
 ac_*  AC tile buttons, white shapes on alpha, 64x64: cool = snowflake,
       heat = flame, dry = drop, fan = 3 blades, auto = A in a circle,
-      low/med/max = 1/2/3 bars, on/off = power symbols.
+      low/med/max = 1/2/3 bars, on/off = power symbols; cool, heat, dry
+      in their own colour with a dark rim (AC_COLOURS), never recoloured.
 ir_*  IR remote keys, white on alpha, 64x64, from 24-unit paths; the panel
       recolours them (image_recolor), dot = the four colour keys.
 wx_*  weather, 10 kinds, 96x96 in colour.
@@ -100,6 +101,24 @@ def power_off(d):
 
 AC_KINDS = {"cool": snowflake, "heat": flame, "dry": drop, "fan": fan, "auto": auto, "on": power_on, "off": power_off,
          "low": lambda d: wind(d, 1), "med": lambda d: wind(d, 2), "max": lambda d: wind(d, 3)}
+# the modes with a colour of their own (AC_ICON of ../static/widgets.js): drawn in it with a dark rim,
+# the panel shows them as they are (no recolour), so they read on a dark button and on a lit (teal) one
+AC_COLOURS = {"cool": (0x7C, 0xC4, 0xFF), "heat": (0xFF, 0x9F, 0x43), "dry": (0x6F, 0xB5, 0xFF)}
+AC_RIM = (0x0E, 0x11, 0x16)
+
+
+def ac_coloured(im, col, r=8):
+    """White shape on alpha (4x) -> the shape in col over a round dark rim r px (4x) wide."""
+    a = im.getchannel("A")
+    rim = a.copy()
+    for dx in range(-r, r + 1):
+        for dy in range(-r, r + 1):
+            if 0 < dx * dx + dy * dy <= r * r:
+                rim = ImageChops.lighter(rim, ImageChops.offset(a, dx, dy))
+    out = Image.new("RGBA", im.size, AC_RIM + (0,))
+    out.putalpha(rim)
+    out.paste(Image.new("RGBA", im.size, col + (255,)), (0, 0), a)
+    return out
 
 
 IR_N = 64 * S
@@ -474,6 +493,8 @@ def main():
         for k, fn in kinds.items():
             im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
             fn(ImageDraw.Draw(im))
+            if prefix == "ac" and k in AC_COLOURS:
+                im = ac_coloured(im, AC_COLOURS[k])
             im.resize((64, 64), Image.LANCZOS).save(os.path.join(out, f"{prefix}_{k}.png"), optimize=True)
     for k in WX_KINDS:
         wx_draw(k).save(os.path.join(out, f"wx_{k}.png"), optimize=True)

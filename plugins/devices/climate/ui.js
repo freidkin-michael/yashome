@@ -12,7 +12,6 @@
     .acstate .acdot{width:12px;height:12px;border-radius:50%;background:#b04040} .acstate.on{color:var(--txt)} .acstate.on .acdot{background:var(--on)}
     .acact{flex:0 0 auto}
     .acbtn.ico{display:flex;align-items:center;justify-content:center} .acbtn.ico svg{width:22px;height:22px;display:block}
-    .acbtn.sel svg [stroke]:not([stroke=none]){stroke:#1a1500} .acbtn.sel svg [fill]:not([fill=none]){fill:#1a1500}
     .acslide{display:flex;align-items:center;gap:12px;padding:2px 2px 0} .acslide input{flex:1}
     .acval{min-width:72px;text-align:right;font-size:34px;font-weight:700}
     .acroom{display:flex;align-items:baseline;gap:8px;line-height:1.1}

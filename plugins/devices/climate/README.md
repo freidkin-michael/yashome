@@ -19,6 +19,7 @@ own remote and publishes its state). An `mqtt_devices.json` entry that carries `
 taken over once, while the settings section has no choice saved yet.
 
 With the `panels` plug-in on, the mode and fan buttons get the panels' icons (`window.PW.acIcon`);
-without it they show text.
+without it they show text. The lit button shows by its fill only: cool, heat and dry keep their own
+colour on it (a dark rim keeps them readable on the teal), the others follow the text colour.
 
 Renaming a device (the AC or its source) keeps the room reading: the choice follows the new id.

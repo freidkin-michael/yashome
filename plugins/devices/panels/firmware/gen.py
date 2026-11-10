@@ -498,6 +498,7 @@ def wx_msg(widgets):
 AC_DIV = 10.5    # AC buttons are not checkable: highlight comes only from state topics
 AC_ICONS = ("cool", "heat", "dry", "fan", "auto", "low", "med", "max", "on", "off")
 AC_ICON_PX = 64
+AC_COLOURED = ("cool", "heat", "dry")   # drawn in their colour (make_icons.py AC_COLOURS): never recoloured
 
 
 def ac_plan(w):
@@ -537,8 +538,8 @@ def ac_button(A, wid, x, y, bw, bh, text, fid, fg, on_click, label_id=None, icon
     A("                  widgets:")
     lid = f"id: {label_id}, " if label_id else ""
     if icon:
-        A(f"                    - image: {{ id: {wid}_i, align: CENTER, src: ic_ac_{icon}, scale: {bh * 0.6 / AC_ICON_PX:.3f},"
-          f" image_recolor: {fg}, image_recolor_opa: COVER }}")
+        tint = "" if icon in AC_COLOURED else f", image_recolor: {fg}, image_recolor_opa: COVER"
+        A(f"                    - image: {{ id: {wid}_i, align: CENTER, src: ic_ac_{icon}, scale: {bh * 0.6 / AC_ICON_PX:.3f}{tint} }}")
     else:
         A(f"                    - label: {{ {lid}align: CENTER, text: {js(text)}, text_font: {fid} }}")
     A("                  on_click:")
@@ -646,7 +647,7 @@ def ac_msgs(w, idx, fg_hex="0xFFFFFF"):
         for k, (val, _label) in enumerate(items):
             lines.append(f"            if (x == {js(val)}) lv_obj_add_state(id({wid}_{key}{k}), LV_STATE_CHECKED);"
                          f" else lv_obj_clear_state(id({wid}_{key}{k}), LV_STATE_CHECKED);")
-            if val in AC_ICONS:
+            if val in AC_ICONS and val not in AC_COLOURED:
                 lines.append(f"            lv_obj_set_style_image_recolor(id({wid}_{key}{k}_i), lv_color_hex(x == {js(val)} ? 0xFFFFFF : {fg_hex}), 0);")
         out.append((topic, lines))
     if w.get("room_state"):

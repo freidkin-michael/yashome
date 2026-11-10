@@ -368,6 +368,9 @@ On Android the launcher's corner (240x120 real pixels, top left) takes touches b
 The plug-in's `ui.js` also loads `static/widgets.js` (`window.PW`, the panels' widget drawing) into
 the dashboard. The `ir` cards use it to draw a remote layout with icons, and the `climate` cards use
 it for the mode and fan icons. With this plug-in off, those cards fall back to plain buttons.
+The AC icons cool, heat and dry are drawn in their own colour with a dark rim and keep it on every
+button, lit (teal) or not, here and on an ESP screen (`firmware/icons/ac_*.png` are coloured and not
+recoloured); the other AC icons follow the text colour (white on a lit button).
 
 ## A screen's own sensors
 
