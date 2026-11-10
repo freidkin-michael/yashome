@@ -265,16 +265,20 @@ section on the copy in flash), so a USB reader (fwgen's `tools/board_probe.py`, 
   `fwgen_fwdesc_sync()`. `esphome: on_boot` (priority -100) calls it: it writes the partition only when the
   description differs (log `fwdesc written: hash ...`, else `fwdesc up to date`). The description has no date: the
   same layout gives the same bytes and hash. A starter firmware says `mac_suffix: true` instead of a topic prefix.
-- `esp32: partitions: fwgen-<flash size>.csv` (16MB for `waveshare7` and `onx35`): ESPHome's own layout at the
-  same offsets, app1 8 KB shorter, `fwdesc` (data, subtype 0x40, 0x2000) in those 8 KB. The `ota:` entry has
-  `allow_partition_access: true`.
+- `esp32: partitions: fwgen-<flash size>.csv` (16MB for `waveshare7` and `onx35`): two equal app slots as large as
+  64K alignment allows (16 MB: app0 0x10000 and app1 0x7F0000, 0x7E0000 = 8064 KB each), then `fwdesc` (data,
+  subtype 0x40, 0x2000, at 0xFD0000) and nvs (0xFD2000, 184 KB: 128 KB + the alignment leftover) at the end. The
+  `ota:` entry has `allow_partition_access: true`.
 - `firmware/fwgen_fwdesc.h` and `firmware/fwgen-{2,4,8,16}MB.csv` are copies of fwgen's `tools/fwgen_fwdesc.h` and
   `partitions/`; `tests/plugins/test_panels_fwdesc.py` fails when they drift (fwgen tree at `FWGEN_DIR`, default
   `~/fwgen`). The knob (`gen_knob.py`) has no description yet.
 
-A screen flashed over USB with a factory image gets the table at once. A screen in use has ESPHome's table, and a
-**Flash** sends only the app, so it logs `no fwdesc partition (older partition table)` until its table is changed
-once over the air, in two steps:
+A screen flashed over USB with a factory image gets the table at once. A screen already flashed keeps the table it
+has (ESPHome's: app slots 0x7C0000 = 7936 KB; or fwgen's earlier one: app1 0x7BE000 = 7928 KB, fwdesc at 0xF8E000):
+**Flash** sends only the app, and an app-only OTA fits while the image is at most 7928 KB. The images today (build
+of 09.11) are about 2.8 MB (panel7 2793 KB, nexton4 2984 KB). The 95 % check below counts against the build's own
+slot (8064 KB), not the screen's. A screen with ESPHome's table logs `no fwdesc partition (older partition table)`
+until its table is changed once over the air, in two steps:
 
 1. An ordinary flash (**Flash** on its card) of a firmware built with this generator: the running firmware must
    carry `allow_partition_access`, or the screen refuses step 2 ("Device only supports app updates").
@@ -282,7 +286,9 @@ once over the air, in two steps:
    --partition-table` (the table of that build, `--file <partition-table.bin>` to name it). The house has no
    button for it: run it in the build server's container, where the build of step 1 left its files. The screen
    checks the table (the running app must keep its place), writes it and restarts; on its next boot it logs
-   `fwdesc written`.
+   `fwdesc written`. The new table moves app1 (0x7D0000 -> 0x7F0000) and nvs (0xF90000 -> 0xFD2000): the screen
+   must run from app0 for step 2 (else flash once more, so that app0 becomes the running slot), and nvs starts
+   empty (its saved settings are gone).
 
 Do not reset or unplug a screen within 60 s of either OTA: until safe mode marks the boot good (after a minute)
 a reset counts as a failed boot and can roll back to the old firmware; during step 2 a power cut can leave a screen

@@ -32,9 +32,14 @@ def test_copies_equal_fwgen(ours, theirs):
 def test_table_layout(size):
     rows = {r[0]: r for r in ([x.strip() for x in ln.split(",")] for ln in (FW / f"fwgen-{size}.csv").read_text().splitlines()
                               if ln.strip() and not ln.startswith("#"))}
-    app0, app1, fd = (int(rows[k][4], 16) for k in ("app0", "app1", "fwdesc"))
-    assert app1 == app0 - 0x2000 and fd == 0x2000 and rows["fwdesc"][1:3] == ["data", "0x40"]
-    assert int(rows["fwdesc"][3], 16) == int(rows["app1"][3], 16) + app1 == int(rows["nvs"][3], 16) - 0x2000
+    off, n = ({k: int(r[i], 16) for k, r in rows.items()} for i in (3, 4))
+    flash = int(size.removesuffix("MB")) << 20
+    # two equal app slots on 64K, then fwdesc (8 KB) and nvs (128 KB + the leftover) up to the end of the flash
+    assert n["app0"] == n["app1"] and off["app0"] == 0x10000 and off["app1"] == off["app0"] + n["app0"]
+    assert off["app0"] % 0x10000 == off["app1"] % 0x10000 == n["app0"] % 0x10000 == 0
+    assert off["fwdesc"] == off["app1"] + n["app1"] and n["fwdesc"] == 0x2000 and rows["fwdesc"][1:3] == ["data", "0x40"]
+    assert off["nvs"] == off["fwdesc"] + 0x2000 and off["nvs"] + n["nvs"] == flash and 0x20000 <= n["nvs"] < 0x20000 + 0x10000
+
 
 
 def header(files):

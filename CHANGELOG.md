@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- panels: fwgen's new partition tables copied (fwgen 66199a1): two equal app slots as large as 64K alignment allows,
+  fwdesc 8 KB, nvs 128 KB + the leftover (16 MB: app 0x7E0000 each, fwdesc 0xFD0000, nvs 0xFD2000). Screens already
+  flashed keep their table; an app-only OTA fits while the image is at most 7928 KB (today about 2.8-3 MB).
 - radar 0.2.0: Apply and the Zones' Send to the device write in the background (the HTTP call returns a job at once):
   only the values that differ from the device's, one at a time 3 s apart (an LD2410 drops writes sent back to back;
   Advanced -> Pause between two writes, 0.5-10 s, `gap`), then `radar_query_params` and a compare with what was asked;
