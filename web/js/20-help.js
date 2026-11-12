@@ -69,6 +69,8 @@ const HELP = [
    text: 'Switches this channel. Does nothing while the device is offline.'},
   {id: 'device.renchan', screen: 'device', sel: '#md [data-ren-chan]', title: 'Rename channel',
    text: 'A name for this channel, on the card and in the rules.'},
+  {id: 'device.autooff', screen: 'device', sel: '#md [data-act="autooff"]', title: 'Auto-off after',
+   text: 'Switches this channel off by itself after this many seconds on; 0 = never. The same timer as on the Automations tab.'},
   {id: 'device.bright', screen: 'device', sel: '#md [data-act="bright"]', at: 'label', title: 'Brightness',
    text: 'The level of this channel; it is sent when you let go.'},
   {id: 'device.dimwin', screen: 'device', sel: '#md .dimwin:not([hidden])', title: 'Limits',

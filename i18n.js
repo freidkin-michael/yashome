@@ -452,6 +452,7 @@ const I18N = {
     "Add device": "Добавить устройство",
     "Add to favourites": "Добавить в избранное",
     "Auto-off after": "Авто-выкл через",
+    "Switches this channel off by itself after this many seconds on; 0 = never. The same timer as on the Automations tab.": "Выключает этот канал сам через столько секунд во включенном состоянии; 0 = не выключать. Тот же таймер, что на вкладке Правила.",
     "0 = never": "0 = не выключать",
     "Automations": "Правила",
     "Bind": "Привязать",
