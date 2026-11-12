@@ -142,7 +142,7 @@ function buildModal(){
       <button class="closebtn" onclick="closeModal()">\u00d7</button>
       <button class="okbtn" id="m_modal_ok" onclick="modalOk()" title="${i18n('Save changes and close')}" hidden>OK</button>
       <h2 id="m_name"><span id="m_name_txt">${escapeHtml(showName(d.name))}</span> ${iconBtn('pen', i18n('Rename'), {id: 'm_ren_dev'})}</h2>
-      <div class="sub">${d.virtual ? '' : escapeHtml(deviceKind(d))}<span id="m_online"></span></div>
+      <div class="sub">${d.virtual ? '' : escapeHtml([deviceKind(d), deviceVia(d)].filter(Boolean).join(' ' + String.fromCharCode(183) + ' '))}<span id="m_online"></span></div>
       ${whatIsHTML(d)}
     </div>
     <div class="body">
@@ -290,10 +290,10 @@ function deviceKind(d){
   if(byModel) return i18n(byModel[1] === 'plug' ? (has('power', 'energy') ? 'Smart plug with power metering' : 'Smart plug') : byModel[1]);
   if(has('locked')) return i18n('Smart lock');
   if(kinds.has('bright')) return i18n('Dimmable light');
+  if(has('presence')) return i18n(has('distance') ? 'mmWave presence radar' : 'Presence sensor');     // before the switches: a presence node's own settings are switches too
   if(sw > 1) return i18n('Wall switch with {0} channels', sw);
   if(sw && has('power', 'watts')) return i18n('Smart plug with power metering');
   if(sw) return i18n('Switch or relay');
-  if(has('presence') && has('distance')) return i18n('mmWave presence radar');
   if(has('occupancy')) return i18n('Motion sensor');
   if(has('contact')) return i18n('Door or window contact');
   if(has('water_leak')) return i18n('Water leak sensor');

@@ -33,7 +33,17 @@ function ruleTitle(r){
 let RULES = [];
 
 function buttonSources(){ return DEVICES.filter(d => controlsOf(d).trig_txt.length); }
-function sensorSources(){ return DEVICES.filter(d => sensorBindControls(d, controlsOf(d)).length); }
+// a "sensor triggered" source is a sensor: not a person, a TV or an air conditioner, and a switch, light or lock only
+// when it has an event reading of its own (presence, motion, a contact), not just a power or temperature one
+const NOT_SENSORS = new Set(['climate', 'tv', 'media', 'ir', 'camera']);
+const ACTUATORS = new Set(['switch', 'light', 'dimmer', 'socket', 'lock', 'cover', 'boiler']);
+const EVENT_SENSOR = /^(presence|occupancy|motion|contact|water_leak|smoke|vibration|tamper)/;
+function isSensorSource(d, C){
+  if(d.virtual || NOT_SENSORS.has(d.category)) return false;
+  if(!ACTUATORS.has(d.category)) return true;
+  return C.some(c => EVENT_SENSOR.test(c.code || ''));
+}
+function sensorSources(){ return DEVICES.filter(d => { const ss = sensorBindControls(d, controlsOf(d)); return ss.length && isSensorSource(d, ss); }); }
 function condDevices(){ return DEVICES.filter(d => { const C=controlsOf(d);
   return C.sensors.length || C.switches.length; }); }
 

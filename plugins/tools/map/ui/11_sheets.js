@@ -81,6 +81,7 @@
       const cand = cands.find(c => c.id === it.dev) || {}, V = thingView(it), links = data.links.filter(l => l.load === it.id);
       const room = showName((zoneAt(it) || {}).name || (it.kind === 'device' ? roomOfC(cand) : '')), kind = it.kind === 'load' ? loadName(it.type) : kind1(cand.category || 'other');
       const chans = it.kind === 'load' ? links.map(l => ({dev: l.dev, code: l.code})) : [{dev: it.dev, code: ''}];             // what can be switched: the channels that say on/off
+      const cardId = it.kind === 'device' && Home.openDevice && !/^(blaster|thread):/.test(it.dev) ? it.dev : '';     // a device's icon opens its card; Move stays in the context menu
       const switches = [];
       for(const c of chans){
         const d = ((Home.devices && Home.devices()) || []).find(x => x.id === c.dev), st = Home.state(c.dev) || {};
@@ -100,7 +101,7 @@
           <button class="dlg-btn" data-unlink="${i}" style="padding:2px 8px">&times;</button></div>`).join('')}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${it.kind === 'load' ? `<button class="dlg-btn primary" data-s="link">${esc(i18n('Link'))}</button>` : (['switch', 'dimmer', 'socket'].includes(cand.category) ? `<button class="dlg-btn primary" data-s="drives">${esc(i18n('What it turns on'))}</button>` : '')}
           ${it.path ? `<button class="dlg-btn" data-s="edit">${esc(i18n('Edit the path'))}</button><button class="dlg-btn" data-s="drop" ${it.path.length > 2 ? '' : 'disabled'}>${esc(i18n('Remove the last point'))}</button>
-            <span style="display:inline-flex"><button class="dlg-btn${it.smooth === true ? '' : ' primary'}" data-s="straight" style="border-radius:8px 0 0 8px">${esc(i18n('Straight'))}</button><button class="dlg-btn${it.smooth === true ? ' primary' : ''}" data-s="smooth" style="border-radius:0 8px 8px 0">${esc(i18n('Smooth'))}</button></span>` : `<button class="dlg-btn" data-s="move">${esc(i18n('Move'))}</button>`}</div>
+            <span style="display:inline-flex"><button class="dlg-btn${it.smooth === true ? '' : ' primary'}" data-s="straight" style="border-radius:8px 0 0 8px">${esc(i18n('Straight'))}</button><button class="dlg-btn${it.smooth === true ? ' primary' : ''}" data-s="smooth" style="border-radius:0 8px 8px 0">${esc(i18n('Smooth'))}</button></span>` : cardId ? `<button class="dlg-btn" data-s="card">${esc(i18n('Open its card'))}</button>` : `<button class="dlg-btn" data-s="move">${esc(i18n('Move'))}</button>`}</div>
         <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--line)"><button class="dlg-btn" data-s="remove" style="color:#e5484d;border-color:#e5484d">${esc(i18n('Remove'))}</button></div>`);
       reveal(it.x, it.y);
       if(it.kind === 'device' && Home.triggersOf) Home.triggersOf(it.dev).then(list => {    // a remote or a switch: what each press does, runnable
@@ -119,6 +120,7 @@
       sheet.querySelectorAll('[data-ctl]').forEach(b => { b.onclick = () => { const w = switches[+b.dataset.ctl]; b.classList.toggle('on', !w.on); Home.sendControl(w.dev, w.code, !w.on); setTimeout(() => { if(sheet.style.display !== 'none' && sheet.querySelector('[data-ctl]')) itemSheet(it); }, 900); }; });
       sheet.querySelector('[data-s="close"]').onclick = closeSheet;
       sheet.querySelectorAll('[data-unlink]').forEach(b => { b.onclick = () => { data.links.splice(+b.dataset.unlink, 1); closeSheet(); changed(); }; });
+      const oc = sheet.querySelector('[data-s="card"]'); if(oc) oc.onclick = () => { closeSheet(); Home.openDevice(cardId); };
       const mv = sheet.querySelector('[data-s="move"]'); if(mv) mv.onclick = () => { S.mode = 'move'; S.pending = it; closeSheet(); draw(); };
       const ed = sheet.querySelector('[data-s="edit"]'); if(ed) ed.onclick = () => { closeSheet(); S.mode = 'path'; S.pathItem = {id: it.id, name: it.name, points: [], smooth: it.smooth !== false, isNew: false}; draw(); };
       const dr = sheet.querySelector('[data-s="drop"]');

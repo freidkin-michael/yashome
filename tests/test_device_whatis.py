@@ -28,6 +28,7 @@ CASES = [   # controls (code, kind), extra fields -> kind, via
     ([("state_l1", "switch"), ("state_l2", "switch")], {"transport": "z2m"}, "Wall switch with 2 channels", "Zigbee"),
     ([("temperature", "sensor"), ("humidity", "sensor")], {"transport": "z2m"}, "Temperature and humidity sensor", "Zigbee"),
     ([("presence", "sensor"), ("distance", "sensor")], {"transport": "mqtt", "esphome": True}, "mmWave presence radar", "Wi-Fi"),
+    ([("presence", "sensor"), ("state_l1", "switch"), ("state_l2", "switch")], {"transport": "mqtt"}, "Presence sensor", "Wi-Fi"),
     ([("contact", "sensor")], {"transport": "z2m"}, "Door or window contact", "Zigbee"),
     ([("action", "trigger_text")], {"transport": "z2m"}, "Wireless button", "Zigbee"),
     ([("power", "switch")], {"transport": "mqtt", "category": "climate"}, "Air conditioner", "Wi-Fi"),

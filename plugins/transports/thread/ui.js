@@ -134,8 +134,11 @@
   // a node's Thread line: role, parent, its link and a router's links (the Nodes tab and the device window)
   const nodeInfo = n => [n.border_router ? i18n('border router') : i18n(ROLE[n.role] || n.role || ''), n.parent ? i18n('via {0}', n.parent) : '',
     n.lq !== null && n.lq !== undefined ? i18n('link {0}/3', n.lq) : '', typeof n.rssi === 'number' ? n.rssi + ' dBm' : ''].filter(Boolean).join(' \u00b7 ');
-  const nodeLinks = n => (n.links || []).length
-    ? i18n('links: {0}', n.links.map(k => `${k.node} ${k.rssi} dBm${k.lq !== null && k.lq !== undefined ? ` ${k.lq}/3` : ''}`).join(', ')) : '';
+  // the presence a device reports now: a word, or '' when it has none (a router's links are no longer listed)
+  const presenceText = id => {
+    const v = (Home.state(id) || {}).values || {};
+    return typeof v.presence === 'boolean' ? i18n('presence: {0}', i18n(v.presence ? 'someone here' : 'nobody')) : '';
+  };
   const keep = v => { byDev = Object.fromEntries((v.nodes || []).filter(n => n.device && !n.border_router).map(n => [n.device, n])); };
 
   // "Add to the house": the node's ESPHome device by its host name, under the name asked; then the node finds it
@@ -183,13 +186,13 @@
         const host = n.name || n.ext, nm = d ? d.name || d.id : n.label || host;    // the house name (a bare router: the owner's); the host name too when it differs
         const ren = d ? '' : ` <button class="renbtn" data-ren="${i}" title="${esc(i18n('Rename'))}">${Home.icon('pen', 14)}</button>`;
         const title = `<b${d ? ` data-open="${esc(d.id)}" style="cursor:pointer"` : ''}>${esc(nm)}</b>${ren}${nm !== host ? ` <span class="bindcaption">${esc(host)}</span>` : ''}`;
-        const links = nodeLinks(n);
+        const pres = d ? presenceText(d.id) : '';
         const act = n.border_router ? '' : d ? `<button class="dlg-btn" data-open="${esc(d.id)}">${esc(i18n('Open its card'))}</button>`
           : n.yash ? `<button class="dlg-btn" data-yash="${i}">${esc(i18n('Open its card'))}</button>`
           : n.name ? `<button class="dlg-btn primary" data-add="${i}">${esc(i18n('Add to the house'))}</button>` : '';
         // the text on the left, its one button on the right: a node is two short lines, not a tall box
         return `<div style="${CARD};display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0">
-          <div>${title} <span class="bindcaption">${esc(nodeInfo(n))}</span>${d ? ` <span data-st="${esc(d.id)}"></span>` : ''}</div>${links ? `<div class="bindcaption">${esc(links)}</div>` : ''}</div>
+          <div>${title} <span class="bindcaption">${esc(nodeInfo(n))}</span>${d ? ` <span data-st="${esc(d.id)}"></span>` : ''}</div>${pres ? `<div class="bindcaption">${esc(pres)}</div>` : ''}</div>
           ${act ? `<div style="flex:none">${act}</div>` : ''}</div>`;
       };
       const stale = v.nodes.some(n => n.stale) ? `<div class="bindcaption">${esc(i18n('The list from before the restart: the house has not read the nodes yet.'))}</div>` : '';
@@ -262,7 +265,8 @@
                async () => { if(Home.can('GET /api/thread')) try { keep(await api('/api/thread')); } catch(e){ /* the Nodes tab says why */ } }],
     // a house device that is a Thread node: its role, parent and links in its window
     modalSections: [{match: d => !!byDev[d.id], order: 5,
-      html: d => { const n = byDev[d.id], l = nodeLinks(n);
-        return `<h3>Thread</h3><div class="bindcaption">${esc([n.name, nodeInfo(n)].filter(Boolean).join(' \u00b7 '))}</div>${l ? `<div class="bindcaption">${esc(l)}</div>` : ''}`; }}],
+      html: d => { const n = byDev[d.id], p = presenceText(d.id);
+        return `<h3>Thread</h3><div class="bindcaption">${esc([n.name, nodeInfo(n)].filter(Boolean).join(' \u00b7 '))}</div>${p ? `<div class="bindcaption">${esc(p)}</div>` : ''}`; }}],
+    deviceVia: [d => byDev[d.id] || d.transport === 'thread' ? 'Thread' : ''],
   });
 })();

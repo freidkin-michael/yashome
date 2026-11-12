@@ -296,7 +296,9 @@
       });
     }
     function focusDevice(id){                                                  // zoom to a device's icon(s) and make them pulse a while
-      const ids = data.items.filter(i => i.kind === 'device' && i.dev === id).map(i => i.id);
+      const own = new Set([id, ...cands.filter(c => (c.members || []).includes(id)).map(c => c.id)]);     // a member of a merged icon: the icon that stands for it
+      let ids = data.items.filter(i => i.kind === 'device' && own.has(i.dev)).map(i => i.id);
+      if(!ids.length) ids = data.items.filter(i => i.kind === 'load' && data.links.some(l => l.load === i.id && l.dev === id)).map(i => i.id);   // a lamp it drives
       if(!ids.length) return;
       zoomTo(ids, 3);                                                          // close enough to find it, the room still around it
       setTimeout(() => ids.forEach(x => {

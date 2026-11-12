@@ -626,6 +626,7 @@ const I18N = {
     "Switch or relay": "Выключатель или реле",
     "mmWave presence radar": "Радар присутствия (mmWave)",
     "Motion sensor": "Датчик движения",
+    "Presence sensor": "Датчик присутствия",
     "Door or window contact": "Датчик открытия двери или окна",
     "Water leak sensor": "Датчик протечки",
     "Smoke alarm": "Датчик дыма",
