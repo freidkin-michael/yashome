@@ -19,6 +19,7 @@ window.Home = {
   api: async (url, o) => {
     if(o && o.method === 'PUT'){ const b = JSON.parse(o.body); if(b.rev !== mapData.rev){ const e = new Error('the map changed meanwhile (revision ' + mapData.rev + ')'); e.status = 409; throw e; } puts.push(b); mapData = {...mapData, ...b, rev: mapData.rev + 1}; return {rev: mapData.rev}; }
     if(url === '/api/map'){ const d = JSON.parse(JSON.stringify(mapData)); for(const i of d.items) if(!i.path) i.path = []; return d; }          // the house sends path: [] for what is no strip
+    if(url === '/api/map/prefs') return {tab_edit: true};          // the setting "Editing tools on the map tab too" is on
     if(url === '/api/map/candidates') return CANDS;
     if(url === '/api/map/auto' && LAYERS) return [{from: 'sw1', to: 'cl1', via: 'rule', note: 'single'}, {from: 'sw1', to: 'ac1', via: 'ir', note: 'AC'}];   // the rule gets no line, the IR one a dashed line
     if(url === '/api/wiring' && LAYERS) return {entries: [{id: 'w1', switch: {dev: 'sw1', code: 'state_left'}, target: {dev: 'ac1'}, note: ''},
