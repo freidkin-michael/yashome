@@ -188,6 +188,8 @@
   "too many logs: try later": "\u0441\u043b\u0438\u0448\u043a\u043e\u043c \u043c\u043d\u043e\u0433\u043e \u0436\u0443\u0440\u043d\u0430\u043b\u043e\u0432: \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u043f\u043e\u0437\u0436\u0435",
   "in {0}": "\u0432 \u043a\u043e\u043c\u043d\u0430\u0442\u0435 {0}",
   "The Yash! app on the family's phones: their devices, who is home, ringing a phone, the door while away.": "Приложение Yash! на телефонах семьи: их устройства, кто дома, позвонить на телефон, дверь вне дома.",
-  "The people of the house: phones, rights, the app": "Люди дома: телефоны, права, приложение"
+  "The people of the house: phones, rights, the app": "Люди дома: телефоны, права, приложение",
+  "Member": "Член семьи",
+  "Opens the member: its rights, a new QR, rename, ring, delete.": "Открывает члена семьи: его права, новый QR, переименование, звонок, удаление."
  }
 }

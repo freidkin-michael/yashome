@@ -796,3 +796,15 @@ def test_a_part_runs_in_the_plugin_and_a_traceback_names_its_own_file_and_line()
     assert last.filename == os.path.join(parts, "01_validation.py")
     with open(last.filename, encoding="utf-8") as fh:
         assert "n = len(pts)" in fh.read().splitlines()[last.lineno - 1]
+
+
+def test_the_editing_tools_on_the_map_tab_are_a_setting_the_owner_sets(mp, monkeypatch):
+    saved = []
+    monkeypatch.setattr(core, "save_settings", lambda: saved.append(1))
+    monkeypatch.setitem(me._prefs, "tab_edit", False)                                   # off: the tab shows the view only
+    assert mp.get("/api/map/prefs").status_code == 401 and mp.put("/api/map/prefs", json={"tab_edit": True}).status_code == 401
+    assert mp.get("/api/map/prefs", headers=HOUSE).json() == {"tab_edit": False}
+    assert mp.put("/api/map/prefs", json={"tab_edit": True}, headers=HOUSE).json() == {"tab_edit": True}
+    assert mp.get("/api/map/prefs", headers=HOUSE).json() == {"tab_edit": True} and saved
+    assert core.SETTINGS_SECTIONS["map"]() == {"tab_edit": True}                        # kept in settings.json
+    assert mp.put("/api/map/prefs", json={"tab_edit": "yes please"}, headers=HOUSE).status_code == 422

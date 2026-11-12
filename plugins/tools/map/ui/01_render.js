@@ -3,13 +3,16 @@
   async function render(box, opts = {}){
     const SHOW_ONLY = !!opts.readonly;
     box.innerHTML = '<div class="bindcaption">&hellip;</div>';
-    let data, cands = [], rooms = [];
+    let data, cands = [], rooms = [], prefs = {};
     try {
       data = opts.data ? JSON.parse(JSON.stringify(opts.data)) : await Home.api('/api/map');
       cands = opts.cands || await Home.api('/api/map/candidates');
       rooms = opts.rooms || await Home.api('/api/rooms').catch(() => []);
+      if(!SHOW_ONLY) prefs = await Home.api('/api/map/prefs').catch(() => ({}));
     } catch(e){ box.textContent = e.message || String(e); return; }
     if(SHOW_ONLY) box.style.pointerEvents = 'none';                  // a scene: no sheet, no tool, nothing that could write
+    // the editing tools: Settings -> Home map has them; the map tab has them only when the setting says so
+    const TOOLS_HERE = SHOW_ONLY || !!opts.editing || !!prefs.tab_edit;
     const stale = LOADED && data.ui_v && String(data.ui_v) !== LOADED;      // the map screen changed on the house since this page loaded it
     const noEmptyPaths = () => { for(const it of data.items) if(it.path && !it.path.length) delete it.path; };      // only a strip has a path: [] from the house is no path
     noEmptyPaths();
@@ -61,7 +64,8 @@
     layoutBar();
     q('more').onclick = () => box.querySelector('.mapbar').classList.toggle('open');
     if(window.RESTRICTED) q('underlay').style.display = 'none';                                              // restricted: no picture from outside
-    const ownerTools = () => { if(window.RESTRICTED) ['left', 'walltool', 'optool'].forEach(k => { q(k).style.display = EDIT() ? '' : 'none'; }); };   // while it may edit
+    if(!TOOLS_HERE) ['underlay', 'left', 'walltool', 'optool', 'newroom'].forEach(k => { q(k).style.display = 'none'; });   // view only on the tab
+    const ownerTools = () => { if(window.RESTRICTED) ['left', 'walltool', 'optool'].forEach(k => { q(k).style.display = EDIT() && TOOLS_HERE ? '' : 'none'; }); };   // while it may edit
     const sizeView = () => {                                       // a phone: the pane is as tall as the plan is at the width of the screen; else all that is left
       const free = window.innerHeight - view.getBoundingClientRect().top - 14, p = plan();
       view.style.height = Math.max(200, p && view.clientWidth < 700 && !S.rot ? Math.min(free, view.clientWidth * p.h / p.w * 1.04) : Math.max(S.rot ? 300 : 320, free)) + 'px';

@@ -35,5 +35,5 @@ PLUGIN = {"name": "Home map", "version": "1.0.0", "icon": "map",
 # The rest of this plug-in is split for reading into parts/NN_<name>.py: core.run_parts runs them here, in PARTS
 # order, in this one namespace (as app.py runs core/*.py), so they share every name and the routes keep their order.
 # A part is not a module; tools/plugin_source.py joins them for lint. Tracebacks name the part file and its own line.
-PARTS = ('00_base', '01_validation', '02_map', '03_scheme', '04_underlay', '05_things', '06_rooms', '07_links', '08_facts', '09_wiring')
+PARTS = ('00_base', '01_validation', '02_map', '03_scheme', '04_underlay', '05_things', '06_rooms', '07_links', '08_facts', '09_wiring', '10_prefs')
 core.run_parts(globals(), __file__, PARTS)

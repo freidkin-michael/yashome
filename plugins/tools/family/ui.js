@@ -14,7 +14,7 @@ function when(ms){
 
 function open(){ Home.openTab('p:family'); }
 
-// The Family page, opened by the header button: a card per phone, then the add card and the app card
+// The Family page, opened by the header button: a small header with the add form, then a card per phone
 let pageBox = null;
 async function renderPage(box){
   pageBox = box;
@@ -29,18 +29,6 @@ function dotOf(p){
     title="${esc(i18n(p.home === true ? 'at home' : p.home === false ? 'away' : 'not known yet'))}"></i>`;
 }
 
-// a small square per phone; a click opens the window with everything about it
-function phoneTile(p){
-  // green tint: at home; plain: away; dashed: not known yet
-  const tint = p.home === true ? 'background:linear-gradient(160deg,#17361f,var(--card));border-color:#2e6b44;'
-    : p.home === false ? 'opacity:.75;' : 'border-style:dashed;';
-  return `<div class="card pface" data-phone="${esc(p.uid)}" style="${tint}min-height:110px;align-items:center;text-align:center;justify-items:center">
-    <div style="font-size:15px;display:flex;align-items:center;gap:8px">${dotOf(p)}<b>${esc(p.name||p.uid)}</b></div>
-    <div class="bindcaption">${esc(i18n(p.home === true ? 'at home' : p.home === false ? 'away' : 'not known yet'))}${
-      p.near ? ' \u00b7 ' + esc(i18n('in {0}', p.near.room)) : ''}${
-      p.update ? ' \u00b7 ' + i18n('update available') : ''}${p.state !== 'active' ? ' \u00b7 ' + esc(i18n(p.state)) : ''}</div>
-  </div>`;
-}
 
 function openPhone(uid){
   const p = phonesNow.find(x => x.uid === uid);
@@ -61,6 +49,7 @@ function openPhone(uid){
       ${p.update ? `<button data-update>${i18n('Update app')}</button>` : ''}
       <button data-ring>${i18n('Ring')}</button>
       <button data-stop>${i18n('Stop')}</button>` : ''}
+      <button data-rename>${i18n('Rename')}</button>
       ${Home.btnDelete(i18n('Delete'), {'data-revoke': true})}</div>
       ${p.server ? `<div class="row" style="margin-top:12px"><span class="rlabel">${esc(i18n('Also at home when'))}<br><span class="bindcaption">${
         esc(i18n('its Wi-Fi presence device says so (a phone of the cloud has no live link)'))}</span></span>
@@ -71,6 +60,7 @@ function openPhone(uid){
   const md = document.getElementById('md');
   const on = (sel, fn) => { const b = md.querySelector(sel); if(b) b.onclick = () => fn(b); };
   on('[data-rights]', () => openRights(uid));
+  on('[data-rename]', () => renamePhone(uid));
   showLogs(md.querySelector('[data-logs]'), p);
   const sel = md.querySelector('[data-presence]');
   if(sel){
@@ -127,30 +117,31 @@ async function load(){
   const names = a => a.map(p => p.name || p.uid).join(', ') || i18n('nobody');
   const status = phones.length ? i18n('At home now: {0}. Away: {1}.', names(phones.filter(p => p.home === true)), names(phones.filter(p => p.home === false)))
     : i18n('No one in the family yet.');
-  box.innerHTML = `<section><div class="row"><span class="rlabel"><b>${esc(status)}</b></span></div>${phones.map(memberRow).join('')}</section>
-    <section><h3>+ ${esc(i18n('Add a family member'))}</h3>
-      <div class="row" style="flex-wrap:wrap;gap:8px"><input class="askin" id="fam-name" data-autosave placeholder="${esc(i18n('Name, in any language'))}" style="flex:1;min-width:200px">
-        <label style="display:flex;align-items:center;gap:6px" title="${esc(i18n('Off: the phone sees nothing until you give it devices in Rights.'))}"><input type="checkbox" id="fam-full"> ${esc(i18n('Full access'))}</label>
-        <button class="dlg-btn primary" id="fam-go">${esc(i18n('Create QR'))}</button></div>
-      <div class="bindcaption">${esc(i18n('The QR is scanned with the new phone\'s camera: it opens the Yash! app and connects it.'))}</div>
-      <div class="bindcaption" id="fam-add-out"></div></section>`;
+  // a small header: the status and the add form; the members below, a card each
+  box.innerHTML = `<section data-family-head><div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">
+      <span class="rlabel"><b>${esc(status)}</b></span>
+      <span class="rlabel">+ ${esc(i18n('Add a family member'))}</span>
+      <input class="askin" id="fam-name" data-autosave placeholder="${esc(i18n('Name, in any language'))}" style="min-width:180px">
+      <label style="display:flex;align-items:center;gap:6px" title="${esc(i18n('Off: the phone sees nothing until you give it devices in Rights.'))}"><input type="checkbox" id="fam-full"> ${esc(i18n('Full access'))}</label>
+      <button class="dlg-btn primary" id="fam-go">${esc(i18n('Create QR'))}</button></div>
+    <div class="bindcaption">${esc(i18n('The QR is scanned with the new phone\'s camera: it opens the Yash! app and connects it.'))}</div>
+    <div class="bindcaption" id="fam-add-out"></div></section>
+    <section><div class="row" data-family-cards style="flex-wrap:wrap;gap:10px">${phones.map(memberCard).join('')}</div></section>`;
   document.getElementById('fam-go').onclick = () => pair();
   box.querySelectorAll('[data-member]').forEach(r => {
-    const uid = r.dataset.member, p = phonesNow.find(x => x.uid === uid), b = k => r.querySelector(`[data-fm="${k}"]`);
-    b('rename').onclick = async () => {
-      const name = ((await Home.askText(i18n('Name:'), p.name || uid)) || '').trim();
-      if(!name || name === p.name) return;
-      try { await Home.api('/api/family/' + encodeURIComponent(uid) + '/name', {method: 'PUT', body: JSON.stringify({name})}); load(); }
-      catch(e){ alert(e.message || e); }
-    };
-    b('rights').onclick = () => openRights(uid);
-    if(b('qr')) b('qr').onclick = () => { if(confirm(i18n('A new QR for this phone? Its current link stops working at once; its rights stay.') + '\n' + (p.name || uid))) pair(uid); };
-    b('more').onclick = () => openPhone(uid);
-    b('revoke').onclick = () => {
-      if(confirm(i18n('Remove {0} from the family? The phone\'s token, its widgets and the rules that ring it go; it can be added again.', p.name || uid)))
-        act('/api/family/revoke', uid, b('revoke'));
-    };
+    const uid = r.dataset.member, ring = r.querySelector('[data-fm="ring"]');
+    r.querySelector('[data-fm="card"]').onclick = () => openPhone(uid);
+    if(ring) ring.onclick = () => act('/api/family/ring', uid, ring);      // the call: it rings now, the card stays one click away
   });
+}
+
+// Rename a member: the name people see; the phone stays connected
+async function renamePhone(uid){
+  const p = phonesNow.find(x => x.uid === uid) || {uid};
+  const name = ((await Home.askText(i18n('Name:'), p.name || uid)) || '').trim();
+  if(!name || name === p.name) return;
+  try { await Home.api('/api/family/' + encodeURIComponent(uid) + '/name', {method: 'PUT', body: JSON.stringify({name})}); Home.closeModal(); load(); }
+  catch(e){ alert(e.message || e); }
 }
 
 // a member's level in words: administrator, full access, or limited to its devices
@@ -159,18 +150,17 @@ function memberLevel(p){
   return p.admin ? i18n('administrator') : p.full ? i18n('full access') : i18n('limited: {0} devices', p.devices_n || 0);
 }
 
-// a member: its name, its level, at home or away (and when it was seen), an update; what can be done with it
-function memberRow(p){
+// a member as a card: its name opens the card, the call rings the phone now; green: at home, dashed: not known yet
+function memberCard(p){
   const st = [memberLevel(p), i18n(p.home === true ? 'at home' : p.home === false ? 'away' : 'not known yet'), p.near ? i18n('in {0}', p.near.room) : '', p.home_ts ? i18n('seen {0}', when(p.home_ts)) : '',
               p.update ? i18n('update available') : '',
               p.state !== 'active' ? i18n(p.state) : ''].filter(Boolean).join(' \u00b7 ');
-  return `<div class="row" data-member="${esc(p.uid)}" style="flex-wrap:wrap"><span class="rlabel" style="display:flex;gap:10px;align-items:center">${dotOf(p)}<span><b>${esc(p.name || p.uid)}</b><br><span class="bindcaption">${esc(st)}</span></span></span>
-    <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
-      ${Home.btnEdit(i18n('Rename'), {'data-fm': 'rename'})}
-      <button class="dlg-btn" data-fm="rights">${esc(i18n('Rights'))}</button>
-      ${p.server ? `<button class="dlg-btn" data-fm="qr">${esc(i18n('New QR'))}</button>` : ''}
-      <button class="dlg-btn" data-fm="more">${esc(i18n('Ring\u2026'))}</button>
-      ${Home.btnDelete(i18n('Remove'), {'data-fm': 'revoke'})}</span></div>`;
+  const tint = p.home === true ? 'background:linear-gradient(160deg,#17361f,var(--card));border-color:#2e6b44;'
+    : p.home === false ? 'opacity:.75;' : 'border-style:dashed;';
+  return `<div class="card pface" data-member="${esc(p.uid)}" style="${tint}min-height:96px;width:200px;align-items:center;text-align:center;justify-items:center">
+    <button class="dlg-btn" data-fm="card" style="border:0;font-size:15px;display:flex;align-items:center;gap:8px">${dotOf(p)}<b>${esc(p.name || p.uid)}</b></button>
+    <div class="bindcaption">${esc(st)}</div>
+    ${p.state === 'active' ? `<button class="dlg-btn" data-fm="ring" style="padding:2px 8px">${esc(i18n('Ring'))}</button>` : ''}</div>`;
 }
 
 // Settings -> Family -> App: the Yash! app, built on the build server and signed with the house's key
@@ -424,16 +414,14 @@ HomePlugins.register({
   help: [
     {id: 'family.open', screen: 'header', sel: '[data-fam="open"]', title: 'Family', text: 'The family phones: who is at home, their rights, a new phone by QR. Its count is who is home of all.'},
     {id: 'family.name', screen: 'settings:family', sel: '#fam-name', title: 'Name', text: 'The member\'s name in any language: the header, voice answers and rules show it.'},
-    {id: 'family.rename', screen: 'settings:family', sel: '[data-fm="rename"]', title: 'Rename', text: 'Changes the name people see; the phone stays connected.'},
-    {id: 'family.mrights', screen: 'settings:family', sel: '[data-fm="rights"]', title: 'Rights', text: 'What this member\'s phone sees and may switch.'},
-    {id: 'family.mqr', screen: 'settings:family', sel: '[data-fm="qr"]', title: 'New QR', text: 'Pairs the phone again: its current link stops at once; its rights stay.'},
-    {id: 'family.more', screen: 'settings:family', sel: '[data-fm="more"]', title: 'Ring', text: 'Ring the phone to find it, stop it, or tell it to update the app.'},
-    {id: 'family.remove', screen: 'settings:family', sel: '[data-fm="revoke"]', title: 'Remove', text: 'After a question the phone\'s token, its widgets and the rules that ring it go; it can be added again.'},
+    {id: 'family.card', screen: 'settings:family', sel: '[data-fm="card"]', title: 'Member', text: 'Opens the member: its rights, a new QR, rename, ring, delete.'},
+    {id: 'family.more', screen: 'settings:family', sel: '[data-fm="ring"]', title: 'Ring', text: 'Rings the phone now, to find it.'},
     {id: 'family.full', screen: 'settings:family', sel: '#fam-full', title: 'Full access', text: 'On: the new phone sees and switches everything. Off: it sees nothing until it gets devices in Rights.'},
     {id: 'family.go', screen: 'settings:family', sel: '#fam-go', title: 'Create QR', text: 'A QR for the phone\'s camera: it opens the app and connects it; valid for one hour.'},
     {id: 'family.appbuild', screen: 'settings:family/app', sel: '#fam-app-build', title: 'Build the app', text: 'Builds the Yash! app on the build server, signed with the house\'s key; a phone told of the update installs it.'},
     {id: 'family.srv', screen: 'settings:family/app', sel: '#fam-srv', at: 'label', title: 'Address for the phones', text: 'Empty: this house on its own network. A name over https (behind a proxy) lets the phones reach it away from home too.'},
     {id: 'family.srvsave', screen: 'settings:family/app', sel: '#fam-srv-save', title: 'Save', text: 'The next pairing QR holds the new address; phones paired before keep theirs until a New QR.'},
+    {id: 'family.rename', screen: 'family-phone', screenName: 'Family phone', sel: '[data-rename]', title: 'Rename', text: 'Changes the name people see; the phone stays connected.'},
     {id: 'family.rights', screen: 'family-phone', screenName: 'Family phone', sel: '[data-rights]', title: 'Rights', text: 'What this phone sees and may switch.'},
     {id: 'family.repair', screen: 'family-phone', screenName: 'Family phone', sel: '[data-repair]', title: 'New QR', text: 'Pairs this phone again: its current link stops at once; its rights stay.'},
     {id: 'family.update', screen: 'family-phone', screenName: 'Family phone', sel: '[data-update]', title: 'Update app', text: 'Tells the phone to install the newer app.'},

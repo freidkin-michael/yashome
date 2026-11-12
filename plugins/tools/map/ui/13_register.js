@@ -1,6 +1,18 @@
   // ---- registration: the scene for others, the tab, the settings page, the help ----
   window.MapScene = {render: (box, opts) => render(box, {...opts, readonly: true})};
 
+  // Settings -> Home map: the editing tools always, and the switch that puts them on the map tab as well
+  const renderSettings = async box => {
+    box.innerHTML = `<label class="bindcaption" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="map-tab-edit"> ${esc(i18n('Editing tools on the map tab too'))}</label><div id="map-page"></div>`;
+    const cb = box.querySelector('#map-tab-edit');
+    cb.checked = !!(await Home.api('/api/map/prefs').catch(() => ({}))).tab_edit;
+    cb.onchange = async () => {
+      try { await Home.api('/api/map/prefs', {method: 'PUT', body: JSON.stringify({tab_edit: cb.checked})}); }
+      catch(e){ cb.checked = !cb.checked; alert(e.message || e); }
+    };
+    return render(box.querySelector('#map-page'), {editing: true});
+  };
+
   HomePlugins.register({
     onReload: [probe, loadParts],
     hides: [d => partOf.has(d.id)],                    // a part is shown inside its primary
@@ -8,7 +20,7 @@
         ${parts[d.id].map(id => `<button class="dlg-btn" data-part="${esc(id)}">${esc(showName(((Home.devices().find(x => x.id === id)) || {name: id}).name))}</button>`).join('')}</div></section>`,
       wire: box => box.querySelectorAll('[data-part]').forEach(b => { b.onclick = () => Home.openDevice(b.dataset.part); })}],
     onState: [() => { if(redraw) redraw(); }],
-    settings: [{subject: 'rooms', title: 'Home map', render}],    // Settings -> Home map: the editor, the page itself
+    settings: [{subject: 'rooms', title: 'Home map', render: renderSettings}],    // Settings -> Home map: the editor, the page itself
     tabs: [{id: 'map', label: 'Home map', after: 'fav', row: 'places', render, visible: () => owner}],
     // the help sheet and the header's dragged "?" (README "Help")
     help: [
