@@ -244,3 +244,28 @@ def test_a_radar_silent_for_long_offline_by_the_core_s_liveness_releases_too(h):
     later(1)
     later(60)
     assert hold.view(DEV)["released"]["why"] == "offline" and presence() is False
+
+
+def test_a_room_left_while_the_house_was_down_still_releases_the_hold(h, monkeypatch):
+    on(h)
+    say("presence", "ON")
+    later(11)                                                      # written while someone was there
+    monkeypatch.setattr(hold, "_cfg", {})
+    monkeypatch.setattr(hold, "_st", {})
+    hold.load()
+    say("presence", "OFF", retain=True)                            # he left meanwhile: only a retained OFF is left
+    assert presence() is True and hold.view(DEV)["empty_since"] is None
+    later(1)                                                       # the empty-room clock starts at the next tick
+    assert hold.view(DEV)["empty_since"] == Clock.t
+    later(599)
+    assert presence() is True
+    later(2)
+    assert presence() is False and hold.view(DEV)["released"]["why"] == "silent" and gestures(h) == ["true", "false"]
+
+
+def test_a_target_still_seen_does_not_start_the_empty_clock(h):
+    on(h)
+    say("presence", "ON")
+    say("binary_sensor/radar_9_still", "ON")
+    later(700)
+    assert presence() is True and hold.view(DEV)["empty_since"] is None

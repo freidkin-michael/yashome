@@ -452,6 +452,7 @@ const I18N = {
     "Add device": "Добавить устройство",
     "Add to favourites": "Добавить в избранное",
     "Auto-off after": "Авто-выкл через",
+    "0 = never": "0 = не выключать",
     "Automations": "Правила",
     "Bind": "Привязать",
     "Brighter": "Ярче",

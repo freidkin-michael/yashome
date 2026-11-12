@@ -229,10 +229,22 @@ def _offline(dev_id: str, now: float) -> None:
             s["offline_since"], _dirty[0] = None, True
 
 
+def _empty_clock(dev_id: str, now: float) -> None:
+    """A held room that no live frame ever marked empty (the radar said OFF as a retained frame after a restart, or
+    before the hold began) still starts its empty-room clock: the radar publishes only on a change, so no later
+    frame would ever do it and the presence would stay ON until the longest hold."""
+    with _lock:
+        s = _state(dev_id)
+        sig = s["sig"]
+        if s["held"] and s["empty_since"] is None and not (sig.get("moving") or sig.get("still") or sig.get("raw")):
+            s["empty_since"], _dirty[0] = now, True
+
+
 def tick(now: float = None) -> None:
     now = _wall() if now is None else now
     for dev_id in [d for d, c in list(_cfg.items()) if c.get("on")]:
         _offline(dev_id, now)
+        _empty_clock(dev_id, now)
         why = why_release(dev_id, now)
         if why:
             release(dev_id, why)

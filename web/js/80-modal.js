@@ -91,7 +91,15 @@ function buildModal(){
           <input type="number" min="0" max="100" id="m_dmax_${escapeHtml(b.code)}" data-code="${escapeHtml(b.code)}" data-act="dimwin" value="${dimCeil(b)}">
           <span style="opacity:.6">${i18n('% (0/100 = no limits)')}</span>
         </div>`) : ''}` : '';
-    return `<div class="chgroup">${head}${bright}</div>`;
+    const auto = s ? `
+        <div class="row">
+          <span class="rlabel" style="opacity:.7">${i18n('Auto-off after')}</span>
+          <div class="num">
+            <input type="number" min="0" max="86400" step="1" id="m_ao_${escapeHtml(s.code)}" data-code="${escapeHtml(s.code)}" data-act="autooff" placeholder="0">
+            <span class="unit">${i18n('s')} - ${i18n('0 = never')}</span>
+          </div>
+        </div>` : '';
+    return `<div class="chgroup">${head}${auto}${bright}</div>`;
   };
   const sectSwitches = (chanPairs.length || loneBrights.length) ? `
     <section><h3>${i18n('Controls')}</h3>${
@@ -244,6 +252,21 @@ function buildModal(){
     inp.onchange = ()=>{
       const val = parseInt(inp.value,10);
       if(!isNaN(val)) sendControl(d.id, inp.dataset.code, val);
+    };
+  });
+
+  // auto-off timeout of each switch channel (0 = never): the same server-side window the Automations tab sets
+  md.querySelectorAll('[data-act="autooff"]').forEach(inp=>{
+    const url = `/api/automation/${encodeURIComponent(d.id)}/${encodeURIComponent(inp.dataset.code)}`;
+    api(url).then(cur=>{ inp.value = (cur && cur.inching_sec) || 0; }).catch(()=>{});
+    inp.onchange = async ()=>{
+      const secs = Math.max(0, Math.min(86400, parseInt(inp.value,10) || 0));
+      inp.value = secs;
+      try{
+        const cur = await api(url);   // no fallback: posting an empty list would wipe the channel's schedule
+        await api(url, {method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({inching_sec:secs, schedule:cur.schedule||[]})});
+      }catch(e){ notifyFail((e && e.message) || String(e)); }
     };
   });
 
