@@ -30,16 +30,27 @@ them through `core.use("fwdesc").description_of(device)` and adds a "Presence ra
 
 **Keep presence while still** (off by default; on the card of any generic-MQTT device with a presence: a bool sensor
 coded `presence`, or one whose topic ends in `presence/state`). An LD2410 says OFF when someone sits
-or lies still long enough. With the option on, once the presence goes ON it stays ON while the radar reports any target
-(its moving or still target, or its own presence); the radar's OFF is not passed on. The hold is released when:
-- someone moved at the exit gates (Advanced: from - to, 0-8, by default the farthest moving gate) and then the room was
-  empty (no moving and no still target) for 20 s (3-600); moving at another gate after that cancels the exit;
-- the longest hold passed (2 h, 5 min - 12 h);
-- the radar reported no target at all for 10 min (1-60 min): a stuck radar;
-- the radar was offline for that same time (its availability topic, or no state for long: the core's liveness):
+or lies still long enough (and it sees no still target at all at gates 0-1). With the option on, a hold starts on the
+first frame of someone coming in: the radar's presence going ON, or a live moving target (a moving frame that comes
+before the presence one turns the presence ON itself; also when the radar's own presence never went OFF). While held,
+the radar's OFF is not passed on. Motion and stillness count apart. The hold is released when:
+- the radar saw nobody (no moving, no still target, its presence OFF) for the **leave delay** (on the card next to the
+  option: 300 s, 10-3600); a target seen again stops that clock, also one that comes as a retained frame after a
+  broker gap;
+- the door gates are on (Advanced: "Release fast after a move at the door gates", off by default; gates from - to,
+  0-8, by default the farthest moving gate), the last movement was there and then the room was empty for 20 s (3-600);
+  moving at another gate after that cancels the exit. Set them to the gates by the door only: the farthest gate is often
+  where people sit or stand, and a move there before a still person the radar cannot see released the hold in 20 s;
+- a still target alone, with no movement, held it for 60 min (5 min - 12 h, counted from the last movement): a
+  reflection that stays after everyone left. The presence becomes OFF (not the radar's ON), so the next entry is an edge.
+  Only a still target with the moving one OFF counts; a moving target still ON, or a radar with no target topics (a
+  presence alone), is never released this way. The cost: a person who really sits with no movement the radar can see
+  (asleep on the sofa) for longer than this is released too; raise it (Advanced, up to 12 h) for a room like that;
+- the radar was offline for the leave delay (its availability topic, or no state for long: the core's liveness):
   its last still=ON does not keep the hold, and the presence becomes OFF ("radar offline");
-- the option is turned off (the hold ends at once).
-The card says "Held since hh:mm" or "Released at hh:mm: <why>". The hold is applied where the core takes in a
+- the option is turned off (the hold ends at once, the presence becomes the radar's own value).
+The card says "Held since hh:mm" or "Released at hh:mm: <why>", and what the radar says now (moving at gate n, a still
+target, nobody): walk out of the room and read the gate to set the door gates. The hold is applied where the core takes in a
 generic-MQTT report (`core.VALUE_FILTERS`), so the status cache, the rules and bindings (a light bound to the presence), the history
 and the dashboard all see the held value, with no edit of a rule. The radar's own value stays visible as the channel
 `presence_raw`, beside `radar_moving`, `radar_still` and `radar_moving_distance` (cm; gate = distance / 75 cm): a part
@@ -75,8 +86,8 @@ Routes (all with the house token):
 | `GET /api/radar/jobs/{jid}` | a write: `{state: reading / writing / checking / done / stopped / error, sent, total, round, gap, tries, error, items: [{key, way, gate, value, ok, tries, unchanged}]}` (`ok` null: no state topic, not read back) |
 | `POST /api/radar/{id}/calibrate` | `{seconds}`: engineering mode on, measuring; the session (409 when one runs for the device) |
 | `GET /api/radar/sessions/{sid}` | `{state: sampling / sampled / checking, seconds, elapsed, gates, live, peak, old, now, presence, job}` (`now`: the thresholds as last read back; `job`: the last Apply, as in the jobs row); each read keeps it alive |
-| `GET /api/radar/{id}/hold` | keep presence while still: `{config (exit_from, exit_to, empty_s, max_s, silent_s, the three topics, on), limits, state (held, since, released {why: exit / max / silent / offline / off, at}, raw, moving, still, gate)}` |
-| `PATCH /api/radar/{id}/hold` | `{on, exit_from, exit_to, empty_s, max_s, silent_s, moving_topic, still_topic, distance_topic}`: clamped; off releases at once; as GET |
+| `GET /api/radar/{id}/hold` | keep presence while still: `{config (on, silent_s = the leave delay, exit_on, exit_from, exit_to, empty_s, max_s = a still target with no movement, the three topics), limits, state (held, since, last_motion, released {why: exit / max / silent / offline / off, at}, raw, moving, still, gate)}` |
+| `PATCH /api/radar/{id}/hold` | `{on, exit_on, exit_from, exit_to, empty_s, max_s, silent_s, moving_topic, still_topic, distance_topic}`: clamped; off releases at once; as GET |
 | `PATCH /api/radar/settings` | `{seconds, margin, timeout_max, gap, readback, tries}`: the settings, clamped (`gap` 0.5-10 s, `readback` 2-30 s, `tries` 1-5) |
 | `POST /api/radar/sessions/{sid}/propose` | `{margin}`: `{margin, move, still}` (lists per gate) |
 | `POST /api/radar/sessions/{sid}/apply` | `{move, still}`: the changed thresholds written in the background (`job` of the view); state checking |

@@ -1,0 +1,34 @@
+{
+ "room": "bath",
+ "about": "A small bathroom: the radar on the wall by the door, the sink and the toilet at the far wall (gate 2, the farthest moving gate). An LD2410 does not see a still person at gates 0-1 and sees one at gate 2 only now and then; its own presence goes OFF a few seconds after the last movement. Steps: [seconds after the last step, what, value, retained]; what = presence | moving | still | dist (cm) | expect (the held presence).",
+ "max_move_gate": 2,
+ "scenarios": {
+  "still_at_the_sink_then_leaves": {
+   "settings": {},
+   "steps": [
+    [0, "moving", "ON"], [0, "dist", "90"], [0, "presence", "ON"], [0, "expect", true],
+    [3, "dist", "160"],
+    [2, "moving", "OFF"], [0, "still", "ON"],
+    [1, "still", "OFF"], [5, "presence", "OFF"],
+    [20, "expect", true],
+    [60, "expect", true],
+    [30, "moving", "ON"], [0, "presence", "ON"], [0, "dist", "150"], [2, "moving", "OFF"], [0, "presence", "OFF"],
+    [200, "expect", true],
+    [10, "moving", "ON"], [0, "presence", "ON"], [0, "dist", "100"], [1, "dist", "40"], [1, "moving", "OFF"], [5, "presence", "OFF"],
+    [290, "expect", true],
+    [11, "expect", false]
+   ]
+  },
+  "door_gates_release_fast": {
+   "settings": {"exit_on": true, "exit_from": 0, "exit_to": 0},
+   "steps": [
+    [0, "moving", "ON"], [0, "dist", "40"], [0, "presence", "ON"], [1, "dist", "160"],
+    [2, "moving", "OFF"], [0, "presence", "OFF"],
+    [60, "expect", true],
+    [0, "moving", "ON"], [0, "presence", "ON"], [0, "dist", "120"], [1, "dist", "50"], [1, "moving", "OFF"], [0, "presence", "OFF"],
+    [19, "expect", true],
+    [2, "expect", false]
+   ]
+  }
+ }
+}

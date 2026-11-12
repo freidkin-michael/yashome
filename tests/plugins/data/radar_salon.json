@@ -1,0 +1,46 @@
+{
+ "room": "salon",
+ "about": "A large living room: the radar by the door, the sofa at the far wall (gate 6, the farthest moving gate). Its still energy at the sofa is weak (the still target comes and goes), a reflection may keep a still target after everyone left, and the moving frame may come before the presence one. Steps: [seconds after the last step, what, value, retained]; what = presence | moving | still | dist (cm) | expect (the held presence).",
+ "max_move_gate": 6,
+ "scenarios": {
+  "first_frame_is_a_moving_one": {
+   "settings": {},
+   "steps": [
+    [0, "moving", "ON"], [0, "expect", true],
+    [1, "presence", "ON"], [0, "expect", true]
+   ]
+  },
+  "sitting_still_on_the_sofa": {
+   "settings": {},
+   "steps": [
+    [0, "moving", "ON"], [0, "presence", "ON"], [0, "dist", "200"], [2, "dist", "420"], [2, "dist", "470"],
+    [2, "moving", "OFF"], [0, "still", "ON"],
+    [30, "still", "OFF"], [5, "presence", "OFF"],
+    [20, "expect", true],
+    [100, "still", "ON"], [0, "presence", "ON"], [40, "still", "OFF"], [0, "presence", "OFF"],
+    [250, "expect", true],
+    [20, "moving", "ON"], [0, "presence", "ON"], [0, "dist", "480"], [3, "moving", "OFF"], [0, "still", "ON"],
+    [900, "expect", true]
+   ]
+  },
+  "a_reflection_after_leaving": {
+   "settings": {"max_s": 900},
+   "steps": [
+    [0, "moving", "ON"], [0, "presence", "ON"], [0, "dist", "300"], [3, "dist", "100"], [2, "moving", "OFF"], [0, "still", "ON"],
+    [890, "expect", true],
+    [10, "expect", false],
+    [60, "moving", "ON"], [0, "expect", true]
+   ]
+  },
+  "back_during_a_broker_gap": {
+   "settings": {},
+   "steps": [
+    [0, "moving", "ON"], [0, "presence", "ON"], [0, "dist", "300"], [2, "moving", "OFF"], [0, "presence", "OFF"],
+    [200, "expect", true],
+    [0, "presence", "ON", true], [0, "still", "ON", true],
+    [150, "expect", true],
+    [400, "expect", true]
+   ]
+  }
+ }
+}

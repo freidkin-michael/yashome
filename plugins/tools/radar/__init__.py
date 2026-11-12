@@ -14,7 +14,7 @@ import app as core
 
 from . import _hold
 
-PLUGIN = {"name": "Presence radar", "version": "0.3.0", "icon": "chart", "title": "Presence radar",
+PLUGIN = {"name": "Presence radar", "version": "0.4.0", "icon": "chart", "title": "Presence radar",
           "description": "Zones and calibration of a yashGen presence radar (LD2410): thresholds per gate, from the empty room."}
 
 GATE_M = 0.75                   # one LD2410 gate is 0.75 m of distance

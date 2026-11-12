@@ -1,9 +1,9 @@
-"""Keep presence while still: once a radar's presence goes ON it stays ON while the radar reports any target (moving or
-still); the radar's own OFF is not passed on. It is released when someone moved at the exit gates and the room was
-empty for `empty_s` after that, after the longest hold (`max_s`), when the radar reported no target at all for
-`silent_s` (stuck, power cut), or when the option is turned off. Applied in core.VALUE_FILTERS, so the status cache,
-rules, bindings and history all see the held value; the radar's own value stays visible as `<presence>_raw`, a
-channel of the part this module adds. Nothing is ever sent to the device."""
+"""Keep presence while still. A live moving target or the radar's own presence going ON starts a hold at once (a moving
+frame before the presence one sets it too); while held the radar's OFF is not passed on. Motion and stillness count
+apart: a still target alone keeps it `max_s` after the last movement (a radar with no target topics: no limit); no
+target at all releases after the leave delay `silent_s`, or after `empty_s` when the last movement was at the door
+gates (`exit_on`); an offline radar releases too. Applied in core.VALUE_FILTERS; the radar's own value stays visible
+as `<presence>_raw`. Nothing is ever sent to the device."""
 import json
 import threading
 import time
@@ -14,9 +14,11 @@ import app as core
 
 PART = "radar-hold"
 GATE_CM = 75                    # an LD2410 gate is 0.75 m; its moving distance comes in cm
-DEFAULTS = {"on": False, "exit_from": None, "exit_to": None, "empty_s": 20, "max_s": 7200, "silent_s": 600,
-            "moving_topic": "", "still_topic": "", "distance_topic": ""}
-LIMITS = {"exit_from": (0, 8), "exit_to": (0, 8), "empty_s": (3, 600), "max_s": (300, 43200), "silent_s": (60, 3600)}
+# the door gates are off by default: the farthest gate is often where people sit or stand (a sofa, a sink), and a move
+# there before a still person the radar cannot see used to release the hold within seconds
+DEFAULTS = {"on": False, "exit_on": False, "exit_from": None, "exit_to": None, "empty_s": 20, "max_s": 3600,
+            "silent_s": 300, "moving_topic": "", "still_topic": "", "distance_topic": ""}
+LIMITS = {"exit_from": (0, 8), "exit_to": (0, 8), "empty_s": (3, 600), "max_s": (300, 43200), "silent_s": (10, 3600)}
 TOPICS = ("moving_topic", "still_topic", "distance_topic")
 SIG = {"radar_moving": "moving", "radar_still": "still", "radar_moving_distance": "mdist"}
 SAVE_S = 10                     # the timers of a hold are written at most this often (a change of `held` at once)
@@ -131,7 +133,16 @@ def _state(dev_id: str) -> dict:
     s = _st.setdefault(dev_id, {"held": False, "since": None, "exit_at": None, "empty_since": None,
                                 "last_target": None, "released": None, "sig": {}})
     s.setdefault("offline_since", None)
+    s.setdefault("last_motion", None)
     return s
+
+
+def _seen(sig: dict) -> bool:
+    return bool(sig.get("moving") or sig.get("still") or sig.get("raw"))
+
+
+def _start(s: dict, now: float) -> None:
+    s.update(held=True, since=now, exit_at=None, released=None, last_target=now, last_motion=now, empty_since=None)
 
 
 # ---- the filter: every report of a held device passes here ----
@@ -141,7 +152,7 @@ def filter_values(dev_id: str, values: dict, retain: bool) -> dict:
         return values
     cfg = config(dev_id)
     p = cfg["presence"]
-    now, keep = _wall(), False
+    now, keep, inject = _wall(), False, False
     with _lock:
         s = _state(dev_id)
         sig = s["sig"]
@@ -150,20 +161,23 @@ def filter_values(dev_id: str, values: dict, retain: bool) -> dict:
                 sig[key] = values[code]
         if p in values:
             sig["raw"] = bool(values[p])
-        if not retain:                                  # a retained frame on a reconnect is no reading of now
-            _dirty[0] = True
-            if sig.get("moving") or sig.get("still") or sig.get("raw"):
-                s["last_target"], s["empty_since"] = now, None
-            elif s["empty_since"] is None:
-                s["empty_since"] = now
-            if s["held"] and sig.get("moving") and ("radar_moving" in values or "radar_moving_distance" in values):
-                g = _gate(sig.get("mdist"))
-                if g is not None:                       # moved at the exit gates, or inside the room again
-                    s["exit_at"] = now if cfg["exit_from"] <= g <= cfg["exit_to"] else None
-            if p in values and values[p] and not s["held"]:
-                s.update(held=True, since=now, exit_at=None, released=None, last_target=now, empty_since=None)
-                keep = True
-        if s["held"] and p in values:
+        moved = bool(sig.get("moving")) and ("radar_moving" in values or "radar_moving_distance" in values)
+        if _seen(sig):                                  # also a retained frame: someone came back during a gap
+            if s["empty_since"] is not None or not retain:
+                _dirty[0] = True
+            s["last_target"], s["empty_since"] = now, None
+        elif not retain and s["empty_since"] is None:   # a retained OFF: the tick starts the clock (_empty_clock)
+            s["empty_since"], _dirty[0] = now, True
+        if moved and not retain:
+            s["last_motion"], _dirty[0] = now, True
+            g = _gate(sig.get("mdist"))
+            if s["held"] and g is not None and cfg["exit_on"]:   # at the door gates, or inside the room again
+                s["exit_at"] = now if cfg["exit_from"] <= g <= cfg["exit_to"] else None
+        entering = (p in values and values[p]) or (moved and not retain)
+        if entering and not s["held"]:
+            _start(s, now)
+            keep, inject = True, p not in values
+        if s["held"] and (p in values or inject):
             values[p] = True
     if keep:
         _save_st()
@@ -183,28 +197,33 @@ def why_release(dev_id: str, now: float):
         s = _state(dev_id)
         if not s["held"]:
             return None
-        if s["exit_at"] is not None and s["empty_since"] is not None and s["empty_since"] >= s["exit_at"] \
+        empty = s["empty_since"] is not None and not _seen(s["sig"])
+        if cfg["exit_on"] and empty and s["exit_at"] is not None and s["empty_since"] >= s["exit_at"] \
                 and now - s["empty_since"] >= cfg["empty_s"]:
             return "exit"
-        if now - (s["since"] or now) >= cfg["max_s"]:
-            return "max"
-        # a still target is said once and then stays ON: only a radar that says no target at all for long counts
-        if s["empty_since"] is not None and now - s["empty_since"] >= cfg["silent_s"]:
+        if empty and now - s["empty_since"] >= cfg["silent_s"]:
             return "silent"
+        # only a still target with no movement (said once, then ON until it ends) is limited, and only on a radar that
+        # reports its targets: a presence alone, or a moving target, keeps the hold
+        sig = s["sig"]
+        if cfg["still_topic"] and sig.get("still") and not sig.get("moving") \
+                and now - (s["last_motion"] or s["since"] or now) >= cfg["max_s"]:
+            return "max"
         if s["offline_since"] is not None and now - s["offline_since"] >= cfg["silent_s"]:
             return "offline"
     return None
 
 
 def release(dev_id: str, why: str) -> None:
-    """The hold ends: the presence becomes what the radar says now (OFF when it is offline), and the rules see that edge."""
+    """The hold ends and the rules see that edge: OFF, or the radar's own value when the option is turned off. A
+    still target that never moved (max) is not trusted, else the presence stayed ON with no new edge to come."""
     p = config(dev_id)["presence"]
     with _lock:
         s = _state(dev_id)
         if not s["held"]:
             return
         s.update(held=False, exit_at=None, released={"why": why, "at": _wall()})
-        raw = bool(s["sig"].get("raw")) and why != "offline"
+        raw = bool(s["sig"].get("raw")) and why == "off"
     _save_st()
     dev = core.DEVICES.get(dev_id)
     if dev is None or not p:
@@ -230,13 +249,19 @@ def _offline(dev_id: str, now: float) -> None:
 
 
 def _empty_clock(dev_id: str, now: float) -> None:
-    """A held room that no live frame ever marked empty (the radar said OFF as a retained frame after a restart, or
-    before the hold began) still starts its empty-room clock: the radar publishes only on a change, so no later
-    frame would ever do it and the presence would stay ON until the longest hold."""
+    """A held room that no live frame marked empty (a retained OFF after a restart or an MQTT reconnect) starts its
+    empty-room clock here: the radar publishes only on a change. A target seen again stops a running clock. A moving
+    target still ON with no new frame counts as a movement now (not written for that alone)."""
     with _lock:
         s = _state(dev_id)
-        sig = s["sig"]
-        if s["held"] and s["empty_since"] is None and not (sig.get("moving") or sig.get("still") or sig.get("raw")):
+        if not s["held"]:
+            return
+        if s["sig"].get("moving"):
+            s["last_motion"] = now
+        if _seen(s["sig"]):
+            if s["empty_since"] is not None:
+                s["empty_since"], _dirty[0] = None, True
+        elif s["empty_since"] is None:
             s["empty_since"], _dirty[0] = now, True
 
 
@@ -267,11 +292,15 @@ def load() -> None:
         _cfg.update({k: v for k, v in _read(_cfg_path()).items() if isinstance(v, dict)})
         _st.clear()
         _st.update({k: v for k, v in _read(_st_path()).items() if isinstance(v, dict)})
+        for s in _st.values():                          # a hold kept by an older version has no last movement
+            if s.get("held") and not s.get("last_motion"):
+                s["last_motion"] = s.get("last_target") or _wall()
 
 
 # ---- routes ----
 class HoldBody(core.Body):
     on: bool | None = None
+    exit_on: bool | None = None
     exit_from: int | None = None
     exit_to: int | None = None
     empty_s: int | None = None
@@ -328,8 +357,7 @@ def api_hold_set(dev_id: str, body: HoldBody, request: Request):
             s = _state(dev_id)
             s["sig"]["raw"] = bool(raw)
             if raw:                                     # someone is there now: held from now
-                now = _wall()
-                s.update(held=True, since=now, exit_at=None, released=None, last_target=now, empty_since=None)
+                _start(s, _wall())
         _save_st()
     _part(dev_id)
     core.mqtt_resubscribe_generic()

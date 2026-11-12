@@ -93,31 +93,39 @@
   };
 
   // ---- keep presence while still: the server holds the presence; here the option, its settings and the hold now ----
-  const WHY = {exit: 'walked out through the exit gates', max: 'the longest hold passed', silent: 'no target for long', offline: 'radar offline', off: 'turned off'};
+  const WHY = {exit: 'walked out through the door gates', max: 'a still target only, no movement for long', silent: 'nobody seen for the leave delay',
+    offline: 'radar offline', off: 'turned off'};
   const hm = t => new Date(t * 1000).toTimeString().slice(0, 5);
-  const HOLD = [['exit_from', 'Exit gates, from', 1], ['exit_to', 'Exit gates, to', 1], ['empty_s', 'Empty after the exit, s', 1],
-    ['max_s', 'Longest hold, min', 60], ['silent_s', 'Released when the radar sees no target, min', 60]];
-  const holdStatus = (c, s) => !c.on ? '' : s.held ? i18n('Held since {0}', hm(s.since))
-    : s.released ? i18n('Released at {0}: {1}', hm(s.released.at), i18n(WHY[s.released.why] || s.released.why)) : i18n('Not held: nobody seen yet');
+  const HOLD = [['empty_s', 'Released after a move at the door gates and an empty room, s', 1], ['exit_from', 'Door gates, from', 1],
+    ['exit_to', 'Door gates, to', 1], ['max_s', 'A still target with no movement holds at most, min', 60]];
+  // what the radar says now: helps to find the door gates (walk out and read the gate)
+  const live = s => s.moving ? i18n('radar: moving at gate {0}', s.gate == null ? '?' : s.gate) : s.still ? i18n('radar: still target') : i18n('radar: nobody');
+  const holdStatus = (c, s) => !c.on ? '' : (s.held ? i18n('Held since {0}', hm(s.since))
+    : s.released ? i18n('Released at {0}: {1}', hm(s.released.at), i18n(WHY[s.released.why] || s.released.why)) : i18n('Not held: nobody seen yet')) + '; ' + live(s);
+  const numRow = (k, label, sc, L, c) => `<div class="row"><span class="rlabel">${esc(i18n(label))}</span><span class="rval"><input type="number" data-hk="${k}"
+      data-sc="${sc}" min="${L[k][0] / sc}" max="${L[k][1] / sc}" step="1" value="${Math.round(c[k] / sc)}" style="width:72px"></span></div>`;
   const hold = async (box, d) => {
     let h;
     try { h = await api(`/api/radar/${enc(d.id)}/hold`); } catch(e){ box.textContent = e.message || String(e); return; }
     const c = h.config, L = h.limits;
-    const nums = HOLD.map(([k, label, sc]) => `<div class="row"><span class="rlabel">${esc(i18n(label))}</span><span class="rval"><input type="number" data-hk="${k}"
-      data-sc="${sc}" min="${L[k][0] / sc}" max="${L[k][1] / sc}" step="1" value="${Math.round(c[k] / sc)}" style="width:72px"></span></div>`).join('');
+    const door = `<div class="row"><span class="rlabel">${esc(i18n('Release fast after a move at the door gates'))}</span>
+      <span class="rval"><input type="checkbox" data-hexit${c.exit_on ? ' checked' : ''}></span></div>`;
+    const nums = door + HOLD.map(([k, label, sc]) => numRow(k, label, sc, L, c)).join('');
     const tops = [['moving_topic', 'Moving target topic'], ['still_topic', 'Still target topic'], ['distance_topic', 'Moving distance topic (cm)']]
       .map(([k, label]) => `<div class="row"><span class="rlabel">${esc(i18n(label))}</span><span class="rval"><input type="text" data-ht="${k}" value="${esc(c[k] || '')}"
       style="width:240px"></span></div>`).join('');
     box.className = '';
     box.innerHTML = `<div class="row"><span class="rlabel">${esc(i18n('Keep presence while still'))}<br><span class="bindcaption">${
-      esc(i18n('While the radar sees anyone its OFF is ignored; released after a walk out through the exit gates and an empty room'))}</span></span>
-      <span class="rval"><input type="checkbox" data-hon${c.on ? ' checked' : ''}></span></div><div class="bindcaption" data-hstat>${esc(holdStatus(c, h.state))}</div>
-      ${Home.advanced(`<div class="bindcaption">${esc(i18n('A gate is 0.75 m; the exit gates are the ones by the door (by default the farthest one).'))}</div>${nums}${tops}`)}`;
+      esc(i18n('Held while the radar sees a moving or a still target; released when it sees nobody for the leave delay'))}</span></span>
+      <span class="rval"><input type="checkbox" data-hon${c.on ? ' checked' : ''}></span></div>
+      ${c.on ? numRow('silent_s', 'Leave delay: released after nobody is seen for, s', 1, L, c) : ''}<div class="bindcaption" data-hstat>${esc(holdStatus(c, h.state))}</div>
+      ${Home.advanced(`<div class="bindcaption">${esc(i18n('A gate is 0.75 m. The door gates are the ones by the door only, not where people sit or stand: walk out and read the gate above.'))}</div>${nums}${tops}`)}`;
     const patch = async body => {
       try { await send('PATCH', `/api/radar/${enc(d.id)}/hold`, body); Home.toast(i18n('Saved')); hold(box, d); }
       catch(e){ Home.toast(i18n(e.message || String(e))); }
     };
     box.querySelector('[data-hon]').onchange = e => patch({on: e.target.checked});
+    box.querySelector('[data-hexit]').onchange = e => patch({exit_on: e.target.checked});
     box.querySelectorAll('[data-hk]').forEach(el => { el.onchange = () => patch({[el.dataset.hk]: Math.round(Number(el.value) * Number(el.dataset.sc))}); });
     box.querySelectorAll('[data-ht]').forEach(el => { el.onchange = () => patch({[el.dataset.ht]: el.value.trim()}); });
     const again = async () => {                         // the status line follows the hold while the card is open
