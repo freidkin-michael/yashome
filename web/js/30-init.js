@@ -75,14 +75,14 @@ async function init(){
   DEVICES = localizeDevices(DEVICES);   // and device labels, now with the plug-ins' words
   BY_ID = Object.fromEntries(DEVICES.map(d => [d.id, d]));
   let wanted = activeTab;                          // a plug-in tab may only become visible after its reload
-  if(!allTabs().some(t => t.id === activeTab) && !activeTab.startsWith('room:')) activeTab = 'fav';
+  if(!allTabs().some(t => t.id === activeTab) && !(activeTab.startsWith('room:') && roomById(activeTab.slice(5)))) activeTab = 'fav';
   HomePlugins.reload().then(() => {
     const shown = id => id.startsWith('room:') || allTabs().some(t => t.id === id);
     if(!shown(wanted) && shown('p:' + wanted) && localStorage.getItem('home.tab') === wanted){   // ?tab=<plug-in tab id>
       wanted = 'p:' + wanted; rememberTab(wanted);
     }
     // the stored tab, unless the user has picked one meanwhile (a pick is stored)
-    if(activeTab !== wanted && shown(wanted) && localStorage.getItem('home.tab') === wanted) activeTab = wanted;
+    if(activeTab !== wanted && shown(wanted) && lateTabWins(wanted, localStorage.getItem('home.tab'), sessionStorage.getItem('home.tab'), localStorage.getItem('screen.start'))) activeTab = wanted;
     else if(!shown(activeTab)) activeTab = 'fav';  // the plug-in hid it
     else { renderTabs(); return; }                 // badges only: no scroll/focus reset
     renderTabs(); if(!openModalId) render();
@@ -114,8 +114,9 @@ async function init(){
 }
 
 async function loadFavorites(){
-  try{ FAVORITES = await api('/api/favorites'); }
-  catch(e){ FAVORITES = []; }
+  try{ HOUSE_FAVORITES = await api('/api/favorites'); }
+  catch(e){ HOUSE_FAVORITES = []; }
+  FAVORITES = favEffective(HOUSE_FAVORITES, favOwnList(), favOwnOn());
   try{ ROOMS = await api('/api/rooms'); await loadRoomLocks(); }
   catch(e){ ROOMS = []; }
   try{ TAB_ORDER = await api('/api/tab_order'); }

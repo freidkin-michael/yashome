@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- This screen: Settings -> This screen picks the start tab or room, and can keep an own set of favourites (kept on
+  this screen only; until the first change the house set shows; Reset returns to it).
+
 - View only: Settings -> This screen switch (kept on this screen only, not a password) hides Order, Remove cards,
   Add device and the Panels, IR, Automations and Buttons tabs; a lock in the header shows them again until reload.
 - Automations: filter the rules by room, device or type, and rules of one device (the buttons of a remote, the on and

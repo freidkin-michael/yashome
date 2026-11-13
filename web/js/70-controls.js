@@ -137,7 +137,7 @@ function favStar(d){
 
 async function addFavorite(device, code, alias){
   try{
-    const r = await api(`/api/favorites/${encodeURIComponent(device)}/${encodeURIComponent(code)}`, {
+    const r = await favApi(`/api/favorites/${encodeURIComponent(device)}/${encodeURIComponent(code)}`, {
       method:'PUT', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({alias})
     });
@@ -226,16 +226,16 @@ function openFavEditor(f){
       if(sourceChanged){
         // add new with new key, then remove old (a failed add loses nothing; preserve position)
         const idx = FAVORITES.findIndex(x => x.device===f.device && x.code===f.code);
-        const r = await api(`/api/favorites/${encodeURIComponent(selected.device)}/${encodeURIComponent(selected.code)}`, {
+        const r = await favApi(`/api/favorites/${encodeURIComponent(selected.device)}/${encodeURIComponent(selected.code)}`, {
           method:'PUT', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({alias: newAlias})
         });
-        await api(`/api/favorites/${encodeURIComponent(f.device)}/${encodeURIComponent(f.code)}`, {method:'DELETE'});
+        await favApi(`/api/favorites/${encodeURIComponent(f.device)}/${encodeURIComponent(f.code)}`, {method:'DELETE'});
         // splice into local list to preserve position, then reorder on server
         FAVORITES = FAVORITES.filter(x => !(x.device===f.device && x.code===f.code));
         if(idx >= 0){
           FAVORITES.splice(idx, 0, r.favorite);
-          await api('/api/favorites/reorder', {
+          await favApi('/api/favorites/reorder', {
             method:'POST', headers:{'Content-Type':'application/json'},
             body: JSON.stringify({order: FAVORITES.map(x=>`${x.device}/${x.code}`)})
           });

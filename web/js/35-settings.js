@@ -287,6 +287,14 @@ function stRenderBody(cur, box, tab, quiet){
   if(t.core) stRenderCore(cur, box, t.id, quiet);
   else { const sec = el('section'); box.append(sec); plug(t, sec); }
 }
+// the Start tab choices: the house's own default (Favourites) first, then every tab and room of this screen
+function startTabOptions(){
+  const cur = localStorage.getItem('screen.start') || '';
+  const ids = [['', i18n('Favourites (default)')]];
+  for(const t of allTabs()) if(t.id !== 'fav' && !(t.plugin && t.plugin.hidden)) ids.push([t.id, t.label]);
+  for(const r of ROOMS) ids.push(['room:' + r.id, showName(r.name)]);
+  return ids.map(([v, l]) => `<option value="${escapeHtml(v)}" ${v === cur ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('');
+}
 function stRenderCore(cur, box, tab, quiet){
   const own = localStorage.getItem('lang');
   const langs = `<button class="dlg-btn ${own ? '' : 'primary'}" onclick="setLang('')">${i18n('As the house')}</button> ` + Object.entries(I18N_NAMES || {en: 'English'}).filter(([k]) => k === 'en' || (I18N[k] && (!window.RESTRICTED || (window.RESTRICTED_LANGS || []).includes(k)))).map(([k, v]) =>
@@ -305,6 +313,14 @@ function stRenderCore(cur, box, tab, quiet){
       <section id="st-favroom">
         <div class="row"><span class="rlabel">${i18n('Room under favourite cards')}<br><span class="bindcaption">${i18n('A small line with the room name under each card on Favourites. Kept on this screen only.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-fav-room" ${favRoomOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+      </section>
+      <section id="st-startfav">
+        <div class="row"><span class="rlabel">${i18n('Start tab')}<br><span class="bindcaption">${i18n('The tab this screen opens on when it starts afresh. Kept on this screen only.')}</span></span>
+          <select class="askin" id="st-start">${startTabOptions()}</select></div>
+        <div class="row"><span class="rlabel">${i18n('Own favourites')}<br><span class="bindcaption">${i18n('This screen keeps its own set of favourites. Until you change it, the house set shows. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-fav-own" ${favOwnOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+        <div class="row"><span class="rlabel">${i18n('Back to the house favourites')}<br><span class="bindcaption">${i18n('Forgets this screen\'s own set: the house set shows again.')}</span></span>
+          <button class="dlg-btn" id="st-fav-reset">${i18n('Reset')}</button></div>
       </section>
       <section id="st-viewonly">
         <div class="row"><span class="rlabel">${i18n('View only')}<br><span class="bindcaption">${i18n('Hides Order, Remove cards, Add device and the set-up tabs on this screen; a lock in the header shows them again. Only a screen mode, not a password: anyone can switch it off here. Kept on this screen only.')}</span></span>
@@ -373,6 +389,12 @@ function stRenderCore(cur, box, tab, quiet){
   }
   const fr = box.querySelector('#st-fav-room');
   if(fr) fr.onchange = () => { localStorage.setItem('fav.room', fr.checked ? '1' : '0'); if(typeof render === 'function') render(); };
+  const ss = box.querySelector('#st-start');
+  if(ss) ss.onchange = () => { if(ss.value) localStorage.setItem('screen.start', ss.value); else localStorage.removeItem('screen.start'); };
+  const fo = box.querySelector('#st-fav-own');
+  if(fo) fo.onchange = () => favOwnSwitch(fo.checked);
+  const frs = box.querySelector('#st-fav-reset');
+  if(frs) frs.onclick = favOwnReset;
   const vo = box.querySelector('#st-view-only');
   if(vo) vo.onchange = () => { localStorage.setItem('view.only', vo.checked ? '1' : '0'); viewUnlocked = false; applyViewMode(); renderTabs(); if(typeof render === 'function') render(); };
   const rg = box.querySelector('#st-rule-group');

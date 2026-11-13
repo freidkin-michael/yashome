@@ -8,7 +8,12 @@ const TABS = [
   {id:'indicator', label:i18n('Indicators'), cats:['indicator'], compact:true},
   {id:'other',   label:i18n('Other'),   cats:[]},
 ];
-let activeTab = sessionStorage.getItem('home.tab') || 'fav';   // this session's last tab, else favourites
+// This screen's start tab (Settings): used when the session has no tab of its own yet; '' = favourites.
+const startTabPick = (session, start) => session || start || 'fav';
+let activeTab = startTabPick(sessionStorage.getItem('home.tab'), localStorage.getItem('screen.start'));
+// A tab that shows up late (a plug-in) takes over only when it is the stored pick, or the start tab and
+// the user has not picked another tab in this session.
+const lateTabWins = (wanted, local, session, start) => local === wanted || (start === wanted && (!session || session === wanted));
 function rememberTab(id){ localStorage.setItem('home.tab', id); sessionStorage.setItem('home.tab', id); }
 // View only: a UI mode kept on this screen (not access control). While it holds, Order, Remove cards,
 // Add device and the set-up tabs are hidden; the lock button in the header opens them until the page reloads.
@@ -30,6 +35,7 @@ function applyViewMode(){
   if(lk && !viewTabShown(activeTab)){ activeTab = 'fav'; rememberTab('fav'); }
 }
 function viewToggleLock(){ viewUnlocked = !viewUnlocked; applyViewMode(); renderTabs(); render(); }
+let HOUSE_FAVORITES = [];   // the house's set, as the server has it
 let FAVORITES = [];   // [{device, code, alias}]
 let ROOM_HIDDEN = [];   // rooms kept only because something names them: no tab
 let ROOM_ZONED = [];   // rooms that are zones of the map: hidden from the tabs while empty

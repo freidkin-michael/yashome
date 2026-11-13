@@ -65,8 +65,8 @@ function renderFavorites(app){
       const gone = new Set();
       for(const f of targets){
         try{
-          await api(`/api/favorites/${encodeURIComponent(f.device)}/${encodeURIComponent(f.code)}`, {method:'DELETE'});
-          gone.add(`${f.device}/${f.code}`);
+          await favApi(`/api/favorites/${encodeURIComponent(f.device)}/${encodeURIComponent(f.code)}`, {method:'DELETE'});
+gone.add(`${f.device}/${f.code}`);
         }catch(e){ notifyFail(i18n('Could not remove from favourites: ') + e.message); }
       }
       FAVORITES = FAVORITES.filter(f => !gone.has(`${f.device}/${f.code}`));
@@ -221,7 +221,7 @@ function attachDragReorder(card, selector = '.fav-card', onDrop = null){
         .map(o => FAVORITES.find(f => f.device===o.device && f.code===o.code))
         .filter(Boolean);
       try{
-        await api('/api/favorites/reorder', {
+        await favApi('/api/favorites/reorder', {
           method:'POST', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({order: FAVORITES.map(f=>`${f.device}/${f.code}`)})
         });
@@ -274,7 +274,7 @@ function attachLongPress(elx, onShort, onLong){
 
 async function removeFav(f){
   try{
-    await api(`/api/favorites/${encodeURIComponent(f.device)}/${encodeURIComponent(f.code)}`, {method:'DELETE'});
+    await favApi(`/api/favorites/${encodeURIComponent(f.device)}/${encodeURIComponent(f.code)}`, {method:'DELETE'});
   }catch(e){ notifyFail(i18n('Could not remove from favourites: ') + e.message); return; }
   FAVORITES = FAVORITES.filter(x => !(x.device===f.device && x.code===f.code));
   renderTabs(); render();
@@ -283,7 +283,7 @@ async function removeFav(f){
 async function renameFav(f, newAlias){
   if(!newAlias || newAlias === f.alias) return;
   try{
-    await api(`/api/favorites/${encodeURIComponent(f.device)}/${encodeURIComponent(f.code)}`, {
+    await favApi(`/api/favorites/${encodeURIComponent(f.device)}/${encodeURIComponent(f.code)}`, {
       method:'PUT', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({alias: newAlias})
     });
@@ -294,3 +294,40 @@ async function renameFav(f, newAlias){
 // The card's star: on = some channel of the device is a favourite. A tap adds the main channel
 // (the first switch, else the first reading) under the device's name, or removes all of them.
 
+
+// This screen's own favourites: kept in localStorage when switched on in Settings. Until the first edit
+// there is no own list and the house set shows; every edit then works on the own list, never the house one.
+const favOwnOn = () => localStorage.getItem('fav.own') === '1';
+function favOwnList(){
+  try{ const v = JSON.parse(localStorage.getItem('fav.own.list') || 'null'); return Array.isArray(v) ? v : null; }
+  catch(e){ return null; }
+}
+// With own favourites on and no own list yet, a copy of the house set: edits must not reach HOUSE_FAVORITES.
+function favEffective(house, own, on){ return !on ? house : own ? own : house.map(f => Object.assign({}, f)); }
+function favOwnEdit(list, method, path, body){
+  const m = path.match(/^\/api\/favorites\/(.+)$/), out = list.slice();
+  if(method === 'POST' && m && m[1] === 'reorder'){
+    const pos = new Map((body.order || []).map((k, i) => [k, i]));
+    out.sort((a, b) => (pos.get(a.device + '/' + a.code) ?? 1e9) - (pos.get(b.device + '/' + b.code) ?? 1e9));
+    return {list: out, resp: {ok: true}};
+  }
+  const parts = m ? m[1].split('/').map(decodeURIComponent) : [];
+  const dev = parts[0], code = parts[1], i = out.findIndex(f => f.device === dev && f.code === code);
+  if(method === 'DELETE'){ if(i >= 0) out.splice(i, 1); return {list: out, resp: {ok: true}}; }
+  const fav = {device: dev, code, alias: (body && body.alias) || (i >= 0 ? out[i].alias : dev)};
+  if(i >= 0) out[i] = fav; else out.push(fav);
+  return {list: out, resp: {favorite: fav}};
+}
+async function favApi(path, opts){
+  if(!favOwnOn()) return api(path, opts);
+  const o = opts || {}, body = o.body ? JSON.parse(o.body) : null;
+  const r = favOwnEdit(favOwnList() || HOUSE_FAVORITES, o.method || 'GET', path, body);
+  localStorage.setItem('fav.own.list', JSON.stringify(r.list));
+  return r.resp;
+}
+function favOwnSwitch(on){
+  localStorage.setItem('fav.own', on ? '1' : '0');
+  FAVORITES = favEffective(HOUSE_FAVORITES, favOwnList(), favOwnOn());
+  renderTabs(); render();
+}
+function favOwnReset(){ localStorage.removeItem('fav.own.list'); favOwnSwitch(favOwnOn()); }
