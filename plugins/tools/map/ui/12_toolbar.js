@@ -4,7 +4,7 @@
     q('live').onchange = () => { S.live = q('live').checked; localStorage.setItem('map.live', S.live ? '1' : '0'); draw(); };
     q('legend').onclick = () => {
       const l = box.querySelector('div[data-m="legend"]');
-      l.innerHTML = [['\u25cf \u25cb', 'a key on / off'], ['', 'a lamp that is on glows, brighter when brighter'], ['27\u00b0C\u00a0\u00a045%', 'temperature and humidity'], ['', 'motion: pulses while active'], ['', 'a phone and its owner: the room it is in'],
+      l.innerHTML = (prefs.cluster_hint === false ? '' : clusterLegend()) + [['\u25cf \u25cb', 'a key on / off'], ['', 'a lamp that is on glows, brighter when brighter'], ['27\u00b0C\u00a0\u00a045%', 'temperature and humidity'], ['', 'motion: pulses while active'], ['', 'a phone and its owner: the room it is in'],
                      ['open', 'a door or window open: red'], ['!', 'no contact (grey): since when is in the tip'], ['', 'AC: blue cool, orange heat, set temperature'], ['', 'dimmed: not heard for long'],
                      ['\u2014', 'Wires: from a switch, socket or controller to what it feeds'], ['- -', 'Dashed: IR from a blaster']]
         .map(r => `<div><b>${esc(r[0])}</b> ${esc(i18n(r[1]))}</div>`).join('') + '<hr style="border:0;border-top:1px solid var(--line)">' +
@@ -29,6 +29,7 @@
     if(!await loadImage()) return;
     await loadWalls();
     draw();
+    if(!SHOW_ONLY) relayout = () => { if(box.isConnected) place(); };
     if(!SHOW_ONLY) redraw = () => { if(box.isConnected) paintState(); };    // a state frame: only what changed (a scene paints its own copy)
     if(!SHOW_ONLY && !RO){                                                   // where the people are: now, then every 30 s while this map is open
       loadPeople();

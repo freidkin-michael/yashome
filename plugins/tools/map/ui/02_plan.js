@@ -175,7 +175,7 @@
       stage.style.setProperty('--one', 1 / S.scale);
       stage.style.setProperty('--gridw', 1 / (S.scale * (window.devicePixelRatio || 1)));      // the grid: one device pixel, never thinner
       stage.style.setProperty('--hs', 1 / S.scale);                           // a handle of the outline keeps its screen size                          // a cluster badge keeps its screen size
-      stage.classList.toggle('big', px >= 28);                                // values and names only when the icon is big enough
+      stage.classList.toggle('big', detailLevel(px, prefs.zoom_detail) === 'full');                                // values and names only when the icon is big enough
       q('svg').style.setProperty('--sw', clamp(3.3 * S.scale, 3, 10) / S.scale);        // the width of a strip: in plan units, between 3 and 10 screen pixels
       q('svg').querySelectorAll('text[data-fs]').forEach(t => { t.style.display = +t.dataset.fs * S.scale < 8 || t.dataset.nameless ? 'none' : ''; });        // a label too small to read is not drawn
       layoutClusters(px);
@@ -294,6 +294,8 @@
         el.innerHTML = ico('stack', 14) + g.length;
         icons.appendChild(el);
       }
+      const hint = box.querySelector('[data-m="clhint"]');
+      if(hint){ const n = icons.querySelectorAll('[data-cluster]').length; hint.textContent = prefs.cluster_hint === false ? '' : clusterHint(n); hint.style.display = hint.textContent ? 'block' : 'none'; }
       const gone = new Set(its.filter(i => els.get(i.id).style.display === 'none').map(i => i.id));
       q('svg').querySelectorAll('[data-i]').forEach(c => { c.style.display = gone.has(c.dataset.i) ? 'none' : ''; });
       q('svg').querySelectorAll('[data-a]').forEach(l => { l.style.display = gone.has(l.dataset.a) || gone.has(l.dataset.b) ? 'none' : ''; });        // no line to an icon that is inside a badge

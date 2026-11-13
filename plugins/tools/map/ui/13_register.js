@@ -3,14 +3,18 @@
 
   // Settings -> Home map: the editing tools always, and the switch that puts them on the map tab as well
   const renderSettings = async box => {
-    box.innerHTML = `<label class="bindcaption" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="map-tab-edit"> ${esc(i18n('Editing tools on the map tab too'))}</label><div id="map-page"></div>`;
-    const cb = box.querySelector('#map-tab-edit');
+    box.innerHTML = `<label class="bindcaption" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="map-tab-edit"> ${esc(i18n('Editing tools on the map tab too'))}</label>
+      <label class="bindcaption" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="map-cluster-hint"> ${esc(i18n('Explain the numbered badges'))}</label>
+      <label class="bindcaption" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="map-zoom-detail"> ${esc(i18n('Names and values only when zoomed in'))}</label><div id="map-page"></div>`;
     const prefs = await Home.api('/api/map/prefs').catch(() => ({}));           // asked once; the page below reuses it
-    cb.checked = !!prefs.tab_edit;
-    cb.onchange = async () => {
-      try { await Home.api('/api/map/prefs', {method: 'PUT', body: JSON.stringify({tab_edit: cb.checked})}); }
-      catch(e){ cb.checked = !cb.checked; alert(e.message || e); }
-    };
+    for(const [id, key, dflt] of [['map-tab-edit', 'tab_edit', false], ['map-cluster-hint', 'cluster_hint', true], ['map-zoom-detail', 'zoom_detail', true]]){
+      const cb = box.querySelector('#' + id);
+      cb.checked = prefs[key] === undefined ? dflt : !!prefs[key];
+      cb.onchange = async () => {
+        try { await Home.api('/api/map/prefs', {method: 'PUT', body: JSON.stringify({[key]: cb.checked})}); prefs[key] = cb.checked; if(relayout) relayout(); if(redraw) redraw(); }
+        catch(e){ cb.checked = !cb.checked; alert(e.message || e); }
+      };
+    }
     return render(box.querySelector('#map-page'), {editing: true, prefs});
   };
 
@@ -38,6 +42,8 @@
       {id: 'map.walltool', screen: 'settings:rooms', sel: '[data-m="walltool"]', title: 'Walls', text: 'Walls inside rooms: tap, tap - a new wall; a tap on a wall removes it.'},
       {id: 'map.optool', screen: 'settings:rooms', sel: '[data-m="optool"]', title: 'Openings', text: 'Doors and windows: draw one along a wall; a tap on one changes it.'},
       {id: 'map.tabedit', screen: 'settings:rooms', sel: '#map-tab-edit', at: 'label', title: 'Editing tools on the map tab too', text: 'Off: the map tab only shows the plan and the tools are here. On: the same tools are on the tab as well.'},
+      {id: 'map.clusterhint', screen: 'settings:rooms', sel: '#map-cluster-hint', at: 'label', title: 'Explain the numbered badges', text: 'On: the legend and a small caption on the map say that a blue number is a group of devices, and a tap opens it. Off: the badges show no caption.'},
+      {id: 'map.zoomdetail', screen: 'settings:rooms', sel: '#map-zoom-detail', at: 'label', title: 'Names and values only when zoomed in', text: 'On: device names and readings appear once the icons are big enough to read. Off: they are always drawn, which can crowd a small screen.'},
       {id: 'plan.file', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-u="file"]', title: 'Plan file', text: 'PNG, JPG or SVG up to 8 MB.'},
       {id: 'plan.show', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-u="show"]', title: 'Show the plan', text: 'The plan under the rooms on or off.'},
       {id: 'plan.opacity', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-u="opacity"]', title: 'Opacity, %', text: 'How much of the plan shows through.'},

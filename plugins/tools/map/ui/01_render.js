@@ -50,6 +50,7 @@
       <div data-m="view" style="position:relative;overflow:hidden;border:1px solid var(--line);border-radius:10px;height:70vh;background:#0b0e13;touch-action:none">
         <div data-m="stage" style="position:absolute;left:0;top:0;transform-origin:0 0"><img data-m="img" draggable="false" style="display:block;width:100%;user-select:none"><img data-m="ul" draggable="false" alt="" style="display:none">
           <svg data-m="svg" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none" preserveAspectRatio="none"></svg><div data-m="icons"></div></div>
+        <div data-m="clhint" style="display:none;position:absolute;left:8px;bottom:8px;background:var(--card);padding:4px 8px;border-radius:8px;font-size:12px;max-width:60%;pointer-events:none"></div>
         <div data-m="legend" style="display:none;position:absolute;right:8px;bottom:8px;background:var(--card);padding:8px 10px;border-radius:8px;font-size:13px;line-height:1.6;max-width:260px"></div>
         <div data-m="hint" class="bindcaption" style="position:absolute;left:8px;top:8px;background:var(--card);padding:6px 10px;border-radius:8px;display:none;font-size:14px;font-style:normal;color:#e6edf5"></div></div>
       <div data-m="sheet" style="display:none"></div>`;

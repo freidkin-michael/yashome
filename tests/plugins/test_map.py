@@ -803,8 +803,22 @@ def test_the_editing_tools_on_the_map_tab_are_a_setting_the_owner_sets(mp, monke
     monkeypatch.setattr(core, "save_settings", lambda: saved.append(1))
     monkeypatch.setitem(me._prefs, "tab_edit", False)                                   # off: the tab shows the view only
     assert mp.get("/api/map/prefs").status_code == 401 and mp.put("/api/map/prefs", json={"tab_edit": True}).status_code == 401
-    assert mp.get("/api/map/prefs", headers=HOUSE).json() == {"tab_edit": False}
-    assert mp.put("/api/map/prefs", json={"tab_edit": True}, headers=HOUSE).json() == {"tab_edit": True}
-    assert mp.get("/api/map/prefs", headers=HOUSE).json() == {"tab_edit": True} and saved
-    assert core.SETTINGS_SECTIONS["map"]() == {"tab_edit": True}                        # kept in settings.json
+    monkeypatch.setitem(me._prefs, "cluster_hint", True)
+    monkeypatch.setitem(me._prefs, "zoom_detail", True)
+    rest = {"cluster_hint": True, "zoom_detail": True}                                  # the two view settings keep their default
+    assert mp.get("/api/map/prefs", headers=HOUSE).json() == {"tab_edit": False, **rest}
+    assert mp.put("/api/map/prefs", json={"tab_edit": True}, headers=HOUSE).json() == {"tab_edit": True, **rest}
+    assert mp.get("/api/map/prefs", headers=HOUSE).json() == {"tab_edit": True, **rest} and saved
+    assert core.SETTINGS_SECTIONS["map"]() == {"tab_edit": True, **rest}                # kept in settings.json
     assert mp.put("/api/map/prefs", json={"tab_edit": "yes please"}, headers=HOUSE).status_code == 422
+
+
+def test_the_cluster_hint_and_zoom_detail_are_settings_that_do_not_touch_each_other(mp, monkeypatch):
+    monkeypatch.setattr(core, "save_settings", lambda: None)
+    for k in ("tab_edit", "cluster_hint", "zoom_detail"):
+        monkeypatch.setitem(me._prefs, k, True)
+    r = mp.put("/api/map/prefs", json={"cluster_hint": False}, headers=HOUSE).json()
+    assert r == {"tab_edit": True, "cluster_hint": False, "zoom_detail": True}          # a field not sent stays
+    r = mp.put("/api/map/prefs", json={"zoom_detail": False}, headers=HOUSE).json()
+    assert r == {"tab_edit": True, "cluster_hint": False, "zoom_detail": False}
+    assert mp.put("/api/map/prefs", json={"zoom_detail": "maybe"}, headers=HOUSE).status_code == 422

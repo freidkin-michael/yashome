@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 import threading
 import time
 import uuid
+from typing import Optional
 
 from fastapi import HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool

@@ -3,7 +3,13 @@
   const LOADED = (document.currentScript && new URL(document.currentScript.src).searchParams.get('v')) || '';       // the build this page loaded
   const esc = Home.escapeHtml;
   const showName = s => (Home.showName ? Home.showName(s) : s);     // for drawing only: a name stays the key everywhere else
-  let redraw = null;                                   // the open map's own redraw (on a state frame)
+  // detail by zoom: names and values need a big enough icon (unless the setting draws them always)
+  const detailLevel = (px, on) => (on === false || px >= 28 ? 'full' : 'icons');
+  // the legend row and the caption for a numbered badge (a group of devices close together)
+  const clusterLegend = () => `<div data-legend="cluster"><b style="display:inline-block;min-width:22px;text-align:center;border:2px solid #5b8cff;border-radius:50%">3</b> ${esc(i18n('a group of devices close together: tap to zoom in and open it'))}</div>`;
+  const clusterHint = n => n > 0 ? i18n('Blue numbers are groups of devices: tap one to zoom in.') : '';
+  let relayout = null;                                 // the open map's layout pass (after a setting that changes sizes or captions)
+  let redraw = null;                                  // the open map's own redraw (on a state frame)
   let owner = false;                                   // set by the first call: a non-owner gets 403 and never sees the tab
   let parts = {}, partOf = new Set();                  // primary -> its parts (a remote that is part of a TV or an AC), and every part
   // ---- icons, kinds and helpers shared by every map ----
