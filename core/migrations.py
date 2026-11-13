@@ -220,6 +220,29 @@ def _migrate_serves(v, old, new, lost):
 _store("serves", "_serves", {}, clean=_clean_serves, migrate=_migrate_serves, refs=lambda v: [("serves", d, rid) for d, rid in v.items()])
 
 
+# The kind of a device as its owner names it (the device window's Kind field): {device: kind}, one of KIND_CHOICES;
+# none = the page works it out from the channels the device declares.
+KIND_CHOICES = ("Light", "Dimmable light", "Smart plug", "Smart plug with power metering", "Switch or relay", "Presence sensor",
+                "Motion sensor", "Door or window contact", "Water leak sensor", "Smart lock", "Wireless button")
+_kinds: dict = {}
+
+
+def _clean_kinds(raw) -> dict:
+    return {d: k for d, k in raw.items() if isinstance(d, str) and k in KIND_CHOICES} if isinstance(raw, dict) else {}
+
+
+def _migrate_kinds(v, old, new, lost):
+    if old not in v:
+        return {"kinds": 0}
+    k = v.pop(old)
+    if not lost:
+        v.setdefault(new, k)
+    return {"kinds": 1}
+
+
+_store("kinds", "_kinds", {}, clean=_clean_kinds, migrate=_migrate_kinds, refs=lambda v: [("kind", d, k) for d, k in v.items()])
+
+
 _store("room_sensors", "_room_sensors", {}, migrate=_migrate_room_sensors,
        refs=lambda v: [("room-sensor", src.rpartition("/")[0], rid) for rid, picks in v.items() for src in picks.values()])
 

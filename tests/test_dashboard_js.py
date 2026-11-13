@@ -252,6 +252,7 @@ MODAL_TOGGLE = r"""
 const handlers = {};
 document.addEventListener = (t, f) => { handlers[t] = f; };
 function closeModal(){}
+function paintStateWord(){}
 const off = new Set(['devoff']);
 const tg = mk('sw_dim1_power', ['toggle']);
 tg.dataset = {code: 'power'}; tg.closest = () => null; tg.click = () => tg.onclick();

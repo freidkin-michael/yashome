@@ -10,7 +10,7 @@ const ST_SUBJECTS = [
   {id: 'overview', group: 'overview', order: 10, icon: 'heart', title: 'Overview', expl: 'The house checks itself: what is fine and what needs you', core: true, needs: ['GET /api/health/report']},
   {id: 'houselang', group: 'house', order: 30, icon: 'globe', title: 'House language', expl: 'The language the voice, the clocks and the panels speak', core: true, needs: ['PUT /api/house']},
   {id: 'devices', group: 'devices', order: 10, icon: 'other', title: 'All devices', expl: 'Every device: where it is, whether it answers; add one', core: true,
-   tabs: [{id: 'main', title: 'List'}, {id: 'forgotten', title: 'Forgotten'}]},
+   tabs: [{id: 'main', title: 'List'}, {id: 'names', title: 'Names'}, {id: 'forgotten', title: 'Forgotten'}]},
   {id: 'rules', group: 'auto', order: 10, icon: 'switch', title: 'Rules', expl: 'What happens when: buttons, sensors, schedules', core: true},
   {id: 'lang',    group: 'screen', order: 10, icon: 'globe', title: 'Language', expl: 'The language of this screen', core: true},
   {id: 'device',  group: 'screen', order: 20, icon: 'key', title: 'Sign-in', expl: 'Sign-in of this screen and the app shortcut', core: true},
@@ -73,6 +73,43 @@ function stDevices(box, quiet){
   sc.querySelector('.stx-add').onclick = () => openAddDevice();
   draw();
 }
+// Names that may confuse, found by reading only: [{id, why: 'dup'|'room'|'code', args}]. A device with no room and a virtual one
+// (a person, the tags) are left out of the room check; a name holding its own room's word is fine.
+const ST_CODE_NAME = /^[0-9a-f]{8,}$|^([0-9a-f]{2}[:-]){3,}[0-9a-f]{2}$|^[a-z0-9]+([_-][a-z0-9]+)+$/i;
+function stNamingIssues(devices, roomOf, lang){
+  const words = n => String(n || '').toLowerCase().split(/[^a-z0-9\u0430-\u044f\u0451]+/).filter(Boolean);
+  const stem = w => w.slice(0, Math.max(4, w.length - 2));
+  const real = (devices || []).filter(d => !d.virtual);
+  const rooms = [...new Set(real.map(d => roomOf(d.id)).filter(Boolean))];
+  const out = [], by = {};
+  real.forEach(d => { const k = String(d.name || '').trim().toLowerCase(); (by[k] = by[k] || []).push(d); });
+  for(const d of real){
+    const name = String(d.name || ''), mine = roomOf(d.id);
+    if((by[name.trim().toLowerCase()] || []).length > 1) out.push({id: d.id, why: 'dup', args: []});
+    const nw = words(name), hits = r => words(r).filter(w => w.length >= 3).some(w => nw.some(x => x.startsWith(stem(w))));
+    const other = mine && !hits(mine) ? rooms.find(r => r !== mine && hits(r)) : null;
+    if(other) out.push({id: d.id, why: 'room', args: [other, mine]});
+    if(ST_CODE_NAME.test(name.trim()) || (lang === 'ru' && /[a-z]/i.test(name) && !/[\u0430-\u044f\u0451]/i.test(name))) out.push({id: d.id, why: 'code', args: []});
+  }
+  return out;
+}
+const ST_NAMING_WHY = {dup: 'Same name as another device', room: 'The name says "{0}" but the device stands in "{1}"', code: 'The name is a code or in English only'};
+// Settings -> All devices -> Names: reads only; Rename opens the usual rename of the device
+function stNames(box, quiet){
+  const sc = el('section'); box.append(sc);
+  if(quiet) sc.dataset.stab = 'names';
+  const roomOf = id => showName((ROOMS.find(r => (r.devices || []).includes(id)) || {}).name || '');
+  const draw = () => {
+    const found = stNamingIssues(DEVICES, roomOf, LANG), dev = id => DEVICES.find(d => d.id === id) || {};
+    sc.innerHTML = `<div class="bindcaption" style="margin-bottom:8px">${escapeHtml(i18n('Names that may confuse: two devices with one name, a room word that is not the device\'s room, a name that is a code. Nothing is renamed here.'))}</div>`
+      + (found.length ? found.map((f, i) => `<div class="row"><span class="rlabel">${escapeHtml(showName(dev(f.id).name))}<br>
+        <span class="bindcaption">${escapeHtml([i18n(ST_NAMING_WHY[f.why], ...f.args), roomOf(f.id) || i18n('no room')].join(' \u00b7 '))}</span></span>
+        <span class="rval"><button class="dlg-btn" data-nr="${i}">${escapeHtml(i18n('Rename'))}</button></span></div>`).join('')
+        : `<div class="bindcaption">${escapeHtml(i18n('All names are clear'))}</div>`);
+    sc.querySelectorAll('[data-nr]').forEach(b => b.onclick = async () => { await renameDevice(found[+b.dataset.nr].id); draw(); });
+  };
+  draw();
+}
 // devices that are gone but still stored (a name, a room, a favourite): Forget removes them; a rule naming one stays
 function stForgotten(box, quiet){
   const sc = el('section'); box.append(sc);
@@ -110,7 +147,7 @@ function stForgotten(box, quiet){
 // a map thing of a plug-in that is not loaded now: held, its Forget greyed (the plug-in may come back)
 const ST_PLUGIN_OFF = 'its plug-in is off: it may come back';
 const ST_LEFTOVER = {'name-override': 'its name', 'channel-names': 'channel names', 'channel-dimrange': 'dim windows', favorite: 'a favourite', room: 'room',
-  'tab-order': 'place in a tab', 'tile-size': 'tile size in', 'room-sensor': 'thermometer of a room', serves: 'the room it serves', binding: 'a rule', automation: 'automation', panel: 'panel'};
+  'tab-order': 'place in a tab', 'tile-size': 'tile size in', 'room-sensor': 'thermometer of a room', serves: 'the room it serves', kind: 'the kind you gave it', binding: 'a rule', automation: 'automation', panel: 'panel'};
 // Maintenance -> Plug-ins: one row per plug-in (its switch when the helper runs, its name, version and state, what it is);
 // "More" opens what the old About page showed: folder, what it needs, its health rows
 function stPluginMeta(id){
@@ -294,7 +331,8 @@ function stRenderCore(cur, box, tab, quiet){
         <input class="askin" id="st-demo" style="width:200px" placeholder="demo.example.org"> <button class="dlg-btn" id="st-demo-save">${i18n('Save')}</button></div></section>`,
   };
   if(cur.id === 'devices'){
-    if(quiet || tab !== 'forgotten') stDevices(box, quiet);
+    if(quiet || (tab !== 'forgotten' && tab !== 'names')) stDevices(box, quiet);
+    if(quiet || tab === 'names') stNames(box, quiet);
     if(quiet || tab === 'forgotten') stForgotten(box, quiet);
     return;
   }

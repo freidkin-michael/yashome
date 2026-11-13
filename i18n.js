@@ -4,6 +4,13 @@
 const I18N = {
   ru: {
     "Advanced": "Дополнительно",
+    "Technical details": "Подробности",
+    "Names": "Названия",
+    "Names that may confuse: two devices with one name, a room word that is not the device's room, a name that is a code. Nothing is renamed here.": "Названия, которые могут запутать: два устройства с одним именем, слово другой комнаты в имени, имя в виде кода. Здесь ничего не переименовывается.",
+    "Same name as another device": "То же имя, что у другого устройства",
+    "The name says \"{0}\" but the device stands in \"{1}\"": "В имени «{0}», а устройство стоит в «{1}»",
+    "The name is a code or in English only": "Имя похоже на код или только английское",
+    "All names are clear": "Все названия понятны",
     "\"{0}\" is switched off now: its card does nothing until it is back on. Add it anyway?": "«{0}» сейчас выключено: его карточка ничего не делает, пока оно не включится. Всё равно добавить?",
     "Add": "Добавить",
     "Add a Wi-Fi device": "Добавить Wi-Fi-устройство",
@@ -454,6 +461,7 @@ const I18N = {
     "Auto-off after": "Авто-выкл через",
     "Switches this channel off by itself after this many seconds on; 0 = never. The same timer as on the Automations tab.": "Выключает этот канал сам через столько секунд во включенном состоянии; 0 = не выключать. Тот же таймер, что на вкладке Правила.",
     "0 = never": "0 = не выключать",
+    "This auto-off is switched off on the Automations tab": "Это автовыключение отключено на вкладке Правила",
     "Automations": "Правила",
     "Bind": "Привязать",
     "Brighter": "Ярче",
@@ -623,6 +631,9 @@ const I18N = {
     "An appliance with an infrared remote": "Прибор с инфракрасным пультом",
     "Smart lock": "Умный замок",
     "Dimmable light": "Свет с диммером",
+    "Light": "Свет",
+    "Kind": "Вид устройства",
+    "Worked out from its channels": "Определить по каналам",
     "Wall switch with {0} channels": "Настенный выключатель на {0} канала",
     "Smart plug with power metering": "Умная розетка с замером мощности",
     "Switch or relay": "Выключатель или реле",
@@ -1082,12 +1093,51 @@ const I18N = {
     "The room its voice commands, room tab and family rights go by": "Комната, по которой работают голосовые команды, вкладка комнаты и права семьи",
     "Same as where it stands": "Та же, где стоит",
     "the room it serves": "комната, которую обслуживает",
+    "the kind you gave it": "вид, который вы задали",
+    "What the device is called in its window and on the lists. Left on the automatic choice, it is worked out from the channels the device reports.": "Как устройство названо в его окне и в списках. На автоматическом выборе вид определяется по каналам, о которых устройство сообщает.",
     "When the nightly backup runs; the switch beside it turns it off. Taken at once, no restart.": "Когда делается ночная копия; переключатель рядом её выключает. Применяется сразу, без перезапуска.",
     "A computer the house watches too (name or address, :port if not 443): yellow on this page when it does not answer.": "Компьютер, за которым дом тоже следит (имя или адрес, :порт, если не 443): жёлтый на этой странице, когда не отвечает.",
     "Keeps the demo host; empty: none is watched.": "Сохраняет демо-компьютер; пусто: никто не проверяется.",
     "The room the device works for: its voice commands, its room tab and family rights go by it. The map keeps where it stands.": "Комната, для которой работает устройство: по ней идут голосовые команды, вкладка комнаты и права семьи. Карта хранит, где оно стоит.",
     "no such guest": "такого гостя нет"
   },
+};
+// fixed entity names of ESPHome nodes and the Yash firmware parts (key: lower case) -> [English, Russian]; shown in the device
+// window by i18nLabel; a name not listed stays as the device sent it
+const ENTITY_LABELS = {
+  'engineering mode': ['Engineering mode', 'Инженерный режим'],
+  'bluetooth': ['Bluetooth', 'Bluetooth-модуль'],
+  'state': ['State', 'Состояние'],
+  'response time': ['Response time', 'Время отклика'],
+  'restart': ['Restart', 'Перезапуск'],
+  'query params': ['Read settings', 'Прочитать настройки'],
+  'max move distance gate': ['Farthest moving gate', 'Дальняя зона движения'],
+  'max still distance gate': ['Farthest still gate', 'Дальняя зона неподвижности'],
+  'moving distance': ['Moving distance', 'Расстояние до движущегося'],
+  'still distance': ['Still distance', 'Расстояние до неподвижного'],
+  'detection distance': ['Detection distance', 'Расстояние до цели'],
+  'moving energy': ['Moving energy', 'Энергия движения'],
+  'still energy': ['Still energy', 'Энергия неподвижности'],
+  'moving target': ['Moving target', 'Движущаяся цель'],
+  'still target': ['Still target', 'Неподвижная цель'],
+  'target count': ['Targets', 'Число целей'],
+  'presence': ['Presence', 'Присутствие'],
+  'illuminance': ['Illuminance', 'Освещённость'],
+  'uptime': ['Uptime', 'Время работы'],
+  'wifi signal': ['Wi-Fi signal', 'Сигнал Wi-Fi'],
+  'wifi signal percent': ['Wi-Fi signal', 'Сигнал Wi-Fi'],
+  'wi-fi signal': ['Wi-Fi signal', 'Сигнал Wi-Fi'],
+  'ip address': ['IP address', 'IP-адрес'],
+  'connected ssid': ['Wi-Fi network', 'Сеть Wi-Fi'],
+  'mac address': ['MAC address', 'MAC-адрес'],
+  'firmware version': ['Firmware version', 'Версия прошивки'],
+  'esphome version': ['Firmware version', 'Версия прошивки'],
+  'safe mode': ['Safe mode', 'Безопасный режим'],
+  'factory reset': ['Factory reset', 'Сброс к заводским'],
+  'status': ['Status', 'Состояние'],
+  'temperature': ['Temperature', 'Температура'],
+  'humidity': ['Humidity', 'Влажность'],
+  'cpu temperature': ['Chip temperature', 'Температура чипа'],
 };
 // language names for the Settings screen, written in each language itself
 const I18N_NAMES = {en: 'English', ru: 'Русский'};
@@ -1136,6 +1186,8 @@ function i18nLabel(s) {
   if (!s || typeof s !== 'string') return s;
   const table = I18N[LANG] || {};
   if (table[s] !== undefined) return table[s];
+  const known = Object.prototype.hasOwnProperty.call(ENTITY_LABELS, s.trim().toLowerCase()) ? ENTITY_LABELS[s.trim().toLowerCase()] : null;
+  if (known) return known[LANG === 'ru' ? 1 : 0];
   if (s.includes(' \u00b7 ')) return s.split(' \u00b7 ').map(i18nLabel).join(' \u00b7 ');   // "Group \u00b7 button": each part
   const words = s.split(' ');
   for (let n = words.length - 1; n >= 1; n--) {          // the longest known prefix of words, the rest as is
@@ -1190,4 +1242,4 @@ function translateDom(root) {
 function toggleLang() { localStorage.setItem('lang', LANG === 'ru' ? 'en' : 'ru'); location.reload(); }
 function setLang(l) { if (l) localStorage.setItem('lang', l); else localStorage.removeItem('lang'); location.reload(); }   // '' = as the house
 window.i18n = i18n; window.i18nPlural = i18nPlural; window.i18nLabel = i18nLabel; window.showName = showName; window.savedLabel = savedLabel; window.namesFollow = namesFollow; window.localizeDevices = localizeDevices;
-window.translateDom = translateDom; window.toggleLang = toggleLang; window.setLang = setLang; window.I18N_NAMES = I18N_NAMES; window.I18N_LANG = LANG; window.I18N = I18N;
+window.ENTITY_LABELS = ENTITY_LABELS; window.translateDom = translateDom; window.toggleLang = toggleLang; window.setLang = setLang; window.I18N_NAMES = I18N_NAMES; window.I18N_LANG = LANG; window.I18N = I18N;

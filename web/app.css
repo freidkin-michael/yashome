@@ -577,6 +577,8 @@
   .toggle.setting::after{-webkit-mask:none;mask:none;inset:auto;margin:0;top:2px;left:3px;width:20px;height:20px;border-radius:50%;transition:left .2s}
   .toggle.setting.on::after{left:21px;background:#fff}
   .toggle[aria-disabled="true"]{opacity:.45;cursor:default}
+  .tgstate{margin-left:auto;margin-right:8px;font-size:12px;font-weight:600;color:var(--dim)}
+  .tgstate.on{color:var(--accent)}
   .toggle.unknown{border-style:dashed}                     /* no report of the state yet: neither on nor off */
   .toggle.unknown::after{opacity:.45}
   /* enum */

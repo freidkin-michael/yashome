@@ -29,6 +29,7 @@ def list_devices():
         "transport": d.get("transport"),
         "controls": _controls_with_dimrange(d["id"], d.get("controls", [])),
         "room": d.get("room", ""),
+        "kind": _kinds.get(d["id"], ""),          # the kind its owner set in its window ("" = worked out from its channels)
         "serves": _serves.get(d["id"], ""),       # the room it serves when not the one it stands in (Serves in its window)
         **{k: d.get(k) for k in DEVICE_FIELDS},   # fields a plug-in needs on its cards
         "ieee": d.get("ieee"), "model": d.get("model"), "vendor": d.get("vendor"), "description": d.get("description"),
@@ -370,6 +371,26 @@ def set_dimrange(dev_id: str, code: str, body: DimRangeBody):
             dr[code] = [lo, hi]
         _save_settings()
     return {"ok": True, "code": code, "floor": lo, "ceil": hi}
+
+
+class KindBody(Body):
+    kind: str = ""          # one of KIND_CHOICES; "" = worked out from the channels
+
+
+@app.put("/api/devices/{dev_id}/kind")
+def set_device_kind(dev_id: str, body: KindBody):
+    """The kind the owner gives a device; "" goes back to the one its channels say."""
+    if dev_id not in DEVICES:
+        raise HTTPException(404, "unknown device")
+    if body.kind and body.kind not in KIND_CHOICES:
+        raise HTTPException(400, "unknown kind")
+    with _settings_lock:
+        if body.kind:
+            _kinds[dev_id] = body.kind
+        else:
+            _kinds.pop(dev_id, None)
+        _save_settings()
+    return {"ok": True, "kind": body.kind}
 
 
 class ServesBody(Body):

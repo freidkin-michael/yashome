@@ -637,7 +637,8 @@ def make_card(node: str) -> dict:
     rec = _description(node)
     if not rec:
         raise ValueError("no description of this device yet")
-    if node not in (_load(PAIRINGS) or {}):
+    pairing = (_load(PAIRINGS) or {}).get(node)
+    if pairing is None:
         raise ValueError("this node is not paired through the house")
     have = core.DEVICES.get(node) or core.DEVICES.get(_device_for(node) or "")
     mine = bool(have) and have.get("id") == node and have.get("esphome_node") == node and have.get("made_by") == "pair"
@@ -645,8 +646,11 @@ def make_card(node: str) -> dict:
         return have
     card = card_from_description(node, rec)
     skipped = card.pop("_skipped")
-    if mine:                                                 # its own card again (a new build, a new pairing): the channels and model
-        card = {**{k: v for k, v in have.items() if not k.startswith("_")}, **{k: card[k] for k in ("controls", "model")}}
+    if pairing.get("via") == "thread":                       # the card says how the node is connected, even when it is offline
+        card["via"] = "thread"
+    if mine:                                                # its own card again (a new build, a new pairing): the channels and model
+        kept = {k: v for k, v in have.items() if not k.startswith("_") and (k != "via" or "via" in card)}   # pairing over Wi-Fi again drops an old Thread mark
+        card = {**kept, **{k: card[k] for k in ("controls", "model", "via") if k in card}}
     core.mqtt_devices_upsert(card)
     core.register_mqtt_device(card)
     core.mqtt_resubscribe_generic()
@@ -720,6 +724,8 @@ def discovery_ignore(names: set) -> bool:
     return any(n in pairs for n in names)
 
 
+if "via" not in core.DEVICE_FIELDS:
+    core.DEVICE_FIELDS.append("via")                       # the dashboard reads how the node was paired
 core.DEVICE_REMOVED.append(on_removed)
 core.DISCOVERY_IGNORE.append(discovery_ignore)
 core.STARTUP_TASKS.append(_resume)

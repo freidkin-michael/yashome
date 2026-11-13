@@ -51,6 +51,18 @@ def test_a_presence_node_with_switches_is_a_presence_sensor_and_the_card_says_ho
     assert "[deviceKind(d), deviceVia(d)]" in page            # the card's header shows both
 
 
+@pytest.mark.skipif(NODE is None, reason="no node")
+def test_thread_shows_for_an_unlisted_node_from_its_own_card():
+    ui = (ROOT / "plugins/transports/thread/ui.js").read_text()
+    fn = re.search(r"deviceVia: \[(d => .*?)\],\s*//", ui).group(1)
+    js = "const byDev = {listed: {}};\nconst f = %s;\nconsole.log(JSON.stringify(%s.map(d => f(d))));" % (
+        fn, json.dumps([{"id": "listed"}, {"id": "x", "via": "thread"}, {"id": "y", "model": "esp32h2"},
+                        {"id": "z", "model": "esp32c3", "transport": "mqtt"}]))
+    out = json.loads(subprocess.run([NODE, "-e", js], capture_output=True, text=True, check=True).stdout)
+    assert out == ["Thread", "Thread", "Thread", ""]
+    assert "d.transport === 'thread'" not in ui
+
+
 def test_the_thread_card_has_presence_and_no_links_and_says_thread():
     ui = (ROOT / "plugins/transports/thread/ui.js").read_text()
     assert "nodeLinks" not in ui and "links: {0}" not in ui

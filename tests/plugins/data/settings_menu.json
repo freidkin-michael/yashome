@@ -95,6 +95,7 @@
    "expl": "Every device: where it is, whether it answers; add one",
    "tabs": [
     "main:List",
+    "names:Names",
     "forgotten:Forgotten"
    ]
   },

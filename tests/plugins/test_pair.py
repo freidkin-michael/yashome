@@ -314,6 +314,28 @@ def test_pair_with_keeps_how_the_device_was_paired_and_a_refusal_leaves_no_accou
     assert not any(a["user"] == "dev-node-b" for a in me._load(me.ACCOUNTS) or [])
 
 
+def test_the_card_of_a_thread_paired_node_says_thread(monkeypatch, pr):
+    monkeypatch.setattr(core, "_mqtt_devices_upsert", lambda e: None)
+    monkeypatch.setattr(core, "_register_mqtt_device", lambda e: None)
+    monkeypatch.setattr(core, "_mqtt_resubscribe_generic", lambda *a, **k: None)
+    monkeypatch.setattr(me, "_description", lambda node: {"description": DESC})
+    me.prepare("air-3f2a1c")
+    assert "via" not in me.make_card("air-3f2a1c")                         # no pairing channel recorded: nothing claimed
+    pairs = me._load(me.PAIRINGS)
+    pairs["air-3f2a1c"]["via"] = "thread"
+    me._save(me.PAIRINGS, pairs)
+    assert me.make_card("air-3f2a1c")["via"] == "thread"
+    pairs["air-3f2a1c"].pop("via")
+    me._save(me.PAIRINGS, pairs)
+    assert "via" not in me.make_card("air-3f2a1c")                         # paired again over Wi-Fi: the old mark goes
+
+
+def test_via_reaches_the_device_list(monkeypatch):
+    monkeypatch.setitem(core.DEVICES, "thr-node", {"id": "thr-node", "name": "n", "via": "thread", "controls": []})
+    row = next(x for x in core.list_devices() if x["id"] == "thr-node")
+    assert row["via"] == "thread"
+
+
 def test_its_own_card_takes_the_new_channels_and_keeps_the_persons_name(monkeypatch, pr):
     """A card the pairing made is renewed from a new description (a new build, a new pairing): the channels and the model
     change, the name the person gave and the room stay; a card from discovery is never touched."""

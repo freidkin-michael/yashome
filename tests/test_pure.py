@@ -415,6 +415,34 @@ class Round15(unittest.TestCase):
             app.DEVICES.pop("sa", None)
 
 
+class AutoOffFromTheDeviceWindow(unittest.TestCase):
+    """The device window reads the channel (GET) and writes only the auto-off seconds back (POST) with the schedule it read."""
+    def test_get_then_post_keeps_the_schedule_and_the_bounds_are_the_tabs(self):
+        app.DEVICES["ao"] = {"id": "ao", "name": "s", "transport": "mqtt",
+                             "controls": [{"kind": "switch", "code": "power"}]}
+        app.DEVICES["ao"]["_ctl"] = {"power": app.DEVICES["ao"]["controls"][0]}
+        rows = [{"time": "07:00", "days": [1, 2, 3], "action": "on"}]
+        save = app._save_settings
+        app._save_settings = lambda *a, **k: None
+        app._autos["ao/power"] = {"inching_sec": 0, "schedule": rows}
+        try:
+            cur = app.get_automation("ao", "power")
+            app.set_automation("ao", "power", app.AutoBody(inching_sec=90, schedule=cur["schedule"]))
+            got = app.get_automation("ao", "power")
+            self.assertEqual(got["inching_sec"], 90)
+            self.assertEqual(got["schedule"], rows)                        # the schedule survived
+            app.set_automation("ao", "power", app.AutoBody(inching_sec=7 * 86400, schedule=got["schedule"]))
+            self.assertEqual(app.get_automation("ao", "power")["inching_sec"], 7 * 86400)
+            with self.assertRaises(app.HTTPException):
+                app.set_automation("ao", "power", app.AutoBody(inching_sec=7 * 86400 + 1, schedule=got["schedule"]))
+            self.assertEqual(app.get_automation("ao", "power")["schedule"], rows)
+        finally:
+            app._cancel_deferred("inch|ao/power")
+            app._autos.pop("ao/power", None)
+            app.DEVICES.pop("ao", None)
+            app._save_settings = save
+
+
 class Round17(unittest.TestCase):
     def setUp(self):
         self.calls = []
@@ -490,7 +518,7 @@ class StoreRegistry(unittest.TestCase):
                   "favorites": [{"device": old, "code": "state"}], "rooms": [{"id": "r", "name": "R", "devices": [old]}],
                   "tab_order": {"t": [old]}, "tile_sizes": {"t": {old: {"w": 1}}}, "room_sensors": {"r": {"temperature": old + "/temperature"}},
                   "automations": {old + "/state": {"schedule": []}}, "rules_disabled": {f"b|{old}|btn|single"}, "house": {"lang": "en"},
-                  "aliases": {old: ["rg_older"]}, "serves": {old: "r"}}
+                  "aliases": {old: ["rg_older"]}, "serves": {old: "r"}, "kinds": {old: "Light"}}
         no_devices = {"house", "aliases"}                     # no device key (aliases keeps former ids on purpose)
         self.assertEqual(set(sample), set(app._STORES), "a new store needs a row here")
         self.assertEqual(set(app._STORES) | {"_version"}, app._CORE_SECTIONS)

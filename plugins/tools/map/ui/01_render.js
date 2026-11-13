@@ -8,7 +8,7 @@
       data = opts.data ? JSON.parse(JSON.stringify(opts.data)) : await Home.api('/api/map');
       cands = opts.cands || await Home.api('/api/map/candidates');
       rooms = opts.rooms || await Home.api('/api/rooms').catch(() => []);
-      if(!SHOW_ONLY) prefs = await Home.api('/api/map/prefs').catch(() => ({}));
+      if(!SHOW_ONLY) prefs = opts.prefs || await Home.api('/api/map/prefs').catch(() => ({}));
     } catch(e){ box.textContent = e.message || String(e); return; }
     if(SHOW_ONLY) box.style.pointerEvents = 'none';                  // a scene: no sheet, no tool, nothing that could write
     // the editing tools: Settings -> Home map has them; the map tab has them only when the setting says so

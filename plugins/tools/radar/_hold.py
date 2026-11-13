@@ -88,7 +88,8 @@ def derived(topic: str) -> dict:
 
 
 def config(dev_id: str) -> dict:
-    """The settings of a device with the defaults filled in: the exit gates default to its farthest moving gate."""
+    """The settings of a device with the defaults filled in: the door gates (exit_from, exit_to) default to its farthest
+    moving gate; they count only when exit_on is set (off by default)."""
     dev = core.DEVICES.get(dev_id) or {}
     c = presence_of(dev)
     out = {**DEFAULTS, **(_cfg.get(dev_id) or {})}
@@ -328,7 +329,7 @@ def api_hold(dev_id: str, request: Request):
 
 @core.app.patch("/api/radar/{dev_id}/hold")
 def api_hold_set(dev_id: str, body: HoldBody, request: Request):
-    """Turn the option on or off (off releases a hold at once), set the exit gates, the times, the target topics."""
+    """Turn the option on or off (off releases a hold at once), set the door gates and exit_on, the times, the target topics."""
     core.house_token_only(request)
     _dev(dev_id)
     got = {k: v for k, v in body.model_dump().items() if v is not None}

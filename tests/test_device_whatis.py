@@ -24,7 +24,11 @@ from tools.webpage import page as _dashboard_page   # index.html with web/app.cs
 PAGE = _dashboard_page()
 CASES = [   # controls (code, kind), extra fields -> kind, via
     ([("state", "switch"), ("brightness", "bright")], {"transport": "z2m"}, "Dimmable light", "Zigbee"),
-    ([("state", "switch"), ("power", "sensor")], {"transport": "z2m"}, "Smart plug with power metering", "Zigbee"),
+    ([("state", "switch"), ("power", "sensor")], {"transport": "z2m"}, "Switch or relay", "Zigbee"),   # a power reading alone does not make a plug
+    ([("state", "switch"), ("power", "sensor")], {"transport": "z2m", "category": "light"}, "Light", "Zigbee"),
+    ([("occupancy", "sensor"), ("state_l1", "switch"), ("state_l2", "switch")], {"transport": "z2m"}, "Motion sensor", "Zigbee"),
+    ([("contact", "sensor"), ("state", "switch")], {"transport": "z2m"}, "Door or window contact", "Zigbee"),
+    ([("state", "switch")], {"transport": "z2m", "kind": "Smart plug"}, "Smart plug", "Zigbee"),     # the owner's pick wins
     ([("state_l1", "switch"), ("state_l2", "switch")], {"transport": "z2m"}, "Wall switch with 2 channels", "Zigbee"),
     ([("temperature", "sensor"), ("humidity", "sensor")], {"transport": "z2m"}, "Temperature and humidity sensor", "Zigbee"),
     ([("presence", "sensor"), ("distance", "sensor")], {"transport": "mqtt", "esphome": True}, "mmWave presence radar", "Wi-Fi"),
@@ -53,6 +57,39 @@ class WhatIs(unittest.TestCase):
         js = stub + funcs + f"\nconsole.log(JSON.stringify({json.dumps(devs)}.map(d => [deviceKind(d), deviceVia(d)])));"
         out = json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout)
         self.assertEqual(out, [[k, v] for _c, _e, k, v in CASES])
+
+    def test_a_switch_shows_its_state_in_words(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("no node")
+        fn = "\n".join(re.search(r, PAGE, re.M).group(0) for r in (r"^const stateWord = .*$", r"^function paintStateWord\(.*$"))
+        js = ("const i18n = k => ({On: 'On!', Off: 'Off!'}[k]); const n = {textContent: '', on: false, classList: {toggle(c, v){ n.on = v; }}};\n"
+              + fn + "\npaintStateWord(n, true); const a = [n.textContent, n.on]; paintStateWord(n, false); console.log(JSON.stringify([a, n.textContent, n.on]));")
+        out = json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(out, [["On!", True], "Off!", False])
+        group = re.search(r"const chanGroup = .*?return `<div class=\"chgroup\">", PAGE, re.S).group(0)
+        self.assertIn('class="tgstate" id="m_st_', group)                     # the word sits beside the toggle in the window
+        self.assertIn("tech(s) ? ' setting' : toggleGlyph(s.code)", group)    # a service switch: the plain toggle, no power sign
+
+    def test_the_owner_sets_the_kind_in_the_device_record(self):
+        from fastapi.testclient import TestClient
+        token, app.DASHBOARD_TOKEN = app.DASHBOARD_TOKEN, "whatis-test-token-0123"
+        c, h = TestClient(app.app), {"Authorization": "Bearer " + app.DASHBOARD_TOKEN}
+        save, app._save_settings = app._save_settings, lambda: None
+        app.DEVICES["kind_probe"] = {"id": "kind_probe", "name": "Probe", "category": "switch", "controls": []}
+        try:
+            self.assertEqual(c.put("/api/devices/kind_probe/kind", json={"kind": "Presence sensor"}, headers=h).status_code, 200)
+            row = next(d for d in c.get("/api/devices", headers=h).json() if d["id"] == "kind_probe")
+            self.assertEqual(row["kind"], "Presence sensor")
+            self.assertEqual(c.put("/api/devices/kind_probe/kind", json={"kind": "Toaster"}, headers=h).status_code, 400)
+            self.assertEqual(c.put("/api/devices/none/kind", json={"kind": "Light"}, headers=h).status_code, 404)
+            c.put("/api/devices/kind_probe/kind", json={"kind": ""}, headers=h)
+            self.assertNotIn("kind_probe", app._kinds)
+        finally:
+            app.DEVICES.pop("kind_probe", None)
+            app._kinds.pop("kind_probe", None)
+            app._save_settings = save
+            app.DASHBOARD_TOKEN = token
 
     def test_the_device_list_carries_what_the_window_shows(self):
         app.DEVICES["whatis_probe"] = {"id": "whatis_probe", "name": "Probe", "transport": "mqtt", "category": "sensor",

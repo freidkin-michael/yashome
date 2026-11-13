@@ -68,12 +68,14 @@ function buildModal(){
   const loneBrights = C.brights.filter(b => !pairedBr.has(b.code));
   const rename = s => C.switches.length>1
     ? ' ' + iconBtn('pen', i18n('Rename channel'), {'data-ren-chan': s.code}) : '';
+  const tech = s => techEntity(s);     // a service switch (engineering mode, Bluetooth): the plain toggle with its label, no power sign
   const chanGroup = (s, b, i) => {
     const name = (s && chanLabel(s, i, chanPairs.length) && (i18n('Channel') + ' ' + chanLabel(s, i, chanPairs.length) === s.label ? s.label : chanLabel(s, i, chanPairs.length))) || (b && b.label) || i18n(chanPairs.length > 1 ? 'Channel' : 'Power');
     const head = s ? `
         <div class="row">
-          <span class="rlabel">${escapeHtml(name)}${rename(s)}</span>
-          <div class="toggle${toggleGlyph(s.code)}" id="m_sw_${escapeHtml(s.code)}" data-code="${escapeHtml(s.code)}" data-act="toggle"></div>
+          <span class="rlabel">${escapeHtml(tech(s) ? (s.label_real || s.label || s.code) : name)}${rename(s)}</span>
+          <span class="tgstate" id="m_st_${escapeHtml(s.code)}"></span>
+          <div class="toggle${tech(s) ? ' setting' : toggleGlyph(s.code)}" id="m_sw_${escapeHtml(s.code)}" data-code="${escapeHtml(s.code)}" data-act="toggle"></div>
         </div>` : `
         <div class="row"><span class="rlabel">${escapeHtml(name)}</span></div>`;
     const isLight = !['tv', 'media', 'climate'].includes(d.category || '') && !/volume/i.test(b ? b.code : '');
@@ -95,8 +97,8 @@ function buildModal(){
         <div class="row">
           <span class="rlabel" style="opacity:.7">${i18n('Auto-off after')}</span>
           <div class="num">
-            <input type="number" min="0" max="86400" step="1" id="m_ao_${escapeHtml(s.code)}" data-code="${escapeHtml(s.code)}" data-act="autooff" placeholder="0">
-            <span class="unit">${i18n('s')} - ${i18n('0 = never')}</span>
+            <input type="number" min="0" max="604800" step="1" id="m_ao_${escapeHtml(s.code)}" data-code="${escapeHtml(s.code)}" data-act="autooff" placeholder="0">
+            <span class="unit">${i18n('sec')} - ${i18n('0 = never')}</span>
           </div>
         </div>` : '';
     return `<div class="chgroup">${head}${auto}${bright}</div>`;
@@ -116,8 +118,8 @@ function buildModal(){
     return typeof h === 'string' && h ? `<section data-psect="${i}">${h}</section>` : '';
   }).join('');
   const allSens = [...C.sensors, ...C.sens_txt].filter(s => !hidden.has(s.code));
-  const sensList = allSens.filter(s => !isDiag(d, s));
-  const diagList = allSens.filter(s => isDiag(d, s));   // triggers (action) live in bindings + the press log, not here
+  const sensList = allSens.filter(s => !isDiag(d, s) && !techEntity(s));
+  const diagList = allSens.filter(s => isDiag(d, s) || techEntity(s));   // triggers (action) live in bindings + the press log, not here
   const sectSensors = sensList.length ? `
     <section><h3 data-h="readings">${i18n('Readings')}</h3>${
       sensList.map(s=>`
@@ -130,8 +132,9 @@ function buildModal(){
   const settings = [...C.set_bool, ...C.set_enum, ...C.set_int].filter(s => !hidden.has(s.code));
   // settings marked advanced, and those a plug-in calls technical (a Zigbee device's power-on state...): folded
   const rare = s => !!s.advanced || HomePlugins.folded(d, s);
-  const setMain = settings.filter(s => !rare(s)), setRare = settings.filter(rare);
-  const sectSet = settings.length ? `<section><h3 data-h="settings">${i18n('Settings')}</h3>${settings_html(d, setMain)}${advancedHTML(settings_html(d, setRare))}</section>` : '';
+  const setMain = settings.filter(s => !rare(s) && !techEntity(s)), setRare = settings.filter(s => rare(s) && !techEntity(s));
+  const setTech = settings.filter(s => techEntity(s));                  // engineering mode, Bluetooth, gates, response time: in "Advanced" below
+  const sectSet = setMain.length || setRare.length ? `<section><h3 data-h="settings">${i18n('Settings')}</h3>${settings_html(d, setMain)}${advancedHTML(settings_html(d, setRare))}</section>` : '';
 
   // Schedule/inching and binding editors moved out of the modal -- all rule
   // creation/editing now lives in the unified "Automations" tab (the modal
@@ -151,6 +154,7 @@ function buildModal(){
       <button class="okbtn" id="m_modal_ok" onclick="modalOk()" title="${i18n('Save changes and close')}" hidden>OK</button>
       <h2 id="m_name"><span id="m_name_txt">${escapeHtml(showName(d.name))}</span> ${iconBtn('pen', i18n('Rename'), {id: 'm_ren_dev'})}</h2>
       <div class="sub">${d.virtual ? '' : escapeHtml([deviceKind(d), deviceVia(d)].filter(Boolean).join(' ' + String.fromCharCode(183) + ' '))}<span id="m_online"></span></div>
+      ${d.virtual ? '' : `<details class="adv" id="m_ids"><summary>${escapeHtml(i18n('Technical details'))}</summary><div class="advbody bindcaption">${escapeHtml([d.id, d.transport].filter(Boolean).join(' \u00b7 '))}</div></details>`}
       ${whatIsHTML(d)}
     </div>
     <div class="body">
@@ -162,12 +166,16 @@ function buildModal(){
         <div class="row"><span class="rlabel">${i18n('Serves')}<br><span class="bindcaption">${i18n('The room its voice commands, room tab and family rights go by')}</span></span>
           <span class="rval"><select id="m_serves"><option value="">${i18n('Same as where it stands')}</option>${ROOMS.map(r =>
             `<option value="${escapeHtml(r.id)}"${d.serves === r.id ? ' selected' : ''}>${escapeHtml(showName(r.name))}</option>`).join('')}</select></span></div>
+        <div class="row"><span class="rlabel">${i18n('Kind')}</span>
+          <span class="rval"><select id="m_kind"><option value="">${i18n('Worked out from its channels')}</option>${KIND_CHOICES.map(k =>
+            `<option value="${escapeHtml(k)}"${d.kind === k ? ' selected' : ''}>${escapeHtml(i18n(k))}</option>`).join('')}</select></span></div>
         <div class="row"><span class="rlabel">${i18n('Favourite')}</span><button class="dlg-btn" id="m_fav"></button></div>
       </section>
       ${sectSwitches}${sectBright}${sectPlugins}${sectSensors}${sectSet}${sectEvents}
       <section><h3 data-h="rules">${i18n('Used in automations')}</h3>
         <div id="m_rules" style="font-size:13px;color:var(--dim)">\u2026</div></section>
-      ${model || diagList.length ? `<section><details data-h="details"><summary>${i18n('Details')}</summary>
+      ${model || diagList.length || setTech.length ? `<section><details data-h="details"><summary>${i18n('Advanced')}</summary>
+        ${setTech.length ? settings_html(d, setTech) : ''}
         ${model ? `<div class="row"><span class="rlabel">${i18n('Model')}</span><span class="rval">${escapeHtml(model)}</span></div>` : ''}
         ${diagList.map(s => `<div class="row"><span class="rlabel">${escapeHtml(s.label || s.code)}${s.note ? `<br><span class="bindcaption">${escapeHtml(i18n(s.note))}</span>` : ''}</span>
           <span class="rval"><b id="m_sn_${escapeHtml(s.code)}">\u2014</b> ${escapeHtml(unitOf(s))}</span></div>`).join('')}
@@ -185,6 +193,13 @@ function buildModal(){
     const to = roomSel.value || null;                  // rooms are made on the map (its bar: New room)
     try { await moveDeviceToRoom(d.id, to); }
     catch(e){ alert(i18n('Error: ') + (e.message || e)); }
+  };
+  const kd = document.getElementById('m_kind');
+  if(kd) kd.onchange = async () => {
+    try { await api('/api/devices/' + encodeURIComponent(d.id) + '/kind', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind: kd.value})}); }
+    catch(e){ alert(i18n('Error: ') + (e.message || e)); return; }
+    d.kind = kd.value; devicesGen++;
+    const sub = md.querySelector('.head .sub'); if(sub && sub.firstChild) sub.firstChild.textContent = [deviceKind(d), deviceVia(d)].filter(Boolean).join(' ' + String.fromCharCode(183) + ' ');
   };
   const sv = document.getElementById('m_serves');
   if(sv) sv.onchange = async () => {
@@ -214,6 +229,7 @@ function buildModal(){
       const code = elx.dataset.code;
       const on = switchOn(d.id, code);
       elx.classList.toggle('on', !on);
+      paintStateWord(document.getElementById('m_st_' + code), !on);
       sendControl(d.id, code, !on);
     };
   });
@@ -259,8 +275,15 @@ function buildModal(){
   md.querySelectorAll('[data-act="autooff"]').forEach(inp=>{
     const url = `/api/automation/${encodeURIComponent(d.id)}/${encodeURIComponent(inp.dataset.code)}`;
     api(url).then(cur=>{ inp.value = (cur && cur.inching_sec) || 0; }).catch(()=>{});
+    // the rule switched off on the Automations tab: the field shows it and cannot be edited
+    const rid = `a|${d.id}/${inp.dataset.code}|inch`;
+    api('/api/rules').then(rs=>{
+      const off = (rs || []).some(r => r.id === rid && r.enabled === false);
+      inp.disabled = off;
+      inp.title = off ? i18n('This auto-off is switched off on the Automations tab') : '';
+    }).catch(()=>{});
     inp.onchange = async ()=>{
-      const secs = Math.max(0, Math.min(86400, parseInt(inp.value,10) || 0));
+      const secs = Math.max(0, Math.min(604800, parseInt(inp.value,10) || 0));
       inp.value = secs;
       try{
         const cur = await api(url);   // no fallback: posting an empty list would wipe the channel's schedule
@@ -298,12 +321,19 @@ async function modalOk(){
 }
 
 // "What it is": the kind of a device in plain words, how it talks, its model, and what it does in this house
+const KIND_CHOICES = ['Light', 'Dimmable light', 'Smart plug', 'Smart plug with power metering', 'Switch or relay', 'Presence sensor',
+  'Motion sensor', 'Door or window contact', 'Water leak sensor', 'Smart lock', 'Wireless button'];   // the same list the core accepts
 const GUESS_KINDS = ['switch', 'light', 'sensor', 'button', 'lock', 'socket', 'cover', 'other'];   // kinds read from their channels
 const MODEL_KINDS = [[/router/i, 'Zigbee repeater'], [/switch module/i, 'Wall switch module'], [/\bplug\b/i, 'plug'], [/dimmer/i, 'Dimmable light'],
   [/motion/i, 'Motion sensor'], [/wireless switch|remote/i, 'Wireless button']];      // a model description (z2m) -> its kind
+// an entity only a technician reads: engineering mode, Bluetooth, the radar's per-gate numbers, the response time
+const TECH_ENTITY = /engineering|bluetooth|response[ _]?time|query[ _]?params/i;
+const TECH_CODE = /^radar_.*(threshold|energy|gate)/i;      // the radar's own codes only: a plug's energy or a garage gate stay in view
+const techEntity = s => TECH_CODE.test(s.code || '') || TECH_ENTITY.test(s.code || '') || TECH_ENTITY.test(s.label_real || s.label || '');
 function deviceKind(d){
   const C = (d.controls || []).filter(c => !c.aux), codes = new Set(C.map(c => c.code)), kinds = new Set(C.map(c => c.kind));   // a node's own setting says nothing of what it is
   const has = (...x) => x.some(k => codes.has(k)), sw = C.filter(c => c.kind === 'switch').length;
+  if(d.kind) return i18n(d.kind);                                      // the owner's own pick in the device window
   if(d.category === 'tv') return i18n('Television');
   if(d.category === 'climate') return i18n('Air conditioner');
   const own = HomePlugins.kindOf(d);                                  // a plug-in's device says what it is (an IR appliance)
@@ -314,13 +344,13 @@ function deviceKind(d){
   if(has('locked')) return i18n('Smart lock');
   if(kinds.has('bright')) return i18n('Dimmable light');
   if(has('presence')) return i18n(has('distance') ? 'mmWave presence radar' : 'Presence sensor');     // before the switches: a presence node's own settings are switches too
-  if(sw > 1) return i18n('Wall switch with {0} channels', sw);
-  if(sw && has('power', 'watts')) return i18n('Smart plug with power metering');
-  if(sw) return i18n('Switch or relay');
-  if(has('occupancy')) return i18n('Motion sensor');
+  if(has('occupancy')) return i18n('Motion sensor');                  // what a device senses is said before its relays are counted
   if(has('contact')) return i18n('Door or window contact');
   if(has('water_leak')) return i18n('Water leak sensor');
   if(has('smoke')) return i18n('Smoke alarm');
+  if(d.category === 'light' && sw) return i18n('Light');
+  if(sw > 1) return i18n('Wall switch with {0} channels', sw);
+  if(sw) return i18n('Switch or relay');                               // a plug is named so by its model, never by a power reading alone
   if(has('co2')) return i18n('Air quality sensor (CO2)');
   if(has('wind', 'rain')) return i18n('Weather station');
   if(has('temperature') && has('humidity')) return i18n('Temperature and humidity sensor');
@@ -497,6 +527,7 @@ function updateModal(){
       const t = document.getElementById('m_sw_'+ctl.code) ||
                 md.querySelector(`[data-code="${CSS.escape(ctl.code)}"][data-act="set_bool"]`);
       if(t) t.classList.toggle('on', !!val);
+      paintStateWord(document.getElementById('m_st_' + ctl.code), !!val);
     }
     if(ctl.kind==='bright'){
       const sl = document.getElementById('m_br_'+ctl.code);

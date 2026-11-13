@@ -552,6 +552,9 @@ function cardKeys(card, d){
   card.setAttribute('aria-label', showName(d.name));
 }
 const _keyStep = new Map();  // dev -> Map(brightness code -> {timer, go}): an arrow's level about to go out
+// The words a switch shows next to its toggle (On / Off), so its state reads without the colour.
+const stateWord = on => i18n(on ? 'On' : 'Off');
+function paintStateWord(node, on){ if(node){ node.textContent = stateWord(on); node.classList.toggle('on', !!on); } }
 const _swIntent = {};        // dev/switch code -> {on, t}: what sendControl last asked of a switch
 // The switch as last asked while that command is in flight (its first 1.5 s, or while the core lists
 // it in cmd_wait); after the device's report, the report. Every path asks through sendControl.

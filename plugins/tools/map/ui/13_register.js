@@ -5,12 +5,13 @@
   const renderSettings = async box => {
     box.innerHTML = `<label class="bindcaption" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="map-tab-edit"> ${esc(i18n('Editing tools on the map tab too'))}</label><div id="map-page"></div>`;
     const cb = box.querySelector('#map-tab-edit');
-    cb.checked = !!(await Home.api('/api/map/prefs').catch(() => ({}))).tab_edit;
+    const prefs = await Home.api('/api/map/prefs').catch(() => ({}));           // asked once; the page below reuses it
+    cb.checked = !!prefs.tab_edit;
     cb.onchange = async () => {
       try { await Home.api('/api/map/prefs', {method: 'PUT', body: JSON.stringify({tab_edit: cb.checked})}); }
       catch(e){ cb.checked = !cb.checked; alert(e.message || e); }
     };
-    return render(box.querySelector('#map-page'), {editing: true});
+    return render(box.querySelector('#map-page'), {editing: true, prefs});
   };
 
   HomePlugins.register({
@@ -25,17 +26,18 @@
     // the help sheet and the header's dragged "?" (README "Help")
     help: [
       {id: 'map.fit', screen: 'tab:p:map', sel: '[data-m="fit"]', title: 'Fit the plan', text: 'Fits the whole plan into the window.'},
-      {id: 'map.left', screen: 'tab:p:map', sel: '[data-m="left"]', title: 'Left to place', text: 'The things not on the plan yet: pick one, then tap its spot.'},
+      {id: 'map.left', screen: 'settings:rooms', sel: '[data-m="left"]', title: 'Left to place', text: 'The things not on the plan yet: pick one, then tap its spot.'},
       {id: 'map.more', screen: 'tab:p:map', sel: '[data-m="more"]', title: 'More', text: 'On a narrow screen: the rest of the bar\'s buttons.'},
-      {id: 'map.newroom', screen: 'tab:p:map', sel: '[data-m="newroom"]', title: 'New room',
+      {id: 'map.newroom', screen: 'settings:rooms', sel: '[data-m="newroom"]', title: 'New room',
        text: 'Makes a room with a small outline in the middle of the plan; drag its corners to the walls. A long press on the plan does the same at that spot.'},
       {id: 'map.live', screen: 'tab:p:map', sel: '[data-m="live"]', title: 'State', text: 'Shows on the icons what is on, the readings and what is offline; kept in this browser.'},
       {id: 'map.legend', screen: 'tab:p:map', sel: '[data-m="legend"]', title: 'Legend', text: 'What each icon means.'},
       {id: 'map.wires', screen: 'tab:p:map', sel: '[data-m="wires"]', title: 'Wires', text: 'Wires: from a switch, socket or controller to what it feeds. Kept in this browser.'},
       {id: 'map.radio', screen: 'tab:p:map', sel: '[data-m="radio"]', title: 'IR', text: 'Dashed: IR from a blaster to what it drives. Kept in this browser.'},
-      {id: 'map.underlay', screen: 'tab:p:map', sel: '[data-m="underlay"]', title: 'Plan of the flat', text: 'A photo or a drawing of the flat under the rooms, to draw them along it.'},
-      {id: 'map.walltool', screen: 'tab:p:map', sel: '[data-m="walltool"]', title: 'Walls', text: 'Walls inside rooms: tap, tap - a new wall; a tap on a wall removes it.'},
-      {id: 'map.optool', screen: 'tab:p:map', sel: '[data-m="optool"]', title: 'Openings', text: 'Doors and windows: draw one along a wall; a tap on one changes it.'},
+      {id: 'map.underlay', screen: 'settings:rooms', sel: '[data-m="underlay"]', title: 'Plan of the flat', text: 'A photo or a drawing of the flat under the rooms, to draw them along it.'},
+      {id: 'map.walltool', screen: 'settings:rooms', sel: '[data-m="walltool"]', title: 'Walls', text: 'Walls inside rooms: tap, tap - a new wall; a tap on a wall removes it.'},
+      {id: 'map.optool', screen: 'settings:rooms', sel: '[data-m="optool"]', title: 'Openings', text: 'Doors and windows: draw one along a wall; a tap on one changes it.'},
+      {id: 'map.tabedit', screen: 'settings:rooms', sel: '#map-tab-edit', at: 'label', title: 'Editing tools on the map tab too', text: 'Off: the map tab only shows the plan and the tools are here. On: the same tools are on the tab as well.'},
       {id: 'plan.file', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-u="file"]', title: 'Plan file', text: 'PNG, JPG or SVG up to 8 MB.'},
       {id: 'plan.show', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-u="show"]', title: 'Show the plan', text: 'The plan under the rooms on or off.'},
       {id: 'plan.opacity', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-u="opacity"]', title: 'Opacity, %', text: 'How much of the plan shows through.'},

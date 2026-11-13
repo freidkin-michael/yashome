@@ -94,8 +94,9 @@ function card(d){
     const lbl=el('span','brlbl'); lbl.style.cssText='font-size:12px;opacity:.75;flex:1'; lbl.textContent=s.label||s.code;
     const tg=el('div','toggle' + toggleGlyph(s.code)); tg.id=`sw_${d.id}_${s.code}`;
     if(isOn(d.id,s.code)) tg.classList.add('on');
-    tg.onclick=ev=>{ ev.stopPropagation(); const nv=!switchOn(d.id,s.code); sendControl(d.id,s.code,nv); tg.classList.toggle('on',nv); autoVis(d); };
-    trow.append(lbl,tg); c.append(trow);
+    const stw=el('span','tgstate'); stw.id=`tgst_${d.id}_${s.code}`; paintStateWord(stw, isOn(d.id,s.code));
+    tg.onclick=ev=>{ ev.stopPropagation(); const nv=!switchOn(d.id,s.code); sendControl(d.id,s.code,nv); tg.classList.toggle('on',nv); paintStateWord(stw,nv); autoVis(d); };
+    trow.append(lbl,stw,tg); c.append(trow);
   }
   for(const p of dimPairs){                  // one row per gang: dot, bar, %
     if(grouped) c.append(dimGroupRow(d, p.s, p.b));
@@ -224,6 +225,7 @@ function updateCards(){
       if(ctl.kind==='switch'){
         const dot=document.getElementById(`sw_${d.id}_${ctl.code}`);
         if(dot) dot.classList.toggle('on', !!val);
+        paintStateWord(document.getElementById(`tgst_${d.id}_${ctl.code}`), !!val);
         const swl=document.getElementById(`swlbl_${d.id}_${ctl.code}`);
         if(swl && swl.dataset.state) swl.textContent = val ? swl.dataset.on : swl.dataset.off;
         const ld = document.getElementById(`sw_${d.id}_${ctl.code}`);

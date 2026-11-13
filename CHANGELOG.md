@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- device window: "Auto-off after" for each switch channel (seconds, 0 = never, up to 7 days; the same timer as the
+  Automations tab, the channel's schedule is kept). The field is greyed out while that auto-off rule is switched off
+  on the Automations tab.
+- radar, switches: a held presence whose room was left while the house was down is released after the restart.
+- Thread: a Thread node shows as Thread in its device window and the list also when /api/thread does not list it
+  (offline node, a session without that permission): a card made by pairing over Thread says so itself.
+- help: the home map tools point to Settings -> Home map; an entry for "Editing tools on the map tab too".
+- names: Settings -> All devices -> Names lists names that may confuse (one name on two devices, another room's word in a
+  name, a code or English-only name) with a Rename button; it renames nothing itself. Fixed ESPHome entity names (Engineering
+  Mode, Bluetooth, state, response time...) have Russian texts; engineering, Bluetooth, per-gate and response-time entities sit
+  in the device window's folded "Advanced"; raw ids (device window, Thread nodes) show after a click on "Technical details".
+
 - radar 0.4.0: "Keep presence while still" reworked. A hold starts on the first frame of someone coming in (a moving
   target too, before the radar's presence). Released when the radar sees nobody for the leave delay (on the card,
   300 s, 10-3600), after a move at the door gates and 20 s of an empty room only when the door gates are turned on (off
@@ -9,8 +21,9 @@
   released in 20 s), and when a still target alone held it 60 min after the last movement (was: 2 h after the start,
   even with someone moving; the presence then stayed ON with the radar's reflection and the next entry was no edge).
   Only a still target with the moving one OFF is limited so; a moving target still ON, or a presence with no target
-  topics, keeps the hold. A hold kept by 0.3.0 counts from its last target. A target that comes back as a retained frame after a broker gap stops the empty-room clock. The card shows what the
-  radar sees now (moving at gate n, still, nobody) to set the door gates.
+  topics, keeps the hold. A hold kept by 0.3.0 counts from its last target. A target that comes back as a retained
+  frame after a broker gap stops the empty-room clock. The card shows what the radar sees now (moving at gate n,
+  still, nobody) to set the door gates.
 - radar 0.3.0: "Keep presence while still" on the card of a radar with a presence (off by default): once ON, the presence
   stays ON while the radar sees any target; released after a walk out through the exit gates and 20 s of an empty room,
   after 2 h, after 10 min with no target, or when turned off (all in Advanced; `GET|PATCH /api/radar/{id}/hold`). Rules,
