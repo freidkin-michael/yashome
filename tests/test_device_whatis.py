@@ -69,7 +69,7 @@ class WhatIs(unittest.TestCase):
         self.assertEqual(out, [["On!", True], "Off!", False])
         group = re.search(r"const chanGroup = .*?return `<div class=\"chgroup\">", PAGE, re.S).group(0)
         self.assertIn('class="tgstate" id="m_st_', group)                     # the word sits beside the toggle in the window
-        self.assertIn("tech(s) ? ' setting' : toggleGlyph(s.code)", group)    # a service switch: the plain toggle, no power sign
+        self.assertIn("techEntity(s) ? ' setting' : toggleGlyph(s.code)", group)    # a service switch: the plain toggle, no power sign
 
     def test_the_owner_sets_the_kind_in_the_device_record(self):
         from fastapi.testclient import TestClient

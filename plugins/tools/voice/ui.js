@@ -42,7 +42,7 @@
   // the newest line in sight: the log and every box up to the dialog frame that overflows are scrolled to the end,
   // so whichever of them really scrolls (the dialog's content, or the log on its own) shows it
   function toNewest(el, stop){
-    for(let e = el; e; e = e === stop ? null : e.parentElement){ if(e.scrollHeight > e.clientHeight) e.scrollTop = e.scrollHeight; }
+    for(let e = el; e; e = e === stop || !stop ? null : e.parentElement){ if(e.scrollHeight > e.clientHeight) e.scrollTop = e.scrollHeight; }
   }
 
   // "Ask the house": a typed phrase takes the road of a spoken one after recognition; a guess or a risky device asks Yes / No first

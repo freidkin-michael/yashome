@@ -180,8 +180,12 @@ function press(el){
         + ' overlap ' + N.some((a, i) => N.some((b, j) => j > i && a[2] && b[2] && hit(a[3], b[3])))
         + ' title ' + box.querySelector('[data-id="k4"]').title);
     const sr = $(box, '[data-m="stage"]').getBoundingClientRect();                 // each shown name lies inside the rectangle of its own icon's room
-    const inRoom = n => { const z = mapData.rooms.find(z => z.id === mapData.items.find(i => i.id === n[0]).room), p = z.poly, x0 = Math.min(...p.map(a => a.x)), x1 = Math.max(...p.map(a => a.x)), y0 = Math.min(...p.map(a => a.y)), y1 = Math.max(...p.map(a => a.y));
-      return n[3].left >= sr.left + x0 * sr.width - 1 && n[3].right <= sr.left + x1 * sr.width + 1 && n[3].top >= sr.top + y0 * sr.height - 1 && n[3].bottom <= sr.top + y1 * sr.height + 1; };
+    const inRoom = n => { const z = mapData.rooms.find(z => z.id === mapData.items.find(i => i.id === n[0]).room), p = z.poly;
+      const inside = (x, y) => { let c = false; for(let i = 0, j = p.length - 1; i < p.length; j = i++){      // ray casting, with a 1px margin
+        if((p[i].y > y) !== (p[j].y > y) && x < (p[j].x - p[i].x) * (y - p[i].y) / (p[j].y - p[i].y) + p[i].x) c = !c; } return c; };
+      const r = n[3];
+      return [[r.left + 1, r.top + 1], [r.right - 1, r.top + 1], [r.left + 1, r.bottom - 1], [r.right - 1, r.bottom - 1]]
+        .every(([x, y]) => inside((x - sr.left) / sr.width, (y - sr.top) / sr.height)); };
     log('labels inside: ' + N.filter(n => n[2]).every(inRoom)
         + ' shortened with tooltip: ' + N.filter(n => n[1].endsWith('...')).every(n => box.querySelector('[data-id="' + n[0] + '"] .mn').title.length > n[1].length));
     log('DONE'); document.getElementById('out').textContent = out.join('\n'); return;

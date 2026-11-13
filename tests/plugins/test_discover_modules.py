@@ -7,6 +7,8 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -32,6 +34,7 @@ def test_both_shipped_modules_are_found_when_their_plugins_are_on():
     assert RUNNER.modules("weather") == []
 
 
+@pytest.mark.xdist_group("udp_socket")      # binds real UDP ports: one worker at a time
 def test_the_computers_module_asks_once_and_writes_who_answered(tmp_path, monkeypatch):
     d = _load("computers_discover_t", ROOT / "plugins/tools/computers/discover.py")
     hello, asker = _free_udp(), _free_udp()

@@ -68,14 +68,14 @@ function buildModal(){
   const loneBrights = C.brights.filter(b => !pairedBr.has(b.code));
   const rename = s => C.switches.length>1
     ? ' ' + iconBtn('pen', i18n('Rename channel'), {'data-ren-chan': s.code}) : '';
-  const tech = s => techEntity(s);     // a service switch (engineering mode, Bluetooth): the plain toggle with its label, no power sign
+  // a service switch (engineering mode, Bluetooth): the plain toggle with its label, no power sign
   const chanGroup = (s, b, i) => {
     const name = (s && chanLabel(s, i, chanPairs.length) && (i18n('Channel') + ' ' + chanLabel(s, i, chanPairs.length) === s.label ? s.label : chanLabel(s, i, chanPairs.length))) || (b && b.label) || i18n(chanPairs.length > 1 ? 'Channel' : 'Power');
     const head = s ? `
         <div class="row">
-          <span class="rlabel">${escapeHtml(tech(s) ? (s.label_real || s.label || s.code) : name)}${rename(s)}</span>
+          <span class="rlabel">${escapeHtml(techEntity(s) ? (s.label_real || s.label || s.code) : name)}${rename(s)}</span>
           <span class="tgstate" id="m_st_${escapeHtml(s.code)}"></span>
-          <div class="toggle${tech(s) ? ' setting' : toggleGlyph(s.code)}" id="m_sw_${escapeHtml(s.code)}" data-code="${escapeHtml(s.code)}" data-act="toggle"></div>
+          <div class="toggle${techEntity(s) ? ' setting' : toggleGlyph(s.code)}" id="m_sw_${escapeHtml(s.code)}" data-code="${escapeHtml(s.code)}" data-act="toggle"></div>
         </div>` : `
         <div class="row"><span class="rlabel">${escapeHtml(name)}</span></div>`;
     const isLight = !['tv', 'media', 'climate'].includes(d.category || '') && !/volume/i.test(b ? b.code : '');
@@ -153,7 +153,7 @@ function buildModal(){
       <button class="closebtn" onclick="closeModal()">\u00d7</button>
       <button class="okbtn" id="m_modal_ok" onclick="modalOk()" title="${i18n('Save changes and close')}" hidden>OK</button>
       <h2 id="m_name"><span id="m_name_txt">${escapeHtml(showName(d.name))}</span> ${iconBtn('pen', i18n('Rename'), {id: 'm_ren_dev'})}</h2>
-      <div class="sub">${d.virtual ? '' : escapeHtml([deviceKind(d), deviceVia(d)].filter(Boolean).join(' ' + String.fromCharCode(183) + ' '))}<span id="m_online"></span></div>
+      <div class="sub"><span id="m_kind_via">${d.virtual ? '' : escapeHtml([deviceKind(d), deviceVia(d)].filter(Boolean).join(' ' + String.fromCharCode(183) + ' '))}</span><span id="m_online"></span></div>
       ${d.virtual ? '' : `<details class="adv" id="m_ids"><summary>${escapeHtml(i18n('Technical details'))}</summary><div class="advbody bindcaption">${escapeHtml([d.id, d.transport].filter(Boolean).join(' \u00b7 '))}</div></details>`}
       ${whatIsHTML(d)}
     </div>
@@ -199,7 +199,7 @@ function buildModal(){
     try { await api('/api/devices/' + encodeURIComponent(d.id) + '/kind', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind: kd.value})}); }
     catch(e){ alert(i18n('Error: ') + (e.message || e)); return; }
     d.kind = kd.value; devicesGen++;
-    const sub = md.querySelector('.head .sub'); if(sub && sub.firstChild) sub.firstChild.textContent = [deviceKind(d), deviceVia(d)].filter(Boolean).join(' ' + String.fromCharCode(183) + ' ');
+    const sub = md.querySelector('.head #m_kind_via'); if(sub) sub.textContent = [deviceKind(d), deviceVia(d)].filter(Boolean).join(' ' + String.fromCharCode(183) + ' ');
   };
   const sv = document.getElementById('m_serves');
   if(sv) sv.onchange = async () => {
@@ -329,7 +329,7 @@ const MODEL_KINDS = [[/router/i, 'Zigbee repeater'], [/switch module/i, 'Wall sw
 // an entity only a technician reads: engineering mode, Bluetooth, the radar's per-gate numbers, the response time
 const TECH_ENTITY = /engineering|bluetooth|response[ _]?time|query[ _]?params/i;
 const TECH_CODE = /^radar_.*(threshold|energy|gate)/i;      // the radar's own codes only: a plug's energy or a garage gate stay in view
-const techEntity = s => TECH_CODE.test(s.code || '') || TECH_ENTITY.test(s.code || '') || TECH_ENTITY.test(s.label_real || s.label || '');
+const techEntity = s => TECH_CODE.test(s.code || '') || TECH_ENTITY.test(s.code || '') || TECH_ENTITY.test(s.label_src || s.label_real || s.label || '');
 function deviceKind(d){
   const C = (d.controls || []).filter(c => !c.aux), codes = new Set(C.map(c => c.code)), kinds = new Set(C.map(c => c.kind));   // a node's own setting says nothing of what it is
   const has = (...x) => x.some(k => codes.has(k)), sw = C.filter(c => c.kind === 'switch').length;

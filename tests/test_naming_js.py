@@ -82,6 +82,11 @@ console.log(JSON.stringify({
   thr: t({code: 'radar_move_threshold', label: 'g3 move threshold'}), en: t({code: 'radar_move_energy', label: 'x'}),
   plug: t({code: 'energy', label: 'Energy'}), power: t({code: 'power', label: 'Power'}),
   gate: t({code: 'garage_gate', label: 'Garage gate'}), thermo: t({code: 'threshold', label: 'Threshold'})}));""")
+        o2 = _node(m + """
+console.log(JSON.stringify({src: techEntity({code: 'x1', label: 'Bluetooth ru', label_src: 'Bluetooth'}),
+  plain: techEntity({code: 'x1', label: 'Bluetooth ru', label_src: 'Lamp'})}));""")
+        self.assertTrue(o2["src"])                               # the label before translation is the one checked
+        self.assertFalse(o2["plain"])
         for k in ("eng", "bt", "thr", "en"):
             self.assertTrue(o[k], k)
         for k in ("plug", "power", "gate", "thermo"):

@@ -113,11 +113,15 @@ class UxPolish(unittest.TestCase):
         const dialog = {wrap: wrap.scrollTop, log: log.scrollTop, outside: md.parentElement.scrollTop};
         const own = {scrollHeight: 500, clientHeight: 200, scrollTop: 0, parentElement: null};
         toNewest(own, null);
-        console.log(JSON.stringify({dialog, own: own.scrollTop}));
+        const page = {scrollHeight: 9999, clientHeight: 10, scrollTop: 0};
+        const inner = {scrollHeight: 500, clientHeight: 200, scrollTop: 0, parentElement: page};
+        toNewest(inner, null);
+        console.log(JSON.stringify({dialog, own: own.scrollTop, page: page.scrollTop}));
         """
         r = _node(code + run)
         self.assertEqual(r["dialog"], {"wrap": 900, "log": 0, "outside": 0})
         self.assertEqual(r["own"], 500)
+        self.assertEqual(r["page"], 0)      # no stop: the box itself only, never its ancestors
         self.assertNotIn("q('log').scrollTop", src)
 
     def test_markup(self):

@@ -1230,6 +1230,8 @@ function localizeDevices(list) {
     if (['presence', 'nfc'].includes(d.transport) && !window.RESTRICTED) d.name = i18nLabel(d.name);   // a plug-in's own device, named in English
     for (const c of d.controls || []) {
       if (window.RESTRICTED && c.label_real === undefined) c.label_real = c.label;
+      // the label before translation, hidden from JSON: what the technician check reads
+      if (c.label_src === undefined) Object.defineProperty(c, 'label_src', { value: c.label, writable: true });
       c.label = i18nLabel(c.label);
     }
   }

@@ -181,10 +181,9 @@
       layoutClusters(px);
     }
     // icons of one zone that overlap at this zoom become one badge "Room 1 . 7": a tap zooms into them
-    // each name goes to the first free side of its icon (below, right, left, above), then one step smaller; none free: hidden, shown on hover. TVs and ACs choose first.
+    // each name goes to the first free side of its icon (below, right, left, above), then one step smaller; a name stays inside its room; none free: cut with ... and the whole name in its tooltip. TVs and ACs choose first.
     function placeLabels(icons, items){
       const box = e => { const r = e.getBoundingClientRect(); return {l: r.left - 1, t: r.top - 1, r: r.right + 1, b: r.bottom + 1}; };
-      const hit = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
       const obstacles = [...icons.querySelectorAll('[data-id],[data-cluster]')].filter(e => e.style.display !== 'none').map(e => ({e, r: box(e)})), taken = [];
       for(const b of icons.querySelectorAll('.mb')) if(b.offsetParent) obstacles.push({e: null, r: box(b)});           // a value under an icon is in the way too
       for(const t of q('svg').querySelectorAll('text[data-fs]')) if(t.style.display !== 'none') obstacles.push({e: null, r: box(t)});       // and the name of a room
