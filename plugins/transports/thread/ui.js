@@ -168,6 +168,29 @@
     Home.openDevice(id);
   };
 
+  // the Nodes table: status text, link bar and the problem-first order (pure; window.ThreadTable is for the tests)
+  const SORT_KEY = 'thread.nodes.problems_first';
+  const problemsFirst = () => { try { return localStorage.getItem(SORT_KEY) !== '0'; } catch(e){ return true; } };
+  // online: true/false from the node's card, null when it has none
+  const nodeStatus = (n, online) => online === false ? {key: 'gone', text: i18n('not seen for long')}
+    : n.stale ? {key: 'stale', text: i18n('not known yet')} : {key: 'ok', text: i18n('in network')};
+  const hasLq = n => typeof n.lq === 'number';
+  // 0 is the worst: a node not seen, then its link from 0/3 up; an unknown link before a full one
+  const problemRank = (n, online) => online === false ? 0 : !hasLq(n) ? 4 : n.lq >= 3 ? 5 : n.lq + 1;
+  const sortKey = n => String(n.label || n.name || n.ext);
+  const sortNodes = (list, onlineOf, first) => list.map((n, i) => ({n, i})).sort((a, b) => {
+    if(first){ const d = problemRank(a.n, onlineOf(a.n)) - problemRank(b.n, onlineOf(b.n)); if(d) return d; }
+    return sortKey(a.n).localeCompare(sortKey(b.n)) || a.i - b.i;
+  });
+  const linkBar = n => {
+    if(!hasLq(n)) return '<span class="bindcaption">-</span>';
+    const q = Math.max(0, Math.min(3, n.lq)), col = q <= 1 ? 'bad' : q === 2 ? 'accent' : 'ok';
+    const seg = k => `<span class="tn-seg${k < q ? ' on' : ''}" style="display:inline-block;width:14px;height:8px;margin-right:2px;border-radius:2px;background:${k < q ? `var(--${col})` : 'var(--line, rgba(148,163,184,.35))'}"></span>`;
+    return `<span class="tn-bar" role="img" aria-label="${esc(i18n('link {0}/3', q))}" title="${esc(i18n('link {0}/3', q))}">${[0, 1, 2].map(seg).join('')}</span>`;
+  };
+  const linkDetails = n => (n.links || []).map(k => `${k.node}: ${typeof k.rssi === 'number' ? k.rssi + ' dBm' : ''}${hasLq(k) ? ' \xb7 ' + i18n('link {0}/3', k.lq) : ''}`);
+  window.ThreadTable = {nodeStatus, problemRank, sortNodes, linkBar, linkDetails, problemsFirst};
+
   const nodes = box => {
     let lifeTimer = null, pollTimer = null, polls = 0;
     const reloaded = new Set();          // device ids the page was reloaded for once (a card made after the page loaded)
@@ -183,26 +206,34 @@
       if(v.nodes.some(n => n.yash && !n.device) && polls++ < 24) pollTimer = setTimeout(draw, 5000);
       const all = Home.devices() || [];
       const dev = id => all.find(d => d.id === id);
-      const row = (n, i) => {
+      const onlineOf = n => { const d = n.device && dev(n.device); return d ? !!(Home.state(d.id) || {}).online : null; };
+      const statusHtml = (n, on) => { const st = nodeStatus(n, on); return `<span style="color:var(--${st.key === 'gone' ? 'bad' : st.key === 'stale' ? 'accent' : 'ok'})">${esc(st.text)}</span>`; };
+      const row = ({n, i}) => {
         const d = n.device && dev(n.device);
         const host = n.name || n.ext, nm = d ? d.name || d.id : n.label || host;    // the house name (a bare router: the owner's); the host name too when it differs
         const ren = d ? '' : ` <button class="renbtn" data-ren="${i}" title="${esc(i18n('Rename'))}">${Home.icon('pen', 14)}</button>`;
         const title = `<b${d ? ` data-open="${esc(d.id)}" style="cursor:pointer"` : ''}>${esc(nm)}</b>${ren}`;
-        // the host name, the parent and the radio numbers only after a click
-        const tech = [nm !== host ? host : '', nodeTech(n)].filter(Boolean).join(' \u00b7 ');
-        const more = tech ? `<details class="adv"><summary>${esc(i18n('Technical details'))}</summary><div class="advbody bindcaption">${esc(tech)}</div></details>` : '';
+        // the host name, the parent, the radio numbers and the links only after a click
+        const tech = [nm !== host ? host : '', nodeTech(n), ...linkDetails(n)].filter(Boolean);
+        const more = tech.length ? `<details class="adv"><summary>${esc(i18n('Link details'))}</summary><div class="advbody bindcaption">${tech.map(t => `<div>${esc(t)}</div>`).join('')}</div></details>` : '';
         const pres = d ? presenceText(d.id) : '';
         const act = n.border_router ? '' : d ? `<button class="dlg-btn" data-open="${esc(d.id)}">${esc(i18n('Open its card'))}</button>`
           : n.yash ? `<button class="dlg-btn" data-yash="${i}">${esc(i18n('Open its card'))}</button>`
           : n.name ? `<button class="dlg-btn primary" data-add="${i}">${esc(i18n('Add to the house'))}</button>` : '';
-        // the text on the left, its one button on the right: a node is two short lines, not a tall box
-        return `<div style="${CARD};display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0">
-          <div>${title} <span class="bindcaption">${esc(nodeRole(n))}</span>${d ? ` <span data-st="${esc(d.id)}"></span>` : ''}</div>${more}${pres ? `<div class="bindcaption">${esc(pres)}</div>` : ''}</div>
-          ${act ? `<div style="flex:none">${act}</div>` : ''}</div>`;
+        return `<tr data-node="${i}"><td>${title}${more}${pres ? `<div class="bindcaption">${esc(pres)}</div>` : ''}</td>
+          <td class="bindcaption">${esc(nodeRole(n))}</td><td>${linkBar(n)}</td>
+          <td${d ? ` data-st="${esc(d.id)}"` : ''}>${statusHtml(n, onlineOf(n))}</td><td style="text-align:right">${act}</td></tr>`;
       };
+      const head = ['Name', 'Role', 'Link', 'Status'].map(h => `<th style="text-align:left">${esc(i18n(h))}</th>`).join('') + '<th></th>';
+      const table = () => `<table class="tn-table" style="width:100%;border-collapse:collapse"><thead><tr>${head}</tr></thead><tbody>${
+        sortNodes(v.nodes, onlineOf, problemsFirst()).map(row).join('')}</tbody></table>`;
       const stale = v.nodes.some(n => n.stale) ? `<div class="bindcaption">${esc(i18n('The list from before the restart: the house has not read the nodes yet.'))}</div>` : '';
-      box.innerHTML = v.nodes.length ? stale + v.nodes.map(row).join('')
+      const bar = `<div class="row"><span class="rlabel">${esc(i18n('Problems first'))}<br><span class="bindcaption">${esc(i18n('Nodes not seen and weak links on top. Kept on this screen only.'))}</span></span>
+        <label class="sw"><input type="checkbox" data-tn-sort${problemsFirst() ? ' checked' : ''}> <span>${esc(i18n('On'))}</span></label></div>`;
+      box.innerHTML = v.nodes.length ? stale + bar + table()
         : `<div class="bindcaption">${esc(i18n('No Thread nodes seen yet (the list is read every 5 minutes).'))}</div>`;
+      const ps = box.querySelector('[data-tn-sort]');
+      if(ps) ps.onchange = () => { try { localStorage.setItem(SORT_KEY, ps.checked ? '1' : '0'); } catch(e){ /* kept for now only */ } draw(); };
       box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => Home.openDevice(b.dataset.open));
       box.querySelectorAll('[data-ren]').forEach(b => b.onclick = async () => {        // a bare router's own name: the map shows it too
         const n = v.nodes[+b.dataset.ren], name = await Home.askText(i18n('New name:'), n.label || '');
@@ -213,8 +244,7 @@
       // a node that is a device of the house: online or offline as its card says, kept fresh while the page is open
       const life = () => {
         if(!box.isConnected){ clearInterval(lifeTimer); return; }
-        box.querySelectorAll('[data-st]').forEach(e => { const on = !!(Home.state(e.dataset.st) || {}).online;
-          e.innerHTML = `\u00b7 <span style="color:var(--${on ? 'ok' : 'bad'})">${esc(i18n(on ? 'online' : 'offline'))}</span>`; });
+        box.querySelectorAll('[data-st]').forEach(e => { const n = v.nodes[+e.parentNode.dataset.node]; if(n) e.innerHTML = statusHtml(n, !!(Home.state(e.dataset.st) || {}).online); });
       };
       clearInterval(lifeTimer); lifeTimer = setInterval(life, 5000); life();
       box.querySelectorAll('[data-add]').forEach(b => b.onclick = async () => { b.disabled = true; await addToHouse(v.nodes[+b.dataset.add]); draw(); });
@@ -265,6 +295,8 @@
     settings: [{subject: 'thread', title: 'Network', needs: ['GET /api/thread'], render: network},
                {subject: 'thread', title: 'Nodes', needs: ['GET /api/thread'], render: nodes},
                {subject: 'thread', title: 'Pairing', needs: ['POST /api/thread/pair'], render: pairForm}],
+    help: [{id: 'thread.nodes.sort', screen: 'settings:thread', sel: '[data-tn-sort]', at: 'label', title: 'Problems first',
+            text: 'Nodes not seen and weak links on top. Off: by name.'}],
     addMenu: [{label: 'Thread', hint: 'Lets a new Thread device in by its PSKd', button: 'Pairing', onClick: openPair}],
     onReload: [async () => { try { marks = await api('/api/thread/marks'); } catch(e){ marks = {}; } },
                async () => { if(Home.can('GET /api/thread')) try { keep(await api('/api/thread')); } catch(e){ /* the Nodes tab says why */ } }],

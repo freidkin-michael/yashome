@@ -51,3 +51,11 @@ def _provided_stays_as_loaded():
     app.PROVIDED.clear()
     app.PROVIDED.update(keep)
 
+
+
+@pytest.fixture
+def sock_dir():
+    """A short private directory: a unix socket path must stay under about 100 characters."""
+    d = pathlib.Path(tempfile.mkdtemp(prefix="ys-", dir="/tmp"))
+    yield d
+    shutil.rmtree(d, ignore_errors=True)

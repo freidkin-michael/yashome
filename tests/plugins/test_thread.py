@@ -1751,7 +1751,7 @@ def test_the_nodes_page_says_a_kept_list_is_not_a_fresh_read_in_both_languages()
     """_view marks each kept node stale; the page tells it once, above the list."""
     text = "The list from before the restart: the house has not read the nodes yet."
     ui = (Path(me.__file__).parent / "ui.js").read_text(encoding="utf-8")
-    assert re.search(r"v\.nodes\.some\(n => n\.stale\) \? `<div class=\"bindcaption\">\$\{esc\(i18n\('" + re.escape(text), ui) and "stale + v.nodes.map(row)" in ui
+    assert re.search(r"v\.nodes\.some\(n => n\.stale\) \? `<div class=\"bindcaption\">\$\{esc\(i18n\('" + re.escape(text), ui) and "stale + bar + table()" in ui
     assert json.loads((Path(me.__file__).parent / "i18n.json").read_text(encoding="utf-8"))["ru"][text]
 
 

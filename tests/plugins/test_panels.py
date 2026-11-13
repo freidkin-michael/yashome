@@ -987,7 +987,7 @@ def test_one_tablet_per_tick_the_one_asked_longest_ago_first(monkeypatch):
     assert len(first) == 1 and len(second) == 1 and set(first + second) == {"wd1", "wd2"} and len(calls) == 2
 
 
-def _helper(monkeypatch, tmp_path, answer):
+def _helper(monkeypatch, tmp_path, answer):  # tmp_path: a short directory (sock_dir)
     """A stand-in for the host's panel-start on its socket file: it records the line and gives one answer."""
     import socket as so
     import threading as th
@@ -1010,14 +1010,15 @@ def _helper(monkeypatch, tmp_path, answer):
     return got
 
 
-def test_start_launcher_sends_only_the_id_to_the_helper(monkeypatch, tmp_path):
-    got = _helper(monkeypatch, tmp_path, {"ok": True})
+def test_start_launcher_sends_only_the_id_to_the_helper(monkeypatch, sock_dir):
+    got = _helper(monkeypatch, sock_dir, {"ok": True})
     assert me.start_launcher("wd1", {"ip": "192.0.2.40"}) == {"ok": True} and got == ["start-launcher wd1\n"]
-    _helper(monkeypatch, tmp_path, {"refused": True, "why": "unknown tablet"})
+    _helper(monkeypatch, sock_dir,{"refused": True, "why": "unknown tablet"})
     assert me.start_launcher("wd1", {}) == {"ok": False, "why": "refused: unknown tablet"}
 
 
-def test_start_launcher_without_the_helper_is_no_way_in(monkeypatch, tmp_path):
+def test_start_launcher_without_the_helper_is_no_way_in(monkeypatch, sock_dir):
+    tmp_path = sock_dir
     import socket as so
     monkeypatch.setattr(core.hostsock, "DIR", str(tmp_path))
     r = me.start_launcher("wd1", {})

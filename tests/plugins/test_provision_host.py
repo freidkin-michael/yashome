@@ -170,7 +170,8 @@ def test_a_portal_that_answers_with_a_404_is_up_and_one_that_never_answers_is_no
     assert helper.portal_answers("192.168.4.1", attempts=3, pause=0) == 0
 
 
-def test_the_relay_answers_on_its_socket_file_with_no_token(monkeypatch, tmp_path):
+def test_the_relay_answers_on_its_socket_file_with_no_token(monkeypatch, sock_dir):
+    tmp_path = sock_dir
     """The house's own client (tools/hostsock.py) against the relay's server on a socket file: no token, no port."""
     import socket as so
     import threading as th

@@ -274,7 +274,8 @@ def test_the_relay_is_rate_limited_and_keeps_sending_after_a_failure():
     assert r.handle(ok, 10.5) == 2                              # the window slides
 
 
-def test_wol_goes_to_the_host_socket_first_and_a_failing_direct_send_still_relays(monkeypatch, tmp_path):
+def test_wol_goes_to_the_host_socket_first_and_a_failing_direct_send_still_relays(monkeypatch, sock_dir):
+    tmp_path = sock_dir
     import socket as _s
     ssap = sys.modules[me.__name__ + "._ssap"] if (me.__name__ + "._ssap") in sys.modules else me.webos
     hs = ssap._wol._hostsock()
