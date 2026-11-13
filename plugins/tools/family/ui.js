@@ -22,6 +22,22 @@ async function renderPage(box){
 }
 
 let phonesNow = [];
+let opts = {pretty_names: true, call_answer: true};      // Settings -> Family -> App: how the page names people and answers a call
+
+// a person as shown: the stored name (or the id) with a capital and spaces; off in the settings: as stored
+function whoName(name, pretty, show){
+  const n = String(name || '');
+  if(!pretty) return n;
+  const t = String(show ? show(n) : n).replace(/[_-]+/g, ' ').trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+const who = p => whoName(p.name || p.uid, opts.pretty_names !== false, Home.showName);
+
+// the answer after a call, in words: sent (calling), reached the phone, or no sign yet
+function callText(name, state){
+  return state === 'reached' ? i18n('The call reached {0}', name)
+    : state === 'none' ? i18n('No sign from {0} yet', name) : i18n('Calling {0}', name);
+}
 
 function dotOf(p){
   return `<i style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${
@@ -40,7 +56,7 @@ function openPhone(uid){
                 p.app ? i18n('app') + ' ' + p.app : '', p.server ? '' : i18n('only in Firebase: a leftover')].filter(Boolean).map(esc).join(' \u00b7 ');
   Home.openModal(`
     <div class="head"><button class="closebtn" onclick="Home.closeModal()">\u00d7</button>
-      <h2>${dotOf(p)} ${esc(p.name||p.uid)}</h2><div class="sub">${esc(i18n(p.state))}</div></div>
+      <h2>${dotOf(p)} ${esc(who(p))}</h2><div class="sub">${esc(i18n(p.state))}</div></div>
     <div class="body"><section>
       <div class="bindcaption">${info}</div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
@@ -78,7 +94,7 @@ function openPhone(uid){
     if(confirm(i18n('A new QR for this phone? Its current link stops working at once; its rights stay.') + '\n' + (p.name || uid))) pair(uid);
   });
   on('[data-update]', b => act('/api/family/update', uid, b));
-  on('[data-ring]', b => act('/api/family/ring', uid, b));
+  on('[data-ring]', b => callPhone(uid, b));
   on('[data-stop]', b => act('/api/family/stop', uid, b));
   on('[data-revoke]', b => {
     if(confirm(i18n('Delete this phone? Its token, its widgets and the rules that ring it go; it can be paired again.') + '\n' + (p.name || uid)))
@@ -99,7 +115,7 @@ function showLogs(box, p){
       catch(e){ Home.toast(e.message || String(e)); return; }
       Home.openModal(`
         <div class="head"><button class="closebtn" onclick="Home.closeModal()">\u00d7</button>
-          <h2>${esc(p.name || uid)}</h2><div class="sub">${esc(i18n('Log'))} ${esc(when(r.t))}</div></div>
+          <h2>${esc(who(p))}</h2><div class="sub">${esc(i18n('Log'))} ${esc(when(r.t))}</div></div>
         <div class="body"><section><pre style="white-space:pre-wrap;font-size:12px;margin:0">${esc(r.text)}</pre></section></div>`, MID + 'log');
     });
   }).catch(() => { box.textContent = ''; });
@@ -107,6 +123,7 @@ function showLogs(box, p){
 
 async function load(){
   refreshPhones();
+  try { opts = Object.assign(opts, await Home.api('/api/family/settings')); } catch(e){}
   const box = pageBox;
   if(!box || !box.isConnected) return;
   let phones;
@@ -114,7 +131,7 @@ async function load(){
   catch(e){ box.innerHTML = `<div class="bindcaption" style="color:var(--bad)">${esc(e.message||e)}</div>`; return; }
   if(!box.isConnected) return;
   phonesNow = phones;
-  const names = a => a.map(p => p.name || p.uid).join(', ') || i18n('nobody');
+  const names = a => a.map(who).join(', ') || i18n('nobody');
   const status = phones.length ? i18n('At home now: {0}. Away: {1}.', names(phones.filter(p => p.home === true)), names(phones.filter(p => p.home === false)))
     : i18n('No one in the family yet.');
   // a small header: the status and the add form; the members below, a card each
@@ -131,7 +148,7 @@ async function load(){
   box.querySelectorAll('[data-member]').forEach(r => {
     const uid = r.dataset.member, ring = r.querySelector('[data-fm="ring"]');
     r.querySelector('[data-fm="card"]').onclick = () => openPhone(uid);
-    if(ring) ring.onclick = () => act('/api/family/ring', uid, ring);      // the call: it rings now, the card stays one click away
+    if(ring) ring.onclick = () => callPhone(uid, ring);      // the call: it rings now, the card stays one click away
   });
 }
 
@@ -158,7 +175,7 @@ function memberCard(p){
   const tint = p.home === true ? 'background:linear-gradient(160deg,#17361f,var(--card));border-color:#2e6b44;'
     : p.home === false ? 'opacity:.75;' : 'border-style:dashed;';
   return `<div class="card pface" data-member="${esc(p.uid)}" style="${tint}min-height:96px;width:200px;align-items:center;text-align:center;justify-items:center">
-    <button class="dlg-btn" data-fm="card" style="border:0;font-size:15px;display:flex;align-items:center;gap:8px">${dotOf(p)}<b>${esc(p.name || p.uid)}</b></button>
+    <button class="dlg-btn" data-fm="card" style="border:0;font-size:15px;display:flex;align-items:center;gap:8px">${dotOf(p)}<b>${esc(who(p))}</b></button>
     <div class="bindcaption">${esc(st)}</div>
     ${p.state === 'active' ? `<button class="dlg-btn" data-fm="ring" style="padding:2px 8px">${esc(i18n('Ring'))}</button>` : ''}</div>`;
 }
@@ -168,6 +185,10 @@ function renderApp(box){
   box.innerHTML = `<section><div class="row"><span class="rlabel">${esc(i18n('The app'))}<br><span class="bindcaption">${esc(i18n('The Yash! app for the family phones; a phone told of a newer one updates itself.'))}</span></span>
       <span class="rval" id="fam-app">\u2014</span></div>
     <div class="stx-actions"><button class="dlg-btn primary" id="fam-app-build">${esc(i18n('Build the app'))}</button></div>
+    <div class="row"><span class="rlabel">${esc(i18n('Names with a capital'))}<br><span class="bindcaption">${esc(i18n('The page shows a person as Kid, not kid; off: as stored.'))}</span></span>
+      <span class="rval"><input type="checkbox" id="fam-pretty"></span></div>
+    <div class="row"><span class="rlabel">${esc(i18n('Say what came of a call'))}<br><span class="bindcaption">${esc(i18n('After Ring the page says calling, reached the phone or no sign yet.'))}</span></span>
+      <span class="rval"><input type="checkbox" id="fam-answer"></span></div>
     <pre class="bindcaption" id="fam-app-log" style="white-space:pre-wrap"></pre>
     <div class="bindcaption" id="fam-srv-now"></div>
     <details id="fam-srv-adv"><summary>${esc(i18n('Advanced'))}</summary>
@@ -188,7 +209,18 @@ function renderApp(box){
     if(!addr) adv.open = true;
     note.textContent = i18n('It goes into every pairing QR. Empty: this house on its network ({0}); a name over https reaches the phones away from home too.', st.server_url_default || '?');
   };
-  Home.api('/api/family/settings').then(show).catch(() => {});
+  Home.api('/api/family/settings').then(st => {
+    show(st);
+    for(const [id, key] of [['fam-pretty', 'pretty_names'], ['fam-answer', 'call_answer']]){
+      const cb = document.getElementById(id);
+      cb.checked = st[key] !== false;
+      cb.onchange = async () => {
+        try { opts = Object.assign(opts, await Home.api('/api/family/settings', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({[key]: cb.checked})})); Home.toast(i18n('Saved')); }
+        catch(e){ Home.toast(e.message || String(e)); }
+      };
+    }
+  }).catch(() => {});
   document.getElementById('fam-srv-save').onclick = async () => {
     try { show(await Home.api('/api/family/settings', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({server_url: inp.value})}));
       Home.toast(i18n('Saved')); }
@@ -220,6 +252,29 @@ async function buildApp(){
   try { await Home.api('/api/family/app/build', {method: 'POST'}); }
   catch(e){ alert(e.message || e); }
   appState();
+}
+
+// the call: rings now and, if the settings say so, tells what came of it (calling, reached the phone, no sign yet)
+async function callPhone(uid, btn){
+  const p = phonesNow.find(x => x.uid === uid) || {uid};
+  const n = who(p), say = opts.call_answer !== false;
+  let base = 0;                    // the phone's last ack by the server's clock: only server times are compared
+  if(say){ try { base = ((await Home.api('/api/family')).find(x => x.uid === uid) || {}).ack || 0; } catch(e){} }
+  btn.disabled = true;
+  try { await Home.api('/api/family/ring', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name: uid})}); }
+  catch(e){ btn.disabled = false; if(say) Home.toast(n + ': ' + (e.message || e)); else alert(e.message || e); return; }
+  btn.disabled = false;
+  if(!say){ load(); return; }
+  Home.toast(callText(n, 'sent'));
+  for(let i = 0; i < 4; i++){
+    await new Promise(r => setTimeout(r, 2000));
+    let list = [];
+    try { list = await Home.api('/api/family'); } catch(e){}
+    const q = list.find(x => x.uid === uid);
+    if(q && q.ack && q.ack > base){ Home.toast(callText(n, 'reached')); load(); return; }
+  }
+  Home.toast(callText(n, 'none'));
+  load();
 }
 
 async function act(path, name, btn){
@@ -420,6 +475,8 @@ HomePlugins.register({
     {id: 'family.go', screen: 'settings:family', sel: '#fam-go', title: 'Create QR', text: 'A QR for the phone\'s camera: it opens the app and connects it; valid for one hour.'},
     {id: 'family.appbuild', screen: 'settings:family/app', sel: '#fam-app-build', title: 'Build the app', text: 'Builds the Yash! app on the build server, signed with the house\'s key; a phone told of the update installs it.'},
     {id: 'family.srv', screen: 'settings:family/app', sel: '#fam-srv', at: 'label', title: 'Address for the phones', text: 'Empty: this house on its own network. A name over https (behind a proxy) lets the phones reach it away from home too.'},
+    {id: 'family.pretty', screen: 'settings:family/app', sel: '#fam-pretty', at: 'label', title: 'Names with a capital', text: 'The page shows a person as Kid, not kid; off: as stored.'},
+    {id: 'family.answer', screen: 'settings:family/app', sel: '#fam-answer', at: 'label', title: 'Say what came of a call', text: 'After Ring the page says calling, reached the phone or no sign yet.'},
     {id: 'family.srvsave', screen: 'settings:family/app', sel: '#fam-srv-save', title: 'Save', text: 'The next pairing QR holds the new address; phones paired before keep theirs until a New QR.'},
     {id: 'family.rename', screen: 'family-phone', screenName: 'Family phone', sel: '[data-rename]', title: 'Rename', text: 'Changes the name people see; the phone stays connected.'},
     {id: 'family.rights', screen: 'family-phone', screenName: 'Family phone', sel: '[data-rights]', title: 'Rights', text: 'What this phone sees and may switch.'},

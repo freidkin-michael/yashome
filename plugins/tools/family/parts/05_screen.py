@@ -114,11 +114,14 @@ def server_url() -> str:
 
 class FamilySettings(core.Body):
     widget_push: Optional[bool] = None
+    pretty_names: Optional[bool] = None         # the page shows a person's name capitalised, not the stored id
+    call_answer: Optional[bool] = None          # after a call the page says calling / answered / no answer
     server_url: Optional[str] = Field(default=None, max_length=200)      # "" = this house's own address on its network
 
 
 def _settings_view() -> dict:
-    return {"widget_push": bool(_settings.get("widget_push")), "cloud": CLOUD, "server_url": _settings.get("server_url") or "",
+    return {"widget_push": bool(_settings.get("widget_push")), "pretty_names": _settings.get("pretty_names", True) is not False,
+            "call_answer": _settings.get("call_answer", True) is not False, "cloud": CLOUD, "server_url": _settings.get("server_url") or "",
             "server_url_default": default_server_url(), "server_url_warning": _server_url_warning()}
 
 
@@ -144,6 +147,10 @@ def family_settings_put(body: FamilySettings, request: Request):
             _settings.pop("server_url", None)
     if body.widget_push is not None:
         _settings["widget_push"] = body.widget_push
+    if body.pretty_names is not None:
+        _settings["pretty_names"] = body.pretty_names
+    if body.call_answer is not None:
+        _settings["call_answer"] = body.call_answer
     core.save_settings()
     return _settings_view()
 

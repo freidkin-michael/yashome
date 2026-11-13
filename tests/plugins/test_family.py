@@ -1548,3 +1548,30 @@ def test_a_tv_s_remote_on_the_phone_comes_through_core_use(monkeypatch):
     monkeypatch.delitem(core.PROVIDED, "tv")
     keys = ui._items(d, "en")[-1]["keys"]
     assert ui._tv() is None and seen == ["t9"] and [(k["slot"], k["code"]) for k in keys] == [("ok", "key_ok")]
+
+
+def test_display_options_are_settings(monkeypatch):
+    monkeypatch.setattr(me, "_settings", {})
+    monkeypatch.setattr(core, "save_settings", lambda: None)
+    c = TestClient(core.app)
+    v = c.get("/api/family/settings", headers=HOUSE).json()
+    assert v["pretty_names"] is True and v["call_answer"] is True
+    r = c.put("/api/family/settings", headers=HOUSE, json={"pretty_names": False, "call_answer": False}).json()
+    assert r["pretty_names"] is False and r["call_answer"] is False
+    assert c.put("/api/family/settings", headers=HOUSE, json={"call_answer": True}).json()["pretty_names"] is False
+
+
+def test_names_and_call_answers_in_words():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    src = (pathlib.Path(me.__file__).parent / "ui.js").read_text(encoding="utf-8")
+    parts = []
+    for name in ("whoName", "callText"):
+        i = src.index("function " + name + "(")
+        parts.append(src[i:src.index("\n}\n", i) + 3])
+    js = ("const i18n = (s, ...a) => s.replace(/\\{(\\d)\\}/g, (_, i) => a[i]);\n" + "".join(parts) +
+          "console.log(JSON.stringify([whoName('kid_phone', true), whoName('kid', false), whoName('', true), whoName('anna', true, s => s),"
+          " callText('Kid', 'sent'), callText('Kid', 'reached'), callText('Kid', 'none')]))")
+    out = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=20)
+    assert json.loads(out.stdout) == ["Kid phone", "kid", "", "Anna", "Calling Kid", "The call reached Kid", "No sign from Kid yet"], out.stderr
