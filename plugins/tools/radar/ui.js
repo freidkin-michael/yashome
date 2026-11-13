@@ -99,14 +99,51 @@
   const HOLD = [['empty_s', 'Released after a move at the door gates and an empty room, s', 1], ['exit_from', 'Door gates, from', 1],
     ['exit_to', 'Door gates, to', 1], ['max_s', 'A still target with no movement holds at most, min', 60]];
   // what the radar says now: helps to find the door gates (walk out and read the gate)
-  const live = s => s.moving ? i18n('radar: moving at gate {0}', s.gate == null ? '?' : s.gate) : s.still ? i18n('radar: still target') : i18n('radar: nobody');
-  const holdStatus = (c, s) => !c.on ? '' : (s.held ? i18n('Held since {0}', hm(s.since))
-    : s.released ? i18n('Released at {0}: {1}', hm(s.released.at), i18n(WHY[s.released.why] || s.released.why)) : i18n('Not held: nobody seen yet')) + '; ' + live(s);
+  // nothing known of the targets (hold off, or no frame yet): no phrase at all, never a guessed 'nobody'
+  const live = s => s.moving ? i18n('radar: moving at gate {0}', s.gate == null ? '?' : s.gate) : s.still ? i18n('radar: still target')
+    : s.moving == null && s.still == null ? '' : i18n('radar: nobody');
+  const holdStatus = (c, s) => !c.on ? '' : [s.held ? i18n('Held since {0}', hm(s.since))
+    : s.released ? i18n('Released at {0}: {1}', hm(s.released.at), i18n(WHY[s.released.why] || s.released.why)) : i18n('Not held: nobody seen yet'), live(s)].filter(Boolean).join('; ');
+  // ---- the live state in words and bars (read every `live_s` seconds while the card is open) ----
+  const mins = s => s < 90 ? i18n('{0} s', s) : i18n('{0} min', Math.round(s / 60));
+  const liveWords = v => {
+    const out = [v.present === null || v.present === undefined ? i18n('Presence: unknown') : i18n(v.present ? 'Presence: someone is here' : 'Presence: the room is empty'), live(v)];
+    if(v.hold_on){
+      if(v.held){
+        out.push(i18n('Held since {0}', hm(v.since)));
+        if(v.last_motion_s !== null && v.last_motion_s !== undefined) out.push(i18n('last movement {0} ago', mins(v.last_motion_s)));
+        out.push(v.release ? i18n('lets go in {0}: {1}', mins(v.release.in_s), i18n(WHY[v.release.why] || v.release.why)) : i18n('holds while the radar sees a target'));
+      } else out.push(v.released ? i18n('Released at {0}: {1}', hm(v.released.at), i18n(WHY[v.released.why] || v.released.why)) : i18n('Not held: nobody seen yet'));
+    }
+    return out.filter(Boolean).join('; ');
+  };
+  const liveBars = v => {
+    const e = v.energy;
+    if(!e) return '';
+    if(![...e.move, ...e.still].some(x => x !== null && x !== undefined)) return `<div class="bindcaption">${esc(i18n('Energy per gate shows while engineering mode is on (Calibrate presence).'))}</div>`;
+    return chart({gates: e.gates, gate_m: e.gate_m, live: {move: e.move, still: e.still}}, {move: e.move_threshold, still: e.still_threshold}, 'threshold');
+  };
+  const liveCard = async (box, d, host) => {
+    host._lt = (host._lt || 0) + 1;                     // a newer card replaces this loop
+    const mine = host._lt;
+    let period = 5;
+    while(box.isConnected && host._lt === mine){
+      try {
+        const v = await api(`/api/radar/${enc(d.id)}/live`);
+        if(!box.isConnected || host._lt !== mine) return;
+        box.innerHTML = `<div data-rwords>${esc(liveWords(v))}</div>${liveBars(v)}`;
+        period = v.live_s || 5;
+      } catch(e){ if(box.isConnected && host._lt === mine) box.textContent = i18n(e.message || String(e)); }   // tried again next period
+      await sleep(period * 1000);
+    }
+  };
   const numRow = (k, label, sc, L, c) => `<div class="row"><span class="rlabel">${esc(i18n(label))}</span><span class="rval"><input type="number" data-hk="${k}"
       data-sc="${sc}" min="${L[k][0] / sc}" max="${L[k][1] / sc}" step="1" value="${Math.round(c[k] / sc)}" style="width:72px"></span></div>`;
   const hold = async (box, d) => {
     let h;
     try { h = await api(`/api/radar/${enc(d.id)}/hold`); } catch(e){ box.textContent = e.message || String(e); return; }
+    let liveS = 5;                                       // the card's refresh is a setting of the wizard too (live_s)
+    try { liveS = (await api(`/api/radar/${enc(d.id)}/live`)).live_s || 5; } catch(e){ /* the default is shown */ }
     const c = h.config, L = h.limits;
     const door = `<div class="row"><span class="rlabel">${esc(i18n('Release fast after a move at the door gates'))}</span>
       <span class="rval"><input type="checkbox" data-hexit${c.exit_on ? ' checked' : ''}></span></div>`;
@@ -115,11 +152,13 @@
       .map(([k, label]) => `<div class="row"><span class="rlabel">${esc(i18n(label))}</span><span class="rval"><input type="text" data-ht="${k}" value="${esc(c[k] || '')}"
       style="width:240px"></span></div>`).join('');
     box.className = '';
-    box.innerHTML = `<div class="row"><span class="rlabel">${esc(i18n('Keep presence while still'))}<br><span class="bindcaption">${
+    box.innerHTML = `<div data-rlivecard class="bindcaption"></div><div class="row"><span class="rlabel">${esc(i18n('Keep presence while still'))}<br><span class="bindcaption">${
       esc(i18n('Held while the radar sees a moving or a still target; released when it sees nobody for the leave delay'))}</span></span>
       <span class="rval"><input type="checkbox" data-hon${c.on ? ' checked' : ''}></span></div>
       ${c.on ? numRow('silent_s', 'Leave delay: released after nobody is seen for, s', 1, L, c) : ''}<div class="bindcaption" data-hstat>${esc(holdStatus(c, h.state))}</div>
-      ${Home.advanced(`<div class="bindcaption">${esc(i18n('A gate is 0.75 m. The door gates are the ones by the door only, not where people sit or stand: walk out and read the gate above.'))}</div>${nums}${tops}`)}`;
+      ${Home.advanced(`<div class="bindcaption">${esc(i18n('A gate is 0.75 m. The door gates are the ones by the door only, not where people sit or stand: walk out and read the gate above.'))}</div>${nums}${tops}
+      <div class="row"><span class="rlabel">${esc(i18n('Card refresh, seconds'))}<br><span class="bindcaption">${esc(i18n('how often the live state on the card is read'))}</span></span>
+      <span class="rval"><input type="number" data-hlive min="2" max="60" step="1" value="${liveS}" style="width:72px"></span></div>`)}`;
     const patch = async body => {
       try { await send('PATCH', `/api/radar/${enc(d.id)}/hold`, body); Home.toast(i18n('Saved')); hold(box, d); }
       catch(e){ Home.toast(i18n(e.message || String(e))); }
@@ -128,6 +167,10 @@
     box.querySelector('[data-hexit]').onchange = e => patch({exit_on: e.target.checked});
     box.querySelectorAll('[data-hk]').forEach(el => { el.onchange = () => patch({[el.dataset.hk]: Math.round(Number(el.value) * Number(el.dataset.sc))}); });
     box.querySelectorAll('[data-ht]').forEach(el => { el.onchange = () => patch({[el.dataset.ht]: el.value.trim()}); });
+    box.querySelector('[data-hlive]').onchange = async e => {
+      try { await send('PATCH', '/api/radar/settings', {live_s: Number(e.target.value)}); Home.toast(i18n('Saved')); hold(box, d); }
+      catch(err){ Home.toast(i18n(err.message || String(err))); }
+    };
     const again = async () => {                         // the status line follows the hold while the card is open
       await sleep(5000);
       if(!box.isConnected || !c.on) return;
@@ -135,6 +178,7 @@
       again();
     };
     again();
+    liveCard(box.querySelector('[data-rlivecard]'), d, box);
   };
 
   // ---- the wizard ----
@@ -147,6 +191,15 @@
         bar(v.live.still[i], marks.still[i], 'var(--on)')}</div><div class="bindcaption" style="text-align:center;white-space:nowrap">${esc(meters(g, v.gate_m))}</div></div>`).join('')}</div>
     <div class="bindcaption"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--accent)"></span> ${esc(i18n('moving'))} &nbsp; <span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--on)"></span> ${esc(i18n('still'))}
       &nbsp; \u2014 ${esc(i18n(markName))}</div>`;
+
+  // the wizard's own limits (Advanced): key, label, why, min, max, step
+  const WIZ = [['still_seconds', 'Sit still for, seconds', 'the person sits still before leaving', 10, 300, 5],
+    ['leave_s', 'Time to leave, seconds', 'the empty room is read only after this long', 0, 120, 5],
+    ['min_ratio', 'Warn under this many times the noise', 'a threshold close to the noise brings ghosts', 1, 10, 0.5],
+    ['live_s', 'Card refresh, seconds', 'how often the live state on the card is read', 2, 60, 1]];
+  const warnText = (w, g, way0, r, min, way = way0 === 'move' ? 'moving' : 'still') => w === 'ceiling' ? i18n('Gate {0}, {1}: the threshold is at the top of the scale and would blind the gate. Lower it or the margin.', g, i18n(way))
+    : w === 'deaf' ? i18n('Gate {0}, {1}: the threshold is at or above what you gave sitting still, the radar would not see you there.', g, i18n(way))
+    : i18n('Gate {0}, {1}: the threshold is only {2} times the noise (under {3}): ghosts are likely.', g, i18n(way), r, min);
 
   const wizard = async devId => {
     let c;
@@ -172,7 +225,12 @@
     const live = () => {
       const v = view, box = liveBox();
       if(!v || !box) return;
-      if(step === 'sampling') box.innerHTML = `<div class="bindcaption">${esc(i18n('Measuring the empty room: {0} of {1} s', Math.min(v.seconds, Math.floor(v.elapsed)), v.seconds))}</div>${chart(v, v.peak, 'the highest so far')}`;
+      if(step === 'sitting') box.innerHTML = `<div class="bindcaption">${esc(i18n('Sitting still: {0} of {1} s', Math.min(v.sit_seconds, Math.floor(v.elapsed)), v.sit_seconds))}</div>${chart(v, v.sit, 'the highest while sitting')}`;
+      else if(step === 'sampling'){
+        const wait = Math.ceil(v.grace - v.elapsed), left = wait > 0;
+        box.innerHTML = `<div class="bindcaption">${esc(left ? i18n('Leaving: the room is read after {0} s', wait)
+          : i18n('Measuring the empty room: {0} of {1} s', Math.min(v.seconds, Math.max(0, Math.floor(v.elapsed - v.grace))), v.seconds))}</div>${chart(v, v.peak, 'the highest so far')}`;
+      }
       else if(step === 'check'){
         const pres = v.presence.length ? v.presence.map(p => `<span style="margin-right:12px"><span style="color:var(--${p.on ? 'ok' : 'bad'})">\u25cf</span> ${esc(p.name)}: ${esc(i18n(p.on ? 'seen' : 'not seen'))}</span>`).join('')
           : esc(i18n('The device names no presence sensor.'));
@@ -188,6 +246,7 @@
       try { view = await api(`/api/radar/sessions/${sid}`); }
       catch(e){ sid = null; clearInterval(timer); fail(i18n('The calibration ended: engineering mode is off.')); return; }
       if(view.state === 'error' || view.state === 'closed'){ sid = null; clearInterval(timer); fail(i18n(view.error || 'The calibration ended: engineering mode is off.')); return; }
+      if(step === 'sitting' && view.state === 'sat'){ sat(); return; }
       if(step === 'sampling' && view.state === 'sampled'){ step = 'proposing'; await proposal(); }
       live();
     };
@@ -196,16 +255,45 @@
     // 1. the empty room
     const start = () => {
       step = 'start';
-      stepBox().innerHTML = `<div>${esc(i18n('Leave the room empty and step out. The radar is switched to engineering mode and the room is measured; then thresholds a little above what it saw are proposed.'))}</div>
+      const first = !sid;                                // a repeat measure starts at the empty room
+      stepBox().innerHTML = `<div>${esc(i18n(first ? 'First you sit still at your usual spot, then you leave. The radar is switched to engineering mode, the room is measured, and thresholds above the measured noise are proposed.'
+        : 'Leave the room empty and step out. The radar is switched to engineering mode and the room is measured; then thresholds a little above what it saw are proposed.'))}</div>
+        ${first ? `<div class="row"><span class="rlabel">${esc(i18n('Sit still first'))}</span><span class="rval"><input type="checkbox" data-rsit checked></span></div>` : ''}
         <div class="row"><span class="rlabel">${esc(i18n('Measure for, seconds'))}</span><span class="rval"><input type="number" data-rsec min="10" max="300" value="${c.settings.seconds}" style="width:72px"></span></div>
-        <div class="row"><button class="dlg-btn" data-rgo>${Home.icon('play', 14)} ${esc(i18n('Start'))}</button></div>`;
+        <div class="row"><button class="dlg-btn" data-rgo>${Home.icon('play', 14)} ${esc(i18n('Start'))}</button></div>
+        ${Home.advanced(WIZ.map(([k, label, why, lo, hi, step]) => `<div class="row"><span class="rlabel">${esc(i18n(label))}<br><span
+          class="bindcaption">${esc(i18n(why))}</span></span><span class="rval"><input type="number" data-wset="${k}" min="${lo}" max="${hi}" step="${step}"
+          value="${c.settings[k]}" style="width:80px"></span></div>`).join(''))}`;
       liveBox().innerHTML = '';
+      WIZ.forEach(([k]) => { const el = q(`[data-wset="${k}"]`);
+        el.onchange = async () => {
+          try { c.settings = await send('PATCH', '/api/radar/settings', {[k]: Number(el.value)}); el.value = c.settings[k]; Home.toast(i18n('Saved')); }
+          catch(err){ Home.toast(i18n(err.message || String(err))); }
+        }; });
       q('[data-rgo]').onclick = async e => {
         e.currentTarget.disabled = true;
-        const seconds = Number(q('[data-rsec]').value) || c.settings.seconds;
-        try { view = sid ? await send('POST', `/api/radar/sessions/${sid}/sample`, {seconds}) : await send('POST', `/api/radar/${enc(devId)}/calibrate`, {seconds}); }
+        const seconds = Number(q('[data-rsec]').value) || c.settings.seconds, sit = first && q('[data-rsit]').checked;
+        try { view = sid ? await send('POST', `/api/radar/sessions/${sid}/sample`, {seconds}) : await send('POST', `/api/radar/${enc(devId)}/calibrate`, sit ? {seconds, sit} : {seconds}); }
         catch(err){ fail(i18n(err.message || String(err))); return; }
         sid = view.id;
+        if(view.state === 'sitting') sitting(); else sampling();
+      };
+    };
+    // 1a. sitting still at the usual spot, then leaving (the empty room is read after the leave delay)
+    const sitting = () => {
+      step = 'sitting';
+      stepBox().innerHTML = `<div>${esc(i18n('Sit still at your usual spot and do not move.'))}</div>`;
+      live(); follow();
+    };
+    const sat = () => {
+      step = 'sat';
+      stepBox().innerHTML = `<div>${esc(i18n('Done. Now leave the room and close the door, then press the button.'))}</div>
+        <div class="row"><button class="dlg-btn primary" data-rleft>${esc(i18n('I have left'))}</button></div>`;
+      liveBox().innerHTML = '';
+      q('[data-rleft]').onclick = async e => {
+        e.currentTarget.disabled = true;
+        try { view = await send('POST', `/api/radar/sessions/${sid}/sample`, {}); }
+        catch(err){ fail(i18n(err.message || String(err))); return; }
         sampling();
       };
     };
@@ -230,16 +318,33 @@
         <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
         <tr class="bindcaption"><td>${esc(i18n('From'))}</td><td colspan="3">${esc(i18n('Moving: empty room, now, new'))}</td><td colspan="3">${esc(i18n('Still: empty room, now, new'))}</td></tr>
         ${v.gates.map((g, i) => `<tr><td class="bindcaption">${esc(meters(g, v.gate_m))}</td>${cell('move', i)}${cell('still', i)}</tr>`).join('')}</table></div>
+        <div data-rwarn class="bindcaption" style="color:var(--bad)"></div>
         <div class="row" style="gap:8px"><button class="dlg-btn primary" data-rapply>${esc(i18n('Apply'))}</button><button class="dlg-btn" data-ragain>${esc(i18n('Measure again'))}</button></div>`;
       liveBox().innerHTML = '';
+      // the warnings follow the values as edited; a threshold at the top of the scale blocks Apply
+      const values = () => { const b = {move: v.gates.map(() => null), still: v.gates.map(() => null)};
+        document.querySelectorAll('[data-pw]').forEach(x => { if(x.value.trim() !== '' && !x.disabled) b[x.dataset.pw][+x.dataset.g] = Number(x.value); });
+        return b; };
+      const warn = checks => {
+        const lines = [];
+        ['move', 'still'].forEach(w => (checks[w] || []).forEach((k, g) => {     // every warning of a gate, one line each
+          if(k) (k.warns || (k.warn ? [k.warn] : [])).forEach(x => lines.push([x, warnText(x, v.gates[g], w, k.ratio, prop.min_ratio)])); }));
+        q('[data-rwarn]').innerHTML = lines.map(l => `<div>${esc(l[1])}</div>`).join('');
+        q('[data-rapply]').disabled = lines.some(l => l[0] === 'ceiling');
+      };
+      warn(prop.checks || {});
+      document.querySelectorAll('[data-pw]').forEach(x => { x.oninput = async () => {
+        try { warn((await send('POST', `/api/radar/sessions/${sid}/check`, values())).checks); } catch(err){ /* the next edit asks again */ } }; });
       q('[data-rmargin]').onchange = e => proposal(Number(e.target.value));
       q('[data-ragain]').onclick = () => start();
       q('[data-rapply]').onclick = async e => {
         e.currentTarget.disabled = true;
-        const body = {move: v.gates.map(() => null), still: v.gates.map(() => null)};
-        document.querySelectorAll('[data-pw]').forEach(x => { if(x.value.trim() !== '' && !x.disabled) body[x.dataset.pw][+x.dataset.g] = Number(x.value); });
+        const body = values(), btn = e.currentTarget;
         try { view = await send('POST', `/api/radar/sessions/${sid}/apply`, body); }
-        catch(err){ fail(i18n(err.message || String(err))); return; }
+        catch(err){                                      // refused (400): stay on the proposal, the values can be fixed
+          if(err.status !== 400){ fail(i18n(err.message || String(err))); return; }
+          Home.toast(i18n(err.message || String(err))); btn.disabled = false; return;
+        }
         applied = {move: body.move.map((x, i) => x ?? v.old.move[i]), still: body.still.map((x, i) => x ?? v.old.still[i])};
         check();
       };
@@ -265,6 +370,15 @@
   HomePlugins.register({
     onReload: [load],
     windows: [{id: 'radar.calibrate', open: devId => wizard(devId)}],
+    help: [
+      {id: 'radar.live', screen: 'device', sel: '[data-rlivecard]', title: 'Radar now', text: 'In words and bars: is anyone here, what the radar sees, since when and why the presence is held, when it lets go, and the energy of each gate against its threshold (the energy only while engineering mode is on).'},
+      {id: 'radar.sit', screen: 'radar-cal', screenName: 'Calibrate presence', sel: '[data-rsit]', title: 'Sit still first', text: 'Sit still first, then leave: the thresholds come from the noise peak of the empty room plus the margin; the energy you gave sitting still is only checked against them. Off: only the empty room.'},
+      {id: 'radar.stillsec', screen: 'radar-cal', screenName: 'Calibrate presence', sel: '[data-wset="still_seconds"]', title: 'Sit still for, seconds', text: 'How long you sit still at your usual spot before leaving (10-300 s).'},
+      {id: 'radar.leave', screen: 'radar-cal', screenName: 'Calibrate presence', sel: '[data-wset="leave_s"]', title: 'Time to leave, seconds', text: 'After "I have left" the room is not read for this long, so your own walk out is not counted as noise (0-120 s).'},
+      {id: 'radar.ratio', screen: 'radar-cal', screenName: 'Calibrate presence', sel: '[data-wset="min_ratio"]', title: 'Warn under this many times the noise', text: 'A threshold under this many times the measured noise is warned about: ghosts are likely (1-10). A threshold at the top of the scale (100) is always refused.'},
+      {id: 'radar.cardrefresh', screen: 'device', sel: '[data-hlive]', title: 'Card refresh, seconds', text: 'How often the live state on the card is read (2-60 s).'},
+      {id: 'radar.refresh', screen: 'radar-cal', screenName: 'Calibrate presence', sel: '[data-wset="live_s"]', title: 'Card refresh, seconds', text: 'How often the live state on the card is read (2-60 s).'},
+    ],
     modalSections: [{match: d => !!radar[d.id], order: 6, hideCodes: d => (radar[d.id] || {}).hide || [],
       html: d => `<h3>${esc(i18n('Presence radar'))}</h3>${radar[d.id].calibrate ? `<div class="row"><span class="rlabel">${esc(i18n('Thresholds from the empty room'))}</span>
           <span class="rval"><button class="dlg-btn" data-rcal>${Home.icon('chart', 14)} ${esc(i18n('Calibrate presence'))}</button></span></div>` : ''}

@@ -15,6 +15,10 @@
 - map: the legend and a small caption explain the blue numbered badges (a group of devices, tap to zoom in); names
   and values show by zoom. Settings -> Home map has two switches for the
   hint and the zoom rule (GET/PUT /api/map/prefs: cluster_hint, zoom_detail).
+- radar: the card shows the live state in words and bars (someone here, what the radar sees, why it is held, last movement
+  N min ago, when it lets go, the energy of each gate). The calibration starts with sitting still, then leaving; thresholds
+  come from the measured noise; a threshold at the top of the scale (100) is refused and one under 3 times the noise is
+  warned about (the ratio, sit time, leave time and refresh are set in the wizard's Advanced).
 
 - device window: "Auto-off after" for each switch channel (seconds, 0 = never, up to 7 days; the same timer as the
   Automations tab, the channel's schedule is kept). The field is greyed out while that auto-off rule is switched off

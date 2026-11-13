@@ -4,6 +4,7 @@ engineering mode on and proposes thresholds = the background peak + a margin. En
 again: at the end, on cancel, on an error, when the window stops asking, and after a restart. Thresholds are written in
 the background, `gap` s apart, read back and written again when they did not take (Writer)."""
 import json
+import math
 import threading
 import time
 import uuid
@@ -25,10 +26,15 @@ ONE_ROLES = ("radar_max_move_gate", "radar_max_still_gate", "radar_timeout")
 # the energies come at most every 2 s: 10 s is the shortest measure worth having; gap: seconds between two writes
 # (an LD2410 drops writes sent back to back, 3 s was enough on radar-1); readback: how long the states may take after
 # radar_query_params; tries: how often a value is written at most (once, then again while it does not take)
-DEFAULTS = {"seconds": 30, "margin": 10, "timeout_max": 600, "gap": 3.0, "readback": 8, "tries": 3}
+# still_seconds: how long the person sits still first; leave_s: after "I have left" the room is not read for this long
+# (the person walking out is no noise); min_ratio: a threshold under this many times the noise is warned about;
+# live_s: how often the card's live state is read
+DEFAULTS = {"seconds": 30, "margin": 10, "timeout_max": 600, "gap": 3.0, "readback": 8, "tries": 3,
+            "still_seconds": 30, "leave_s": 15, "min_ratio": 3.0, "live_s": 5}
 LIMITS = {"seconds": (10, 300), "margin": (0, 100), "timeout_max": (10, 65535), "gap": (0.5, 10), "readback": (2, 30),
-          "tries": (1, 5)}
-FLOATS = ("gap",)
+          "tries": (1, 5), "still_seconds": (10, 300), "leave_s": (0, 120), "min_ratio": (1, 10), "live_s": (2, 60)}
+FLOATS = ("gap", "min_ratio")
+CEILING = 100                   # the top of the radar's scale: a threshold there makes the gate deaf
 IDLE_S = 20                     # the window stopped asking this long: engineering mode off
 MAX_S = 900                     # no calibration runs longer
 MAX_SESSIONS = 3
@@ -98,6 +104,29 @@ def propose(peak: dict, old: dict, margin, lo=0, hi=100) -> dict:
     for g in set(peak) | set(old):
         p = peak.get(g)
         out[g] = None if old.get(g) is None else old[g] if p is None else max(lo, min(hi, round(p + m)))
+    return out
+
+
+def assess(noise: dict, thresholds: dict, sit: dict, min_ratio: float, ceiling=CEILING) -> dict:
+    """{gate: {ratio, warn, warns}} for thresholds over the measured noise. warns, all that hold: `ceiling` (at the top of
+    the scale, a number or {gate: top}: refused, also with no noise reading), `deaf` (at or above the sitting person's
+    energy), `thin` (under min_ratio times the noise, compared unrounded); warn is the first of them or None. ratio is cut
+    down to 0.1 for the display only. A gate with no threshold, or no noise reading and under the ceiling, has no entry."""
+    out = {}
+    for g, t in thresholds.items():
+        if t is None:
+            continue
+        top = ceiling.get(g, CEILING) if isinstance(ceiling, dict) else ceiling
+        n = noise.get(g)
+        warns = ["ceiling"] if t >= top else []
+        if n is None and not warns:
+            continue
+        if n is not None and sit.get(g) is not None and sit[g] > n and t >= sit[g]:
+            warns.append("deaf")
+        if n is not None and n > 0 and t < min_ratio * n:
+            warns.append("thin")
+        ratio = math.floor(t * 10 / n + 1e-9) / 10 if n is not None and n > 0 else None
+        out[g] = {"ratio": ratio, "warn": warns[0] if warns else None, "warns": warns}
     return out
 
 
@@ -387,9 +416,11 @@ def _start_writer(w: Writer, owner=None) -> Writer:
 class Session:
     """One calibration of one device: sampling -> sampled -> (apply) checking -> closed; error at any step."""
 
-    def __init__(self, dev_id: str, spec: dict, seconds: int):
+    def __init__(self, dev_id: str, spec: dict, seconds: int, sit_s: int = 0):
         self.id, self.dev, self.spec = uuid.uuid4().hex[:12], dev_id, spec
         self.state, self.error, self.seconds = "starting", "", seconds
+        self.sit_s, self.grace = sit_s, 0                    # sit_s > 0: sitting still comes first; grace: leave time
+        self.sit = {"move": {}, "still": {}}
         self.t0 = self.seen = time.time()
         self.created = self.t0
         self.live = {"move": {}, "still": {}}
@@ -425,7 +456,9 @@ class Session:
                 self.now[way][g] = v
             elif not retained:                              # an energy kept from before is no reading of now
                 self.live[way][g] = v
-                if self.state == "sampling":
+                if self.state == "sitting":
+                    self.sit[way][g] = max(v, self.sit[way].get(g, v))
+                elif self.state == "sampling" and time.time() >= self.t0 + self.grace:
                     self.peak[way][g] = max(v, self.peak[way].get(g, v))
 
     def start(self) -> None:
@@ -437,17 +470,23 @@ class Session:
         except Exception as e:                              # noqa: BLE001
             self.fail(f"the radar did not take engineering mode: {e}")
             raise
-        self.sample(self.seconds)
+        if self.sit_s:
+            with _lock:
+                self.t0, self.state = time.time(), "sitting"
+        else:
+            self.sample(self.seconds)
 
-    def sample(self, seconds: int) -> None:
+    def sample(self, seconds: int, grace: int = 0) -> None:
         with _lock:
             self.peak = {"move": {}, "still": {}}
-            self.seconds, self.t0, self.state = seconds, time.time(), "sampling"
+            self.seconds, self.grace, self.t0, self.state = seconds, grace, time.time(), "sampling"
 
     def tick(self, now: float) -> None:
         with _lock:
-            if self.state == "sampling" and now - self.t0 >= self.seconds:
+            if self.state == "sampling" and now - self.t0 >= self.grace + self.seconds:
                 self.state = "sampled"
+            elif self.state == "sitting" and now - self.t0 >= self.sit_s:
+                self.state = "sat"
 
     def apply(self, move: dict, still: dict) -> Writer:
         """The thresholds written in the background on the session's connection (never one whose value the device did not
@@ -506,6 +545,8 @@ class Session:
         with _lock:
             return {"id": self.id, "device": self.dev, "state": self.state, "error": self.error, "seconds": self.seconds,
                     "elapsed": round(time.time() - self.t0, 1), "gates": _gates(self.spec), "gate_m": GATE_M,
+                    "sit_seconds": self.sit_s, "grace": self.grace,
+                    "sit": {w: lst(self.sit[w]) for w in ("move", "still")},
                     "live": {w: lst(self.live[w]) for w in ("move", "still")},
                     "peak": {w: lst(self.peak[w]) for w in ("move", "still")},
                     "old": {w: lst(self.old[w]) for w in ("move", "still")},
@@ -592,6 +633,10 @@ class SettingsBody(core.Body):
     gap: float | None = None
     readback: int | None = None
     tries: int | None = None
+    still_seconds: int | None = None
+    leave_s: int | None = None
+    min_ratio: float | None = None
+    live_s: int | None = None
 
 
 def _capped(key: str, x: dict) -> dict:
@@ -601,6 +646,7 @@ def _capped(key: str, x: dict) -> dict:
 
 class StartBody(core.Body):
     seconds: int | None = None
+    sit: bool | None = None
 
 
 class ProposeBody(core.Body):
@@ -612,10 +658,67 @@ class ApplyBody(core.Body):
     still: list | None = None
 
 
+def _checks(s, move: dict, still: dict) -> dict:
+    """assess() of the thresholds (lists per gate) over the session's noise and the sitting phase; the ceiling of a gate is
+    the one api_apply refuses: min(its max, CEILING)."""
+    ratio = settings()["min_ratio"]
+    gates = _gates(s.spec)
+    top = {w: {g: min(x["max"], CEILING) for g, x in s.spec["threshold"][w].items()} for w in ("move", "still")}
+    with _lock:
+        res = {w: assess(s.peak[w], vals, s.sit[w], ratio, top[w]) for w, vals in (("move", move), ("still", still))}
+    return {w: [res[w].get(g) for g in gates] for w in res}
+
+
 @core.app.get("/api/radar/devices")
 def api_devices(request: Request):
     core.house_token_only(request)
     return {"devices": radar_devices()}
+
+
+def live_of(dev_id: str, now: float = None) -> dict:
+    """The card's live state: the presence, what the radar sees, why it is held and when it lets go, and the energy of
+    each gate (only while engineering mode is on) against the thresholds, all from what the core already has."""
+    now = time.time() if now is None else now
+    dev = core.DEVICES.get(dev_id) or {}
+    pres = _hold.presence_of(dev)
+    h = _hold.view(dev_id)
+    cfg = _hold.config(dev_id)
+    vals = core.status_copy(dev_id, {}).get("values") or {}
+    if not cfg.get("on"):                                   # the targets are read only while the hold is on: unknown
+        h = {**h, "raw": None, "moving": None, "still": None, "gate": None, "held": False}
+    out = {"device": dev_id, "hold_on": bool(cfg.get("on")), "present": vals.get(pres["code"]) if pres else None,
+           "raw": h["raw"], "moving": h["moving"], "still": h["still"], "gate": h["gate"], "held": bool(h["held"]),
+           "since": h["since"], "released": h["released"], "silent_s": cfg["silent_s"], "energy": None,
+           "last_motion_s": round(now - h["last_motion"]) if h["held"] and h["last_motion"] else None,
+           "release": _hold.expected_release(dev_id, now) if h["held"] else None, "live_s": settings()["live_s"]}
+    fw = core.use("fwdesc")
+    try:
+        spec = spec_of(fw.description_of(dev)[1] or {}) if fw is not None else None
+    except Exception:                                       # noqa: BLE001 - a bad record: no bars, the words stay
+        spec = None
+    code = {c.get("state_topic"): c["code"] for c in dev.get("controls") or [] if c.get("state_topic")}
+    eng = spec["engineering"] if spec else None
+    eng_v = vals.get(code.get(eng["state"])) if eng and eng["state"] else None
+    eng_on = eng_v is True or str(eng_v).strip().lower() in {"on", "true", "1", str(eng["on"]).lower()} if eng else False
+    if spec and eng_on and (spec["energy"]["move"] or spec["energy"]["still"]):
+        gates = _gates(spec)
+
+        def col(kind, way):
+            return [vals.get(code.get(spec[kind][way][g]["state"])) if g in spec[kind][way] else None for g in gates]
+        out["energy"] = {"gates": gates, "gate_m": GATE_M, "move": col("energy", "move"), "still": col("energy", "still"),
+                         "move_threshold": col("threshold", "move"), "still_threshold": col("threshold", "still")}
+    return out
+
+
+@core.app.get("/api/radar/{dev_id}/live")
+def api_live(dev_id: str, request: Request):
+    """The live state in words and bars: {present, moving, still, gate, held, since, last_motion_s, release: {why, in_s},
+    energy: {gates, move, still, move_threshold, still_threshold} | null, live_s}."""
+    core.house_token_only(request)
+    dev = core.DEVICES.get(dev_id)
+    if _hold.presence_of(dev) is None:
+        raise HTTPException(404, "no such radar device")
+    return live_of(dev_id)
 
 
 @core.app.get("/api/radar/{dev_id}")
@@ -696,7 +799,7 @@ def api_calibrate(dev_id: str, body: StartBody, request: Request):
             raise HTTPException(409, "a calibration of this device runs already")
         if len(_sessions) >= MAX_SESSIONS:
             raise HTTPException(409, "too many calibrations at once")
-        s = Session(dev_id, spec, st["seconds"])
+        s = Session(dev_id, spec, st["seconds"], st["still_seconds"] if body.sit else 0)
         _sessions[s.id] = s
     try:
         s.start()
@@ -728,7 +831,17 @@ def api_propose(sid: str, body: ProposeBody, request: Request):
             hi = max((x["max"] for x in spec.values()), default=100)
             p = propose({g: v for g, v in s.peak[way].items() if g in spec}, {g: s.old[way].get(g) for g in spec}, margin, lo, hi)
             out[way] = [p.get(g) for g in gates]
-    return {"margin": margin, **out}
+    return {"margin": margin, **out, "min_ratio": settings()["min_ratio"],
+            "checks": _checks(s, {g: v for g, v in enumerate(out["move"]) if v is not None},
+                              {g: v for g, v in enumerate(out["still"]) if v is not None})}
+
+
+@core.app.post("/api/radar/sessions/{sid}/check")
+def api_check(sid: str, body: ApplyBody, request: Request):
+    """The warnings for thresholds as edited: {checks: {move, still}: lists per gate of {ratio, warn} | null}."""
+    core.house_token_only(request)
+    s = _session(sid)
+    return {"checks": _checks(s, _gate_list(body.move, "move"), _gate_list(body.still, "still")), "min_ratio": settings()["min_ratio"]}
 
 
 @core.app.post("/api/radar/sessions/{sid}/apply")
@@ -741,6 +854,8 @@ def api_apply(sid: str, body: ApplyBody, request: Request):
             x = s.spec["threshold"][way].get(g)
             if x is not None:
                 _in_range(x, v, f"{way} {g}")
+                if v >= min(x["max"], CEILING):
+                    raise HTTPException(400, f"{way} {g}: a threshold at the top of the scale makes the gate deaf")
     s.apply(move, still)                                    # in the background: `job` of the session's view follows it
     return s.view()
 
@@ -750,7 +865,8 @@ def api_sample(sid: str, body: StartBody, request: Request):
     """Retry: the empty room sampled again (engineering mode is still on)."""
     core.house_token_only(request)
     s = _session(sid)
-    s.sample(_remember(seconds=body.seconds)["seconds"] if body.seconds is not None else settings()["seconds"])
+    st = _remember(seconds=body.seconds) if body.seconds is not None else settings()
+    s.sample(st["seconds"], st["leave_s"] if s.sit_s and s.state in ("sitting", "sat") else 0)
     return s.view()
 
 

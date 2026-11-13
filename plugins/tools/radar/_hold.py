@@ -215,6 +215,30 @@ def why_release(dev_id: str, now: float):
     return None
 
 
+def expected_release(dev_id: str, now: float):
+    """{why, in_s} for the earliest release that is running now (the same rules as why_release), or None while a target
+    is seen (nothing runs: it holds). Reads only; the hold logic is why_release."""
+    cfg = config(dev_id)
+    with _lock:
+        s = _state(dev_id)
+        if not s["held"]:
+            return None
+        due = []
+        if s["empty_since"] is not None and not _seen(s["sig"]):
+            due.append((s["empty_since"] + cfg["silent_s"], "silent"))
+            if cfg["exit_on"] and s["exit_at"] is not None and s["empty_since"] >= s["exit_at"]:
+                due.append((s["empty_since"] + cfg["empty_s"], "exit"))
+        sig = s["sig"]
+        if cfg["still_topic"] and sig.get("still") and not sig.get("moving"):
+            due.append(((s["last_motion"] or s["since"] or now) + cfg["max_s"], "max"))
+        if s["offline_since"] is not None:
+            due.append((s["offline_since"] + cfg["silent_s"], "offline"))
+    if not due:
+        return None
+    at, why = min(due)
+    return {"why": why, "in_s": max(0, round(at - now))}
+
+
 def release(dev_id: str, why: str) -> None:
     """The hold ends and the rules see that edge: OFF, or the radar's own value when the option is turned off. A
     still target that never moved (max) is not trusted, else the presence stayed ON with no new edge to come."""
@@ -356,7 +380,7 @@ def api_hold_set(dev_id: str, body: HoldBody, request: Request):
         raw = (core.status_copy(dev_id, {}).get("values") or {}).get(config(dev_id)["presence"])
         with _lock:
             s = _state(dev_id)
-            s["sig"]["raw"] = bool(raw)
+            s["sig"] = {"raw": bool(raw)}               # targets said before it was off are stale: unknown until a frame
             if raw:                                     # someone is there now: held from now
                 _start(s, _wall())
         _save_st()

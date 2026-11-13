@@ -28,6 +28,23 @@ them through `core.use("fwdesc").description_of(device)` and adds a "Presence ra
   are kept in `plugin-state/radar/open.json`; the loop sends OFF until the broker takes it). The seconds and the margin are
   set in the window; the last ones used are kept in `plugin-data/radar/settings.json` as the next defaults (with `timeout_max`, `gap`, `readback`, `tries`).
 
+  **Sit still, then leave.** With "Sit still first" on (the default) the wizard starts with a sitting phase (`still_seconds`,
+  30 s, 10-300): sit at your usual spot, the energies are kept as the signal; then "I have left", and the empty room is read
+  after `leave_s` (15 s, 0-120) so the walk out is no noise. The proposal is the noise peak + the margin (the sitting
+  energy only checks it), and each gate is checked: a threshold at the top of the scale (the gate's max, at most 100) is
+  refused, measured or not (a line under the table says so, Apply is off, the server answers 400 and the wizard stays on
+  the proposal); one under `min_ratio` (3, 1-10) times the noise is warned about (ghosts likely, compared unrounded); one
+  at or above what the sitting person gave is warned about (the radar would not see them). Every warning of a gate gets
+  its own line under the table and they follow the edits. The four settings are in the wizard's Advanced and in
+  `PATCH /api/radar/settings`.
+
+**The card's live state.** On a device with a presence the card shows, in words and bars, whether someone is here, what the
+radar sees (moving at gate n, a still target, nobody; nothing while "Keep presence while still" is off, as the targets are
+read only then), since when and why it is held, the last movement ("n min ago"), when and why it lets go, and the energy
+of each gate against its threshold (only while engineering mode is on). It is read every `live_s` s (5, 2-60; "Card
+refresh" in the Advanced of the card and of the wizard), and a failed read is tried again the next period; it comes from
+what the core already knows, nothing is sent to the device and the hold logic is not touched.
+
 **Keep presence while still** (off by default; on the card of any generic-MQTT device with a presence: a bool sensor
 coded `presence`, or one whose topic ends in `presence/state`). An LD2410 says OFF when someone sits
 or lies still long enough (and it sees no still target at all at gates 0-1). With the option on, a hold starts on the
@@ -84,14 +101,16 @@ Routes (all with the house token):
 | `GET /api/radar/{id}` | the zones: `gates`, `gate_m`, `move`/`still` (lists per gate, null = not said), `limits`, `one` (`max_move_gate`, `max_still_gate`, `timeout`: value, min, max, step, unit), `calibrate`, `settings` |
 | `POST /api/radar/{id}` | `{move, still, max_move_gate, max_still_gate, timeout}` (lists per gate, null = unchanged): the write job at once (see the jobs row); 409 when one runs for the device |
 | `GET /api/radar/jobs/{jid}` | a write: `{state: reading / writing / checking / done / stopped / error, sent, total, round, gap, tries, error, items: [{key, way, gate, value, ok, tries, unchanged}]}` (`ok` null: no state topic, not read back) |
-| `POST /api/radar/{id}/calibrate` | `{seconds}`: engineering mode on, measuring; the session (409 when one runs for the device) |
-| `GET /api/radar/sessions/{sid}` | `{state: sampling / sampled / checking, seconds, elapsed, gates, live, peak, old, now, presence, job}` (`now`: the thresholds as last read back; `job`: the last Apply, as in the jobs row); each read keeps it alive |
+| `POST /api/radar/{id}/calibrate` | `{seconds, sit}`: engineering mode on, measuring (with `sit`: sitting still first, `still_seconds` s, state sitting then sat); the session (409 when one runs for the device) |
+| `GET /api/radar/sessions/{sid}` | `{state: sitting / sat / sampling / sampled / checking, seconds, sit_seconds, grace, elapsed, gates, live, sit, peak, old, now, presence, job}` (`now`: the thresholds as last read back; `job`: the last Apply, as in the jobs row); each read keeps it alive |
 | `GET /api/radar/{id}/hold` | keep presence while still: `{config (on, silent_s = the leave delay, exit_on, exit_from, exit_to, empty_s, max_s = a still target with no movement, the three topics), limits, state (held, since, last_motion, released {why: exit / max / silent / offline / off, at}, raw, moving, still, gate)}` |
 | `PATCH /api/radar/{id}/hold` | `{on, exit_on, exit_from, exit_to, empty_s, max_s, silent_s, moving_topic, still_topic, distance_topic}`: clamped; off releases at once; as GET |
-| `PATCH /api/radar/settings` | `{seconds, margin, timeout_max, gap, readback, tries}`: the settings, clamped (`gap` 0.5-10 s, `readback` 2-30 s, `tries` 1-5) |
-| `POST /api/radar/sessions/{sid}/propose` | `{margin}`: `{margin, move, still}` (lists per gate) |
-| `POST /api/radar/sessions/{sid}/apply` | `{move, still}`: the changed thresholds written in the background (`job` of the view); state checking |
-| `POST /api/radar/sessions/{sid}/sample` | `{seconds}`: measure again |
+| `GET /api/radar/{id}/live` | the card's live state: `{device, present, raw, moving, still, gate, hold_on, held, since, last_motion_s, release: {why, in_s} or null, released, silent_s, energy: {gates, gate_m, move, still, move_threshold, still_threshold} or null, live_s}` (energies only while engineering mode is on; `raw`, `moving`, `still`, `gate` are null while the hold is off) |
+| `PATCH /api/radar/settings` | `{seconds, margin, timeout_max, gap, readback, tries, still_seconds, leave_s, min_ratio, live_s}`: the settings, clamped (`gap` 0.5-10 s, `readback` 2-30 s, `tries` 1-5, `still_seconds` 10-300, `leave_s` 0-120, `min_ratio` 1-10, `live_s` 2-60) |
+| `POST /api/radar/sessions/{sid}/propose` | `{margin}`: `{margin, move, still, checks, min_ratio}` (lists per gate; `checks` as in the check row) |
+| `POST /api/radar/sessions/{sid}/check` | `{move, still}` as edited: `{checks: {move, still}, min_ratio}`; per gate `{ratio, warn, warns}` or null; `warns` lists all of `ceiling`, `deaf`, `thin` that hold, `warn` is the first or null; `ratio` is cut to 0.1 for display |
+| `POST /api/radar/sessions/{sid}/apply` | `{move, still}`: the changed thresholds written in the background (`job` of the view); state checking; 400 for a threshold at the top of the scale (100) |
+| `POST /api/radar/sessions/{sid}/sample` | `{seconds}`: measure again, or the empty room after the sitting phase (the first `leave_s` s are not read) |
 | `DELETE /api/radar/sessions/{sid}` | Done or cancel: engineering mode off; `{ok, off}` |
 
 | file | what |

@@ -412,3 +412,121 @@ def test_the_read_back_wait_and_the_tries_are_set_on_the_dashboard_within_their_
     patch(tries=5)
     r = rd.post("/api/radar/radar_t", headers=HOUSE, json={"move": [10]}).json()
     assert r["round"] == 5 and r["items"][0]["tries"] == 5 and len(_writes(FakeBus.made[-1])) == 5
+
+
+def test_assess_rejects_the_ceiling_warns_under_the_ratio_and_a_deaf_gate():
+    noise = {0: 10.0, 1: 40.0, 2: 0.0, 3: 15.0, 4: 30.0}
+    got = me.assess(noise, {0: 40, 1: 100, 2: 5, 3: 50, 4: 75, 5: 30}, {3: 70.0, 4: 45.0}, 3)
+    assert got[0] == {"ratio": 4.0, "warn": None, "warns": []}                # 4x the noise: fine
+    assert got[1] == {"ratio": 2.5, "warn": "ceiling", "warns": ["ceiling", "thin"]}   # the top of the scale comes first
+    assert got[2] == {"ratio": None, "warn": None, "warns": []}               # no noise at all: no ratio, no warning
+    assert got[3]["warn"] is None                                               # 50 < 70 seen sitting
+    assert got[4] == {"ratio": 2.5, "warn": "deaf", "warns": ["deaf", "thin"]}   # 75 >= 45 sitting and 75 < 3 x 30: both
+    assert 5 not in got                                                         # no noise reading there
+    assert me.assess({0: 10.0}, {0: 25}, {}, 3)[0]["warn"] == "thin"
+    assert me.assess({0: 10.0}, {0: 25}, {}, 2.5)[0]["warn"] is None           # the ratio is a setting
+    assert me.assess({0: 10.0}, {0: None}, {}, 3) == {}
+
+
+def test_the_margin_is_compared_unrounded_and_the_ceiling_needs_no_noise():
+    assert me.assess({0: 30.0}, {0: 89}, {}, 3)[0] == {"ratio": 2.9, "warn": "thin", "warns": ["thin"]}   # 2.967 < 3
+    assert me.assess({0: 20.0}, {0: 59}, {}, 3)[0] == {"ratio": 2.9, "warn": "thin", "warns": ["thin"]}   # 2.95 < 3
+    assert me.assess({0: 30.0}, {0: 90}, {}, 3)[0]["warns"] == []                                         # exactly 3x
+    assert me.assess({}, {0: 100, 1: 60}, {}, 3) == {0: {"ratio": None, "warn": "ceiling", "warns": ["ceiling"]}}
+    assert me.assess({}, {0: 90}, {}, 3, {0: 90})[0]["warn"] == "ceiling"     # a gate whose max is under 100
+    assert me.assess({}, {0: 89}, {}, 3, {0: 90}) == {}
+
+
+def test_the_wizard_sits_still_first_then_reads_the_empty_room_after_the_leave_time(rd):
+    r = rd.post("/api/radar/radar_t/calibrate", headers=HOUSE, json={"seconds": 20, "sit": True})
+    sid, bus = r.json()["id"], FakeBus.made[-1]
+    assert r.json()["state"] == "sitting" and r.json()["sit_seconds"] == 30
+    bus.on(T("sensor/g1_still_energy/state"), "70", False)                     # the person sitting
+    bus.on(T("sensor/g1_still_energy/state"), "55", False)
+    bus.on(T("sensor/g1_move_energy/state"), "3", False)
+    s = me._sessions[sid]
+    s.t0 -= 31
+    v = rd.get(f"/api/radar/sessions/{sid}", headers=HOUSE).json()
+    assert v["state"] == "sat" and v["sit"]["still"][1] == 70 and v["sit"]["move"][1] == 3 and v["peak"]["still"][1] is None
+    v = rd.post(f"/api/radar/sessions/{sid}/sample", headers=HOUSE, json={"seconds": 20}).json()
+    assert v["state"] == "sampling" and v["grace"] == 15                       # the leave time is a setting too
+    bus.on(T("sensor/g1_still_energy/state"), "60", False)                     # still walking out: not noise
+    assert rd.get(f"/api/radar/sessions/{sid}", headers=HOUSE).json()["peak"]["still"][1] is None
+    s.t0 -= 16
+    bus.on(T("sensor/g1_still_energy/state"), "12", False)
+    bus.on(T("sensor/g1_still_energy/state"), "9", False)
+    assert rd.get(f"/api/radar/sessions/{sid}", headers=HOUSE).json()["peak"]["still"][1] == 12
+    s.t0 -= 20
+    assert rd.get(f"/api/radar/sessions/{sid}", headers=HOUSE).json()["state"] == "sampled"
+    bus.on(T("number/g1_still_threshold/state"), "50", True)
+    p = rd.post(f"/api/radar/sessions/{sid}/propose", headers=HOUSE, json={"margin": 10}).json()
+    assert p["still"][1] == 22 and p["checks"]["still"][1] == {"ratio": 1.8, "warn": "thin", "warns": ["thin"]} and p["min_ratio"] == 3
+    assert p["checks"]["move"][1] is None                                       # no move threshold said, no entry
+    k = rd.post(f"/api/radar/sessions/{sid}/check", headers=HOUSE, json={"still": [None, 70]}).json()
+    assert k["checks"]["still"][1] == {"ratio": 5.8, "warn": "deaf", "warns": ["deaf"]}           # 70 is what the person gave sitting
+    rd.delete(f"/api/radar/sessions/{sid}", headers=HOUSE)
+
+
+def test_a_threshold_at_the_scale_ceiling_is_refused_and_the_ratio_is_set_on_the_dashboard(rd, monkeypatch):
+    monkeypatch.setattr(me, "BUS", FakeRadar)
+    FakeRadar.values = {T("number/g0_move_threshold/state"): "50"}
+    sid, bus = _start(rd)
+    bus.on(T("number/g0_move_threshold/state"), "50", True)
+    bus.on(T("sensor/g0_move_energy/state"), "30", False)
+    me._sessions[sid].t0 -= 31
+    r = rd.post(f"/api/radar/sessions/{sid}/apply", headers=HOUSE, json={"move": [100]})
+    assert r.status_code == 400 and "top of the scale" in r.json()["detail"]
+    assert not any(t.endswith("g0_move_threshold/command") for t, _ in bus.pub)       # nothing was written
+    p = rd.post(f"/api/radar/sessions/{sid}/propose", headers=HOUSE, json={"margin": 90}).json()
+    assert p["move"][0] == 100 and p["checks"]["move"][0]["warn"] == "ceiling"
+    k = rd.post(f"/api/radar/sessions/{sid}/check", headers=HOUSE, json={"move": [None, 100]}).json()
+    assert k["checks"]["move"][1]["warn"] == "ceiling"                          # no noise read at gate 1: refused all the same
+    assert rd.post(f"/api/radar/sessions/{sid}/apply", headers=HOUSE, json={"move": [None, 100]}).status_code == 400
+    assert rd.post(f"/api/radar/sessions/{sid}/apply", headers=HOUSE, json={"move": [99]}).status_code == 200
+    s = rd.patch("/api/radar/settings", headers=HOUSE, json={"min_ratio": 0.2, "still_seconds": 5, "leave_s": 500, "live_s": 90}).json()
+    assert (s["min_ratio"], s["still_seconds"], s["leave_s"], s["live_s"]) == (1.0, 10, 120, 60)
+    assert rd.patch("/api/radar/settings", headers=HOUSE, json={"min_ratio": 4}).json()["min_ratio"] == 4.0
+
+
+def test_the_live_card_says_who_is_here_why_it_holds_and_when_it_lets_go(rd, monkeypatch):
+    pres = T("binary_sensor/presence/state")
+    controls = [{"code": "presence", "kind": "sensor", "vtype": "bool", "state_topic": pres},
+                {"code": "g0_move_energy", "kind": "sensor", "state_topic": T("sensor/g0_move_energy/state")},
+                {"code": "g0_move_threshold", "kind": "setting_int", "state_topic": T("number/g0_move_threshold/state")},
+                {"code": "engineering", "kind": "switch", "state_topic": T("switch/engineering/state")}]
+    monkeypatch.setitem(core.DEVICES, "radar_t", {**core.DEVICES["radar_t"], "controls": controls})
+    hold_mod = sys.modules["yashome_plugins.radar._hold"]
+    monkeypatch.setattr(hold_mod, "_cfg", {"radar_t": {"on": True, "silent_s": 300}})
+    monkeypatch.setattr(hold_mod, "_st", {"radar_t": {"held": True, "since": 1000.0, "last_motion": 1000.0, "empty_since": 1200.0,
+                                                       "last_target": 1000.0, "released": None, "exit_at": None, "sig": {"raw": False}}})
+    monkeypatch.setattr(core, "status_copy", lambda d, default=None: {"values": {"presence": True, "g0_move_energy": 37, "g0_move_threshold": 50, "engineering": "OFF"}})
+    assert me.live_of("radar_t", now=1260.0)["energy"] is None                  # engineering off: no stale energies
+    monkeypatch.setattr(core, "status_copy", lambda d, default=None: {"values": {"presence": True, "g0_move_energy": 37, "g0_move_threshold": 50, "engineering": "ON"}})
+    v = me.live_of("radar_t", now=1260.0)
+    assert v["present"] is True and v["held"] and v["hold_on"] and v["last_motion_s"] == 260
+    assert v["release"] == {"why": "silent", "in_s": 240}                       # nobody since 1200, the delay is 300 s
+    e = v["energy"]
+    assert e["gates"] == list(range(9)) and e["move"][0] == 37 and e["move"][1] is None and e["move_threshold"][0] == 50
+    assert rd.get("/api/radar/radar_t/live", headers=HOUSE).json()["device"] == "radar_t"
+    assert rd.get("/api/radar/nobody/live", headers=HOUSE).status_code == 404
+    assert rd.get("/api/radar/radar_t/live").status_code in (401, 403)
+    hold_mod._st["radar_t"]["sig"] = {"moving": True}
+    assert me.live_of("radar_t", now=1260.0)["release"] is None                  # a target is seen: it holds
+    hold_mod._st["radar_t"]["held"] = False
+    assert me.live_of("radar_t", now=1260.0)["last_motion_s"] is None
+
+
+def test_the_live_card_with_the_hold_off_says_nothing_of_the_targets(rd, monkeypatch):
+    controls = [{"code": "presence", "kind": "sensor", "vtype": "bool", "state_topic": T("binary_sensor/presence/state")}]
+    monkeypatch.setitem(core.DEVICES, "radar_t", {**core.DEVICES["radar_t"], "controls": controls})
+    hold_mod = sys.modules["yashome_plugins.radar._hold"]
+    monkeypatch.setattr(hold_mod, "_cfg", {"radar_t": {"on": False}})
+    monkeypatch.setattr(hold_mod, "_st", {"radar_t": {"held": False, "since": 1000.0, "last_motion": 1000.0, "empty_since": None,
+                                                       "last_target": 1000.0, "released": {"why": "off", "at": 1100.0},
+                                                       "exit_at": None, "sig": {"raw": False, "moving": True, "mdist": 300}}})
+    monkeypatch.setattr(core, "status_copy", lambda d, default=None: {"values": {"presence": True}})
+    v = me.live_of("radar_t", now=1260.0)                                       # a sig left from before the hold was off
+    assert v["present"] is True and not v["hold_on"] and not v["held"]
+    assert (v["raw"], v["moving"], v["still"], v["gate"]) == (None, None, None, None)
+    assert v["release"] is None and v["last_motion_s"] is None
+    assert rd.get("/api/radar/radar_t/live", headers=HOUSE).json()["moving"] is None
