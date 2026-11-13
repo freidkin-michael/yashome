@@ -114,6 +114,48 @@ _store("favorites", "_favorites", [], clean=_clean_favorites, migrate=_migrate_f
        refs=lambda v: [("favorite", f.get("device"), f.get("code", "")) for f in v])
 
 
+# Scenes: ordered list of {id, name, actions: [{device, code, value}]}; a scene is a named set of on/off
+# channel commands, run through the normal device command path (Favourites shows a button for each).
+_scenes: list = []
+SCENE_MAX, SCENE_ACTIONS_MAX = 30, 50
+
+
+def _clean_actions(raw) -> list:
+    out = []
+    for a in raw if isinstance(raw, list) else []:
+        if isinstance(a, dict) and isinstance(a.get("device"), str) and isinstance(a.get("code"), str) and isinstance(a.get("value"), bool):
+            out.append({"device": a["device"], "code": a["code"], "value": a["value"]})
+    return out[:SCENE_ACTIONS_MAX]
+
+
+def _clean_scenes(raw):
+    out = []
+    for s in raw if isinstance(raw, list) else []:
+        if isinstance(s, dict) and isinstance(s.get("id"), str) and isinstance(s.get("name"), str):
+            out.append({"id": s["id"], "name": s["name"], "actions": _clean_actions(s.get("actions"))})
+    return out[:SCENE_MAX]
+
+
+def _migrate_scenes(v, old, new, lost):
+    n = 0
+    for s in v:
+        for a in s["actions"]:
+            if a["device"] == old:
+                a["device"] = new
+                n += 1
+        seen, keep = set(), []
+        for a in s["actions"]:                                  # the merge may leave the same channel twice
+            if (a["device"], a["code"]) not in seen:
+                seen.add((a["device"], a["code"]))
+                keep.append(a)
+        s["actions"] = keep
+    return {"scenes": n}
+
+
+_store("scenes", "_scenes", [], clean=_clean_scenes, migrate=_migrate_scenes,
+       refs=lambda v: [("scene", a["device"], s["name"]) for s in v for a in s["actions"]])
+
+
 # Rooms (living zones): ordered list of {id, name, devices:[device ids]}.
 # A device may live in any number of rooms. Insertion order is display order.
 _rooms: list = []

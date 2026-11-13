@@ -128,6 +128,8 @@ function renderRoom(app, rid){
   const items = [{t: 'Devices of the room', f: ()=> openRoomPicker(room.id)}, {t: 'Thermometer\u2026', f: ()=> openRoomSensors(room.id)},
                  {t: 'Rename room', f: rename}];   // the core hands rename and delete to the map
   if(allTabs().some(t => t.id === 'p:map')) items.push({t: 'Edit on the map', f: ()=>{ activeTab = 'p:map'; rememberTab(activeTab); renderTabs(); render(); }});
+  const alloff = roomAllOffButton(room);
+  if(alloff) bar.append(alloff);
   items.push('-', {t: 'Delete room', red: true, f: remove});
   bar.append(menuButton(items, 'room', 'Room actions'));
   app.append(bar);

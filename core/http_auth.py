@@ -295,12 +295,14 @@ app.add_middleware(_WsTokenGuard)
 
 # endpoints whose change lives in settings.json: refused up front while it is unreadable, so the
 # running state never drifts from what a restart would load
-_SETTINGS_WRITERS = ("/api/favorites", "/api/rooms", "/api/tab_order", "/api/tile_sizes", "/api/bindings",
+_SETTINGS_WRITERS = ("/api/favorites", "/api/scenes", "/api/rooms", "/api/tab_order", "/api/tile_sizes", "/api/bindings",
                      "/api/automation", "/api/rules/enable", "/api/rules/delete",
                      "/api/devices/relink", "/api/devices/merge")   # /api/rules/run writes nothing
 
 
 def _writes_settings(path: str) -> bool:
+    if path.startswith("/api/scenes/") and path.endswith("/run"):
+        return False                                    # /api/scenes/{id}/run writes nothing, like /api/rules/run
     if path.startswith(_SETTINGS_WRITERS):
         return True
     # /api/devices/{id}/rename, .../channel/{code}/rename, .../dimrange, .../leftovers

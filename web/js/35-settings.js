@@ -12,6 +12,7 @@ const ST_SUBJECTS = [
   {id: 'devices', group: 'devices', order: 10, icon: 'other', title: 'All devices', expl: 'Every device: where it is, whether it answers; add one', core: true,
    tabs: [{id: 'main', title: 'List'}, {id: 'names', title: 'Names'}, {id: 'forgotten', title: 'Forgotten'}]},
   {id: 'rules', group: 'auto', order: 10, icon: 'switch', title: 'Rules', expl: 'What happens when: buttons, sensors, schedules', core: true},
+  {id: 'scenes', group: 'auto', order: 20, icon: 'play', title: 'Scenes', expl: 'Named lists of channels to switch on or off, one button each on Favourites', core: true, needs: ['GET /api/scenes']},
   {id: 'lang',    group: 'screen', order: 10, icon: 'globe', title: 'Language', expl: 'The language of this screen', core: true},
   {id: 'device',  group: 'screen', order: 20, icon: 'key', title: 'Sign-in', expl: 'Sign-in of this screen and the app shortcut', core: true},
   {id: 'backups', group: 'service', order: 10, icon: 'archive', title: 'Backups', expl: 'Nightly archives of the house\'s settings and data; one now, downloads', core: true, needs: ['GET /api/backups']},
@@ -336,6 +337,12 @@ function stRenderCore(cur, box, tab, quiet){
         <div class="row"><span class="rlabel">${i18n('Rule sentence and check')}<br><span class="bindcaption">${i18n('The automation editor shows the rule in one sentence and a button to check it without saving or running anything. Off: neither is shown. Kept on this screen only.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-rb-preview" ${rbPreviewOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
       </section>
+      <section id="st-scenesbar">
+        <div class="row"><span class="rlabel">${i18n('Scene buttons on Favourites')}<br><span class="bindcaption">${i18n('A row of buttons, one for each scene made in Settings -> Scenes. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-scene-bar" ${sceneBarOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+        <div class="row"><span class="rlabel">${i18n('All lights off in a room')}<br><span class="bindcaption">${i18n('A button in the header of a room that has lights. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-room-alloff" ${allOffOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+      </section>
       <section id="st-guests">
         <div class="row"><span class="rlabel">${i18n('Take entry requests')}<br><span class="bindcaption" id="st-guest-acc-note">${i18n('Off: the guest page says the house takes none, and nobody is notified.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-guest-acc"> <span>${i18n('On')}</span></label></div>
@@ -370,6 +377,7 @@ function stRenderCore(cur, box, tab, quiet){
     if(quiet || tab === 'forgotten') stForgotten(box, quiet);
     return;
   }
+  if(cur.id === 'scenes'){ stScenes(box, quiet); return; }
   if(cur.id === 'rules'){ const sc = el('section'); if(quiet) sc.dataset.stab = 'main'; box.append(sc); renderAutomations(sc); return; }
   box.innerHTML = bodies[cur.id === 'overview' ? 'health' : cur.id] || '';
   if(cur.id === 'plugins'){                                 // its sections are its tabs: the list, what each is, the update
@@ -409,6 +417,10 @@ function stRenderCore(cur, box, tab, quiet){
     if(el) el.onchange = () => localStorage.setItem(key, el.checked ? '1' : '0');
   }
   if(rg) rg.onchange = () => { localStorage.setItem('rules.group', rg.checked ? '1' : '0'); if(typeof rulesRedraw === 'function') rulesRedraw(); };
+  for(const [id, key] of [['#st-scene-bar', 'fav.scenes'], ['#st-room-alloff', 'room.alloff']]){
+    const cb = box.querySelector(id);
+    if(cb) cb.onchange = () => { localStorage.setItem(key, cb.checked ? '1' : '0'); if(typeof render === 'function') render(); };
+  }
   if(cur.id === 'plugins') renderHelper(box.querySelector('#st-helper'), box.querySelector('#st-update'));
   if(cur.id === 'device' && !TOKEN){                       // no token of its own, yet signed in: a proxy signs browsers in
     box.querySelector('#st-front').hidden = false;

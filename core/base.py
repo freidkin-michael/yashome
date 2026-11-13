@@ -68,7 +68,7 @@ if (not SETTINGS_PATH.exists() and not _same_dir(HOUSE, ROOT)
     _load_failed.add("settings")         # HOUSE_DIR names an empty directory while the checkout holds the house
     _SETTINGS_BAD = "HOUSE_DIR is empty but the checkout still holds the house (make move-house moves it)"
     log.error(f"[settings] {_SETTINGS_BAD}; saves DISABLED until fixed")
-_CORE_SECTIONS = {"_version", "names", "channel_names", "channel_dimrange", "bindings", "favorites", "rooms",
+_CORE_SECTIONS = {"_version", "names", "channel_names", "channel_dimrange", "bindings", "favorites", "scenes", "rooms",
                   "tab_order", "tile_sizes", "room_sensors", "serves", "kinds", "automations", "rules_disabled", "house", "aliases"}
 _IN_SETTINGS_FILE = set(_cfg)
 

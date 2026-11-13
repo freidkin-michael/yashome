@@ -137,7 +137,12 @@ CHECK_JS = r"""
       if(!await waitFor('#md [data-ira-sel="remote"]')) hits.push({where: 'ir: tile window', kind: 'error', text: 'no tile window', ctl: ''});
     }]);
   }
-  steps.push(['rooms: + Room', async () => {                     // only in a house with no room: then scrolled to, it is in view
+  steps.push(['settings scenes: a new card', async () => {         // + New scene draws a card (Run, Save...) and saves nothing
+    openSettings('scenes'); await sleep(200);
+    const b = await waitFor('#stx [data-sc="new"]'); if(b) b.click();
+    if(!await waitFor('#stx [data-sc="run"]')) hits.push({where: 'settings scenes: a new card', kind: 'error', text: 'no scene card', ctl: ''});
+  }]);
+  steps.push(['rooms: + Room', async () => {                   // only in a house with no room: then scrolled to, it is in view
     Home.openTab('fav'); await sleep(200);
     const chip = document.getElementById('addroom-chip'), rooms = (await Home.api('/api/rooms')).length;
     if(!!chip === !!rooms) hits.push({where: 'rooms: + Room', kind: 'error', text: chip ? 'a + Room chip in a house with rooms' : 'no + Room chip in a house with no room', ctl: ''});
@@ -246,7 +251,7 @@ CHECK_JS = r"""
   const UNREACHABLE = new Set(['panels.back', 'panels.mac', 'esp.download', 'esp.usb', 'esp.code', 'esp.name', 'esp.bind', 'voiceset.needwake',
     'header.viewlock',    // shown only while View only is on
     'device.roommap',     // a map-set room: the house has no map (test_room_map_ui covers it)
-    'device.ok', 'device.renchan', 'tabs.roommenu',                    // OK after a change; a channel's name; a room tab
+    'device.ok', 'device.renchan', 'tabs.roommenu', 'tabs.alloff',     // OK after a change; a channel's name; a room tab (test_dashboard_js covers All lights off)
     'climate.fan', 'climate.mode', 'climate.more',                     // one or the other by the width: fan and mode behind More on a phone
     'ir.fwpress', 'ir.fwslider', 'ir.fwselect', 'panels.qr']);           // a blaster with its own firmware keys; a launcher address set
   // the core's entries and the plug-ins whose state the sweep's house has (ui_sweep_house/); the others join when it has theirs

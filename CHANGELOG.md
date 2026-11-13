@@ -19,6 +19,10 @@
   N min ago, when it lets go, the energy of each gate). The calibration starts with sitting still, then leaving; thresholds
   come from the measured noise; a threshold at the top of the scale (100) is refused and one under 3 times the noise is
   warned about (the ratio, sit time, leave time and refresh are set in the wizard's Advanced).
+- Scenes: Settings -> Scenes makes named lists of channels to switch on or off (`/api/scenes`); each is a button on
+  Favourites and runs through the normal device control path (a device that is gone or refuses is skipped and named).
+  A room with lights has an "All lights off" button in its header (`POST /api/rooms/{id}/lights_off`). Both can be hidden
+  per screen in Settings -> This screen.
 
 - device window: "Auto-off after" for each switch channel (seconds, 0 = never, up to 7 days; the same timer as the
   Automations tab, the channel's schedule is kept). The field is greyed out while that auto-off rule is switched off

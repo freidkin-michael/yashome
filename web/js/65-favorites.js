@@ -48,6 +48,8 @@ function renderFavorites(app){
   }
   app.append(tb);
   if(!favDeleteMode && !favEditMode) tb.firstElementChild.replaceWith(homeStrip());   // the strip takes the hint's place
+  const sb = !favDeleteMode && !favEditMode && sceneBar();   // one button per scene (Settings -> Scenes)
+  if(sb) app.append(sb);
   if(!FAVORITES.length){
     app.append(el('div','fav-empty',i18n('Empty so far: press the star on a card, or "Pick favourites" here.')));
   }else{

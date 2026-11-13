@@ -79,6 +79,154 @@ def reorder_favorites(body: ReorderBody):
 
 
 # ---------------------------------------------------------------------------
+# Scenes (named lists of on/off channel commands) and a room's "all lights off"
+# ---------------------------------------------------------------------------
+class SceneAction(Body):
+    device: str
+    code: str
+    value: bool
+
+
+class SceneBody(Body):
+    name: str
+    actions: list[SceneAction] = []
+
+
+def _find_scene(sid: str) -> int:
+    for i, s in enumerate(_scenes):
+        if s.get("id") == sid:
+            return i
+    return -1
+
+
+def _scene_clean(body: SceneBody, sid: str) -> dict:
+    if len(body.actions) > SCENE_ACTIONS_MAX:
+        raise HTTPException(400, f"a scene holds at most {SCENE_ACTIONS_MAX} actions")
+    taken = [s["name"] for s in _scenes if s["id"] != sid]
+    seen, acts = set(), []
+    for a in body.actions:
+        cfg = DEVICES.get(a.device)
+        if cfg:                                              # a device that is gone stays: it is skipped at run time
+            ctl = cfg.get("_ctl") or {c.get("code"): c for c in cfg.get("controls") or []}
+            if a.code not in ctl:
+                raise HTTPException(400, f"target has no code '{a.code}'")
+            if ctl[a.code].get("kind") != "switch":
+                raise HTTPException(400, "scenes support only switch channels")
+        if (a.device, a.code) not in seen:                   # one command per channel: the last word would race
+            seen.add((a.device, a.code))
+            acts.append({"device": a.device, "code": a.code, "value": a.value})
+    return {"id": sid, "name": check_name(body.name, "scene", taken=taken, most=40), "actions": acts}
+
+
+@app.get("/api/scenes")
+def get_scenes():
+    with _settings_lock:
+        return copy.deepcopy(_scenes)
+
+
+@app.post("/api/scenes")
+def add_scene(body: SceneBody):
+    with _settings_lock:
+        if len(_scenes) >= SCENE_MAX:
+            raise HTTPException(400, f"at most {SCENE_MAX} scenes")
+        sid = "sc_" + secrets.token_hex(4)
+        entry = _scene_clean(body, sid)
+        _scenes.append(entry)
+        _save_settings()
+    return {"ok": True, "scene": entry}
+
+
+@app.put("/api/scenes/{sid}")
+def put_scene(sid: str, body: SceneBody):
+    with _settings_lock:
+        idx = _find_scene(sid)
+        if idx < 0:
+            raise HTTPException(404, "unknown scene")
+        _scenes[idx] = entry = _scene_clean(body, sid)
+        _save_settings()
+    return {"ok": True, "scene": entry}
+
+
+@app.delete("/api/scenes/{sid}")
+def delete_scene(sid: str):
+    with _settings_lock:
+        idx = _find_scene(sid)
+        if idx < 0:
+            raise HTTPException(404, "unknown scene")
+        removed = _scenes.pop(idx)
+        _save_settings()
+    return {"ok": True, "removed": removed}
+
+
+async def _run_actions(actions: list, source: str) -> dict:
+    """Send each {device, code, value} through control() (the path of a tap on a card), one after the other.
+    A device that is gone or refuses is skipped and named in errors; the rest still go."""
+    sent, errors = 0, []
+    for a in actions:
+        dev, code = a["device"], a["code"]
+        if dev not in DEVICES:
+            errors.append({"device": dev, "code": code, "error": "unknown device"})
+            continue
+        try:
+            await control(dev, ControlBody(code=code, value=a["value"], source=source))
+            sent += 1
+        except HTTPException as e:
+            errors.append({"device": dev, "code": code, "error": str(e.detail)})
+        except Exception as e:                              # noqa: BLE001  one channel must not stop the others
+            errors.append({"device": dev, "code": code, "error": f"{type(e).__name__}: {e}"})
+    return {"ok": not errors, "sent": sent, "errors": errors}
+
+
+@use_route
+@app.post("/api/scenes/{sid}/run")
+async def run_scene(sid: str):
+    with _settings_lock:
+        idx = _find_scene(sid)
+        if idx < 0:
+            raise HTTPException(404, "unknown scene")
+        actions = copy.deepcopy(_scenes[idx]["actions"])
+    return await _run_actions(actions, "scene")
+
+
+_NOT_POWER = ("mute", "muted", "locked", "lock", "listen", "mic")      # an on/off that is not a lamp's power
+
+
+def _is_light(dev_id: str, cfg: dict) -> bool:
+    # the kind the owner chose wins both ways; the category/brightness guess is only for a device without one
+    kind = _kinds.get(dev_id)
+    if kind:
+        return kind in ("Light", "Dimmable light")
+    if cfg.get("category") in ("tv", "media", "climate"):
+        return False
+    return cfg.get("category") == "light" or any(c.get("kind") == "bright" for c in cfg.get("controls") or [])
+
+
+def room_light_actions(rid: str) -> list:
+    """The OFF commands that put out every light serving room rid (the devices its tab shows, served_devices):
+    each power switch of a light device."""
+    with _rooms_lock:
+        known = _find_room(rid) >= 0
+    if not known:
+        raise HTTPException(404, "unknown room")
+    ids = served_devices(rid)
+    out = []
+    for dev in ids:
+        cfg = DEVICES.get(dev)
+        if not cfg or not _is_light(dev, cfg):
+            continue
+        for c in cfg.get("controls") or []:
+            if c.get("kind") == "switch" and not c.get("ro") and not c.get("aux") and c.get("code") not in _NOT_POWER:
+                out.append({"device": dev, "code": c["code"], "value": False})
+    return out
+
+
+@use_route
+@app.post("/api/rooms/{rid}/lights_off")
+async def room_lights_off(rid: str):
+    return await _run_actions(room_light_actions(rid), "room")
+
+
+# ---------------------------------------------------------------------------
 # Rooms (living zones: named device groups; a device may be in many rooms)
 # ---------------------------------------------------------------------------
 class RoomBody(Body):

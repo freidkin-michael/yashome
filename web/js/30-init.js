@@ -119,6 +119,7 @@ async function loadFavorites(){
   FAVORITES = favEffective(HOUSE_FAVORITES, favOwnList(), favOwnOn());
   try{ ROOMS = await api('/api/rooms'); await loadRoomLocks(); }
   catch(e){ ROOMS = []; }
+  await loadScenes();
   try{ TAB_ORDER = await api('/api/tab_order'); }
   catch(e){ TAB_ORDER = {}; }
   try{ TILE_SIZES = await api('/api/tile_sizes'); }

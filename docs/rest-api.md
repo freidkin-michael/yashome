@@ -84,6 +84,12 @@ GET    /api/favorites
 PUT    /api/favorites/{device}/{code}           {alias} -> {ok, favorite}: switch channels only (else 400)
 DELETE /api/favorites/{device}/{code}           -> {ok, removed}
 POST   /api/favorites/reorder                   {order: ["device/code", ...]}
+GET    /api/scenes                              -> [{id, name, actions: [{device, code, value}]}]: a scene is a named list of on/off channel commands (Settings -> Scenes); Favourites shows a button for each
+POST   /api/scenes                              {name, actions?} -> {ok, scene}: at most 30 scenes of 50 actions; a name taken by another scene is 409; an action on a known device must name a switch channel of it (else 400), one on a missing device is kept
+PUT    /api/scenes/{id}                         {name, actions} -> {ok, scene}: replaces the scene (404 unknown; actions checked as in POST)
+DELETE /api/scenes/{id}                         -> {ok, removed}
+POST   /api/scenes/{id}/run                     -> {ok, sent, errors: [{device, code, error}]}: each action goes through the device control path in turn; a device that is gone or refuses is skipped and listed in errors, the rest still go; an empty scene sends nothing
+POST   /api/rooms/{id}/lights_off               -> {ok, sent, errors}: OFF to every power switch of the lights serving the room, the ones its tab shows (the "all lights off" button of the room header)
 GET    /api/rooms                               -> [{id, name, devices, serves, sensors: {temperature|humidity: {pick, order}}}]: devices = those standing in it (the map), serves = those serving it; order = the sources the room's reading is tried in
 GET    /api/rooms/locked                        -> {devices, rooms, hidden}: what a plug-in owns (the map) and the rooms with no tab; a PUT that would move such a device answers 409
 POST   /api/rooms                               {name, devices?} -> {ok, room: {id, name, devices}}: made by the map (a room with no outline yet)

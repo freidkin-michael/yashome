@@ -287,6 +287,12 @@ class Round9(unittest.TestCase):
         self.assertFalse(app._writes_settings("/api/rules/run"))
         self.assertTrue(app._writes_settings("/api/rules/enable"))
 
+    def test_scene_run_is_allowed_where_rules_run_is(self):
+        self.assertFalse(app._writes_settings("/api/scenes/abc/run"))
+        self.assertEqual(app._writes_settings("/api/scenes/abc/run"), app._writes_settings("/api/rules/run"))
+        for p in ("/api/scenes", "/api/scenes/abc"):
+            self.assertTrue(app._writes_settings(p), p)
+
 
 
     def test_rest_control_takes_up_and_down_for_a_dimmer(self):
@@ -515,7 +521,8 @@ class StoreRegistry(unittest.TestCase):
         sample = {"names": {old: "Old"}, "channel_names": {old: {"a": "A"}}, "channel_dimrange": {old: {"b": [1, 9]}},
                   "bindings": {old: {"btn": {"single": {"target": old, "action": "toggle", "code": "state",
                                                         "conditions": [{"device": old}]}}}},
-                  "favorites": [{"device": old, "code": "state"}], "rooms": [{"id": "r", "name": "R", "devices": [old]}],
+                  "favorites": [{"device": old, "code": "state"}],
+                  "scenes": [{"id": "s", "name": "S", "actions": [{"device": old, "code": "state", "value": False}]}], "rooms": [{"id": "r", "name": "R", "devices": [old]}],
                   "tab_order": {"t": [old]}, "tile_sizes": {"t": {old: {"w": 1}}}, "room_sensors": {"r": {"temperature": old + "/temperature"}},
                   "automations": {old + "/state": {"schedule": []}}, "rules_disabled": {f"b|{old}|btn|single"}, "house": {"lang": "en"},
                   "aliases": {old: ["rg_older"]}, "serves": {old: "r"}, "kinds": {old: "Light"}}

@@ -21,7 +21,7 @@
   [
    "rules",
    "Automation",
-   "Rules, History, Watchdog",
+   "Rules, Scenes, History, Watchdog",
    4019495826
   ],
   [
@@ -186,6 +186,14 @@
    "group": "Automation",
    "title": "Rules",
    "expl": "What happens when: buttons, sensors, schedules",
+   "tabs": []
+  },
+  {
+   "id": "scenes",
+   "menu": "rules",
+   "group": "Automation",
+   "title": "Scenes",
+   "expl": "Named lists of channels to switch on or off, one button each on Favourites",
    "tabs": []
   },
   {

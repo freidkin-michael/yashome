@@ -383,6 +383,7 @@ SETTINGS_MENU = [                     # the menu of the shipped plug-ins: id, gr
     ("nfc", "devices", "nfc", "NFC tags", "Tags and cards: what each one starts; add a new one, remove one"),
     ("computers", "devices", "screen", "Computers and servers", "The computers of the house and its servers on them: build, speech, big model, yashGen; which TV each one is"),
     ("rules", "auto", "switch", "Rules", "What happens when: buttons, sensors, schedules"),
+    ("scenes", "auto", "play", "Scenes", "Named lists of channels to switch on or off, one button each on Favourites"),
     ("history", "auto", "clock", "History", "Everything that happened in the house, and who did it"),
     ("watchdog", "auto", "shield", "Watchdog", "The house checks itself: what it puts right, when it forgets a gone device"),
     ("voice", "voice", "mic", "Voice", "Wake word, answers, satellites"),
@@ -393,6 +394,89 @@ SETTINGS_MENU = [                     # the menu of the shipped plug-ins: id, gr
     ("restart", "service", "switch", "Restart", "When something stays stuck: every service of the house started anew"),
     ("fwgen", "service", "chip", "Firmware builder", "Open the yashGen firmware builder"),
 ]
+
+
+SCENE_STUBS = r"""
+const store = {}, localStorage = {getItem: k => k in store ? store[k] : null};
+const calls = [], fails = [];
+let ANSWER = {ok: true, errors: []};
+const i18n = (k, ...a) => k.replace(/\{(\d)\}/g, (_, i) => a[i]), showName = s => s, escapeHtml = s => s;
+const i18nTemplate = s => s.replace(/ is offline: the command would not arrive$/, ' OFFLINE');
+function notifyFail(m){ fails.push(m); }
+async function api(path, opts){ calls.push([path, opts.method]); return ANSWER; }
+function el(tag, cls, html){
+  return {tag, cls, html: html || '', dataset: {}, kids: [], title: '', disabled: false, append(...x){ this.kids.push(...x); }};
+}
+const SW = {kind: 'switch', code: 'state'};
+const BY_ID = {lamp: {name: 'Lamp', category: 'light', controls: [SW]}, dim: {name: 'Dim', controls: [SW, {kind: 'bright'}]},
+               bonly: {name: 'Bright only', category: 'light', controls: [{kind: 'bright', code: 'bright'}]},
+               muted: {name: 'Muted', category: 'light', controls: [{kind: 'switch', code: 'mute'}]},
+               tv: {name: 'TV', category: 'tv', controls: [SW, {kind: 'bright'}]}, plug: {name: 'Plug', controls: [SW]},
+               kplug: {name: 'K plug', category: 'light', kind: 'Smart plug', controls: [SW, {kind: 'bright'}]},
+               krelay: {name: 'K relay', category: 'light', kind: 'Switch or relay', controls: [SW]},
+               klight: {name: 'K light', category: 'switch', kind: 'Light', controls: [SW]}};
+let SCENES = [];
+"""
+
+SCENE_SCENARIOS = r"""
+(async () => {
+  const out = {};
+  const lit = {id: 'h', name: 'Hall', devices: ['plug', 'lamp']}, dark = {id: 'k', name: 'Kitchen', devices: ['tv', 'plug', 'gone']};
+  const b = roomAllOffButton(lit);
+  out.lit = b && [b.dataset.tb, b.html, b.title];
+  out.dark = roomAllOffButton(dark);
+  out.dim = roomHasLights({devices: ['dim']});
+  out.kinds = [roomHasLights({devices: ['kplug']}), roomHasLights({devices: ['krelay']}), roomHasLights({devices: ['klight']}),
+               roomAllOffButton({id: 'p', name: 'Plugs', devices: ['kplug', 'krelay']})];
+  out.no_power = roomHasLights({devices: ['bonly', 'muted']});
+  out.serves = [roomHasLights({devices: ['plug'], serves: ['lamp']}), roomHasLights({devices: ['lamp'], serves: ['plug']})];
+  b.onclick(); await new Promise(r => setTimeout(r, 0));
+  out.alloff_call = calls.slice();
+  ANSWER = {ok: false, errors: [{device: 'lamp', code: 'state', error: 'Lamp is offline: the command would not arrive'}]};
+  b.onclick(); await new Promise(r => setTimeout(r, 0));
+  out.room_fail = fails.slice(); fails.length = 0; calls.length = 0;
+  store['room.alloff'] = '0'; out.alloff_hidden = roomAllOffButton(lit);
+  out.no_scenes = sceneBar();
+  SCENES = [{id: 's1', name: 'Evening', actions: []}, {id: 's2', name: 'Night', actions: []}];
+  const bar = sceneBar();
+  out.bar = bar.kids.map(k => [k.dataset.scene, k.html]);
+  calls.length = 0; ANSWER = {ok: false, errors: [{device: 'gone', code: 'power', error: 'unknown device'}]};
+  bar.kids[1].onclick(); await new Promise(r => setTimeout(r, 0));
+  out.run_call = calls.slice(); out.fails = fails.slice();
+  store['fav.scenes'] = '0'; out.bar_hidden = sceneBar();
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+class SceneButtons(unittest.TestCase):
+    """All lights off shows in a room with a light only; one Favourites button per scene; both hide by their switch on this screen."""
+    def test_the_all_off_button_and_the_scene_bar(self):
+        node = _node()
+        if not node:
+            self.skipTest("no node")
+        funcs = "\n".join(re.search(r, PAGE, re.S | re.M).group(0) for r in (
+            r"^const sceneBarOn = .*?;$", r"^const allOffOn = .*?;$", r"^function sceneFailText\(.*?^}", r"^async function runScene\(.*?^}",
+            r"^function sceneBar\(.*?^}", r"^const roomServes = .*?;$", r"^const SCENE_FAIL = .*?;$", r"^const NOT_POWER = .*?;$",
+            r"^const lightPower = .*?;$", r"^const isLightDev = .*?;$", r"^function roomHasLights\(.*?^}",
+            r"^async function roomLightsOff\(.*?^}", r"^function roomAllOffButton\(.*?^}"))
+        r = subprocess.run([node, "-e", SCENE_STUBS + funcs + "\n" + SCENE_SCENARIOS], capture_output=True, text=True, timeout=40)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        o = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertEqual(o["lit"], ["lights-off", "All lights off", "Turn off every light in this room"])
+        self.assertIsNone(o["dark"])                                         # a TV with a brightness, a plug, a gone id: no light
+        self.assertTrue(o["dim"])
+        self.assertEqual(o["kinds"], [False, False, True, None])             # the owner's kind wins over category and brightness
+        self.assertFalse(o["no_power"])                                      # no power switch the server would send OFF to
+        self.assertEqual(o["serves"], [True, False])                         # the devices the tab shows, not where they stand
+        self.assertEqual(o["alloff_call"], [["/api/rooms/h/lights_off", "POST"]])
+        self.assertEqual(o["room_fail"], ['All lights off in "Hall": Lamp: Lamp OFFLINE'])
+        self.assertIsNone(o["alloff_hidden"])
+        self.assertIsNone(o["no_scenes"])
+        self.assertEqual(o["bar"], [["s1", "Evening"], ["s2", "Night"]])
+        self.assertEqual(o["run_call"], [["/api/scenes/s2/run", "POST"]])
+        self.assertEqual(o["fails"], ['Scene "Night": gone: unknown device'])
+        self.assertIsNone(o["bar_hidden"])
 
 
 class RoomTabsServe(unittest.TestCase):
