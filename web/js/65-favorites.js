@@ -1,5 +1,12 @@
 // The first screen's strip: who is home (the family and presence devices) and each room with its temperature
 // a favourite's label as drawn: the name it was given, or "device \u00b7 channel" (the picker's): each part on its own, the stored one stays
+// the room caption under a favourite card: on unless this screen switched it off (Settings -> This screen)
+const favRoomOn = () => localStorage.getItem('fav.room') !== '0';
+function favRoomText(deviceId){
+  if(!favRoomOn()) return '';
+  const r = ROOMS.find(x => (x.devices || []).includes(deviceId));
+  return r && r.name ? showName(r.name) : '';
+}
 const favShown = a => (a || '').split(' \u00b7 ').map(showName).join(' \u00b7 ');
 function homeStripHtml(){
   const people = DEVICES.filter(d => d.transport === 'family' && String(d.id).startsWith('person_'))
@@ -107,6 +114,8 @@ function favCard(f){
 
   const alias = el('div','alias', devIcon(d) + escapeHtml(favShown(f.alias)));
   c.append(alias);
+  const room = favRoomText(f.device);
+  if(room) c.append(el('div', 'favroom', escapeHtml(room)));
 
   const dot = el('div','bigdot');
   dot.id = `favdot_${f.device}_${f.code}`;

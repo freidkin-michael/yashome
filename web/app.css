@@ -209,7 +209,7 @@
   .grid.packed > .card{align-self:start}   /* the span only reserves room: a card is never stretched past its content */
   .grid.compact{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
   .grid.compact .card{min-height:0;padding:10px 12px;gap:6px}
-  .grid.compact .card .name{font-size:14px}
+  .grid.compact .card .name{font-size:14px;overflow-wrap:anywhere;hyphens:auto}
   .grid.compact .info .meta{display:none}
   .grid.compact .dot{width:34px;height:34px;font-size:12px}
   .grid.compact .dotlabel{font-size:11px}
@@ -388,6 +388,7 @@
   .fav-card .bigdot .dottemp{font-weight:700;font-size:15px;color:var(--txt)} .fav-card.on .bigdot .dottemp{color:#1a1500}
   @media (min-width:600px){.fav-card .bigdot .dottemp{font-size:20px}}
   .fav-card.on .favstate{color:var(--on)}
+  .fav-card .favroom{font-size:10.5px;color:var(--dim);line-height:1.1;margin-top:-4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%}
   .fav-card .alias{font-size:11.5px;font-weight:600;line-height:1.15;
                    word-break:break-word;hyphens:auto;width:100%}
   @media (min-width:420px){.fav-card .alias{font-size:13px}}
@@ -447,6 +448,12 @@
   .rule-card{background:var(--card);border:1px solid var(--line);border-radius:14px;
              padding:12px 14px;margin-bottom:10px;display:flex;gap:12px;align-items:flex-start}
   .rule-card.off{opacity:.5}
+  .auto-filter{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+  .auto-filter select{flex:1 1 140px;min-width:0}
+  .rule-group{border:1px solid var(--line);border-radius:14px;padding:4px 10px;margin-bottom:10px}
+  .rule-group>summary{cursor:pointer;padding:8px 2px;font-weight:650;display:flex;gap:8px;align-items:baseline}
+  .rule-group .rg-n{color:var(--dim);font-weight:400;font-size:13px}
+  .rule-group .rule-card{margin-bottom:8px}
   .rule-main{flex:1;min-width:0;cursor:pointer}
   .rule-title{font-weight:650;font-size:15px;margin-bottom:6px;overflow-wrap:anywhere}
   .rule-flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px}
@@ -531,6 +538,7 @@
   #md .closebtn, #md .okbtn, #md [data-x="close"], #md [data-w="close"], #md [data-a="close"]{display:none!important}
   /* a plug-in's dialog puts its content straight into the frame: that content scrolls, the footer stays in sight */
   #md > :not(.head):not(.body):not(.mfoot){flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  #md > :not(.head):not(.body):not(.mfoot)::after{content:"";display:block;height:14px}   /* the last control clears the footer line */
   .modal .mfoot{flex:none;display:flex;justify-content:flex-end;gap:8px;padding:12px 22px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
   .modal .mfoot .dlg-btn{min-width:96px;min-height:44px}
   .modal select{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 12px;font:inherit;font-size:15px;max-width:100%}
@@ -651,6 +659,9 @@
            background:var(--card);border:1px solid var(--line);color:var(--txt);cursor:pointer}
   /* help: the header "?" dragged over a control (green on one that has a hint), its popover, the sheet, the pulse of "Show" */
   #helpbtn{touch-action:none}
+  #viewlock{font:inherit;font-size:20px;height:44px;width:44px;padding:0;border-radius:14px;flex:none;background:var(--card);border:1px solid var(--line);color:var(--txt);cursor:pointer}
+  #viewlock[hidden]{display:none}
+  body.viewonly #add-device-btn,body.viewonly [data-tb="order"],body.viewonly #fav-edit,body.viewonly #fav-del{display:none}
   #helpbtn.hq-wiggle{animation:hqwiggle .5s ease-in-out 3}
   @keyframes hqwiggle{25%{transform:rotate(-16deg)}75%{transform:rotate(16deg)}}
   .hq-drag{position:fixed;z-index:calc(var(--z-help) + 2);width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;display:flex;align-items:center;

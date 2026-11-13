@@ -37,6 +37,16 @@ const HELP = [
    text: namesFollow() ? 'The words of the dashboard and the names of this flat change; a name a guest typed stays.' : 'Only the dashboard\'s own words change; the names of devices and rooms stay.'},
   {id: 'settings.guest.accept', screen: 'settings:device', sel: '#st-guest-acc', at: 'label', title: 'Take entry requests',
    text: 'Off: nobody can even ask to come in from /guest, and no notice reaches your phone. More than 10 requests in an hour pause them by themselves for an hour.'},
+  {id: 'settings.favroom', screen: 'settings:device', sel: '#st-fav-room', at: 'label', title: 'Room under favourite cards',
+   text: 'Shows the room\'s name in small print under each card on Favourites. Off: the cards show only the name.'},
+  {id: 'settings.viewonly', screen: 'settings:device', sel: '#st-view-only', at: 'label', title: 'View only',
+   text: 'Hides Order, Remove cards, Add device and the set-up tabs on this screen; a lock in the header shows them again. Only a screen mode, not a password: anyone can switch it off here. Kept on this screen only.'},
+  {id: 'header.viewlock', screen: 'header', sel: '#viewlock', title: 'Lock',
+   text: 'View only is on: tap to show the set-up controls, tap again to hide them.'},
+  {id: 'settings.rulegroup', screen: 'settings:device', sel: '#st-rule-group', at: 'label', title: 'Group rules by device',
+   text: 'Rules of one device (the buttons of a remote, the on and off of a presence sensor) form one block on Automations. Off: a flat list.'},
+  {id: 'auto.filter', screen: 'tab:auto', sel: '.auto-filter', title: 'Filter the rules',
+   text: 'Show only the rules of one room, one device or one type.'},
   {id: 'settings.connect.code', screen: 'settings:device', sel: '#st-signin', at: 'label', title: 'Show code',
    text: 'A one-time code for the dashboard in another browser: type it on its sign-in card within 5 minutes.'},
   {id: 'settings.backups.now', screen: 'settings:backups', sel: '#bk-now', title: 'Back up now',
@@ -165,6 +175,11 @@ function helpDrag(){
     setTimeout(() => { if(document.body.classList.contains('stx-open')) return; btn.classList.add('hq-wiggle'); helpPop(btn, {id: 'help.tip', title: 'Help', text: 'Tap it for all the hints. Drag it onto anything to see what that is.'}); }, 1200);
   }
 }
+// where the pop-up's top goes: under the button, but never over the navigation tabs (below them); above if it does not fit
+function helpPopTop(r, h, vh, navBottom){
+  const under = Math.max(r.bottom + 6, navBottom > r.bottom ? navBottom + 6 : 0);
+  return under + h > vh - 8 ? Math.max(8, r.top - h - 6) : under;
+}
 function helpPopClose(){ document.querySelectorAll('.hq-pop').forEach(p => p.remove()); }
 function helpPop(btn, e){
   const was = document.querySelector('.hq-pop');
@@ -178,7 +193,8 @@ function helpPop(btn, e){
   document.body.append(p);
   const r = btn.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
   p.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
-  p.style.top = (r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
+  const nav = document.querySelector('.navblock'), navB = nav ? nav.getBoundingClientRect().bottom : 0;
+  p.style.top = helpPopTop(r, h, innerHeight, navB) + 'px';
   p.querySelector('.hq-more').focus();
 }
 document.addEventListener('click', ev => { if(!ev.target.closest('.hq-pop,#helpbtn')) helpPopClose(); });

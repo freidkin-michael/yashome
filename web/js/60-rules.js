@@ -179,6 +179,68 @@ function rulesRedraw(){
   if(activeTab === 'auto') renderAutomations($('#app'), true);
   RULE_WATCH.forEach(f => { try { f(); } catch(e){ console.warn(e); } });
 }
+// filter of the list (room / device / kind) and grouping of one device's rules into an expandable block
+const RULE_FILTER = {room: '', device: '', kind: ''};
+const RULE_OPEN = new Set();
+const RG_DOT = String.fromCharCode(183);
+const rulesGroupOn = () => localStorage.getItem('rules.group') !== '0';
+function ruleDeviceIds(r){
+  const ids = [];
+  for(const x of (r.when || []).concat(r.conditions || [], r.then || [])) if(x && x.device && !ids.includes(x.device)) ids.push(x.device);
+  return ids;
+}
+// roomOf: device id -> room name ('' when none)
+function ruleMatches(r, f, roomOf){
+  if(f.kind && r.kind !== f.kind) return false;
+  const ids = ruleDeviceIds(r);
+  if(f.device && !ids.includes(f.device)) return false;
+  if(f.room && !ids.some(id => roomOf(id) === f.room)) return false;
+  return true;
+}
+// the device a rule belongs to: what triggers it, else what it drives
+function ruleOwner(r){
+  const w = (r.when || [])[0] || {}, t = (r.then || [])[0] || {};
+  return r.kind === 'binding' ? (w.device || '') : (t.device || '');
+}
+// -> [{device, rules}]: 2+ rules of one device make a group (in order of first appearance); the rest stand alone
+function ruleGroups(list, on){
+  if(!on) return list.map(r => ({device: '', rules: [r]}));
+  const by = new Map();
+  for(const r of list){ const k = ruleOwner(r); if(k){ if(!by.has(k)) by.set(k, []); by.get(k).push(r); } }
+  const out = [], done = new Set();
+  for(const r of list){
+    const k = ruleOwner(r);
+    if(k && by.get(k).length > 1){ if(!done.has(k)){ done.add(k); out.push({device: k, rules: by.get(k)}); } }
+    else out.push({device: '', rules: [r]});
+  }
+  return out;
+}
+const ruleRoomOf = id => servedRoomOf(id) || roomNameOf(id);
+function ruleFilterBar(){
+  const ids = [], rooms = [];
+  for(const r of RULES) for(const id of ruleDeviceIds(r)){ if(!ids.includes(id)) ids.push(id); const n = ruleRoomOf(id); if(n && !rooms.includes(n)) rooms.push(n); }
+  // a choice that no rule has any more would be hidden by the select: drop it
+  if(RULE_FILTER.device && !ids.includes(RULE_FILTER.device)) RULE_FILTER.device = '';
+  if(RULE_FILTER.room && !rooms.includes(RULE_FILTER.room)) RULE_FILTER.room = '';
+  const dn = id => showName((BY_ID[id] || {}).name || id);
+  const bar = el('div', 'auto-filter');
+  const sel = (key, label, pairs) => `<select data-rf="${key}" aria-label="${escapeHtml(label)}">${optsHtml([['', label]].concat(pairs), RULE_FILTER[key])}</select>`;
+  bar.innerHTML = sel('room', i18n('All rooms'), rooms.sort().map(n => [n, showName(n)])) +
+    sel('device', i18n('All devices'), ids.map(id => [id, dn(id)]).sort((a, b) => a[1].localeCompare(b[1]))) +
+    sel('kind', i18n('All types'), [['binding', i18n('trigger')], ['schedule', i18n('schedule')], ['inching', i18n('auto-off')]]);
+  bar.querySelectorAll('select').forEach(s => { s.onchange = () => { RULE_FILTER[s.dataset.rf] = s.value; rulesRedraw(); }; });
+  return bar;
+}
+function ruleGroupBlock(g){
+  const d = el('details', 'rule-group');
+  const on = g.rules.filter(r => r.enabled).length;
+  const nm = showName((BY_ID[g.device] || {}).name || ((g.rules[0].when || [])[0] || {}).device_name || g.device);
+  d.append(el('summary', '', `<span class="rg-name">${escapeHtml(nm)}</span> <span class="rg-n">${g.rules.length} ${i18nPlural('rule', g.rules.length)}${on < g.rules.length ? ' ' + RG_DOT + ' ' + on + ' ' + i18n('on') : ''}</span>`));
+  for(const r of g.rules) d.append(ruleCard(r));
+  d.open = RULE_OPEN.has(g.device);
+  d.ontoggle = () => { if(d.open) RULE_OPEN.add(g.device); else RULE_OPEN.delete(g.device); };
+  return d;
+}
 async function renderAutomations(app, keepScroll){
   const y = window.scrollY;
   if(!keepScroll) app.innerHTML = '<div class="skeleton">' + i18n('Loading\u2026') + '</div>';
@@ -198,7 +260,10 @@ async function renderAutomations(app, keepScroll){
       i18n('No automations yet.') + '<br>' + i18n('Press "+ New rule" to create the first one:') + '<br>'+
       '<i>' + i18n('when something happened \u2192 (if a condition holds) \u2192 do an action.') + '</i>'));
   } else {
-    for(const r of RULES) wrap.append(ruleCard(r));
+    wrap.append(ruleFilterBar());
+    const shown = RULES.filter(r => ruleMatches(r, RULE_FILTER, ruleRoomOf));
+    if(!shown.length) wrap.append(el('div', 'auto-empty', i18n('No rules match the filter.')));
+    for(const g of ruleGroups(shown, rulesGroupOn())) wrap.append(g.device ? ruleGroupBlock(g) : ruleCard(g.rules[0]));
   }
   app.innerHTML = ''; app.append(wrap);
   // inside this copy: the main view may show the same page with the same ids

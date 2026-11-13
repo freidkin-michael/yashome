@@ -49,10 +49,11 @@
         <select class="askin" data-h="room" style="width:auto;flex:1 1 130px"><option value="">${esc(i18n('All rooms'))}</option>${rooms.map(r => `<option value="${esc(r)}">${esc(showName(r))}</option>`).join('')}</select>
         <select class="askin" data-h="device" style="width:auto;flex:1 1 160px"><option value="">${esc(i18n('All devices'))}</option>${devs.map(d => `<option value="${esc(d.id)}">${esc(showName(d.name))}</option>`).join('')}</select>
         <input class="askin" data-h="q" placeholder="${esc(i18n('Search'))}" style="width:auto;flex:2 1 160px">
-        <label class="bindcaption">${esc(i18n('From'))} <input class="askin" type="datetime-local" data-h="since" style="width:auto"></label>
-        <label class="bindcaption">${esc(i18n('To'))} <input class="askin" type="datetime-local" data-h="until" style="width:auto"></label>
+        <span data-h="range" style="display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%;align-items:center">
+        <label class="bindcaption" style="flex:1 1 220px;display:flex;gap:6px;align-items:center">${esc(i18n('From'))} <input class="askin" type="datetime-local" data-h="since" style="width:auto;flex:1 1 150px;min-width:0"></label>
+        <label class="bindcaption" style="flex:1 1 220px;display:flex;gap:6px;align-items:center">${esc(i18n('To'))} <input class="askin" type="datetime-local" data-h="until" style="width:auto;flex:1 1 150px;min-width:0"></label></span>
       </div>
-      <div data-h="list" style="max-height:56vh;overflow:auto;border-top:1px solid var(--line)"></div>
+      <div data-h="list" style="${into ? 'max-height:56vh;overflow:auto;' : ''}border-top:1px solid var(--line)"></div>
       <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="dlg-btn" data-h="more" style="display:none">${esc(i18n('Show more'))}</button>
         <span style="flex:1"></span><button class="dlg-btn" data-h="erase" style="color:#e5484d;border-color:#e5484d">${esc(i18n('Erase...'))}</button></div>
       <div data-h="sure" class="bindcaption" style="display:none;margin-top:8px"></div></div>`;

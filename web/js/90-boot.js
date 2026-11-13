@@ -12,7 +12,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
   };
 })();
 
-Object.assign(window, {Home, HomePlugins, closeModal, logout, modalOk, openHelp, openRoomSensors, openSettings, setLang});
+Object.assign(window, {Home, HomePlugins, closeModal, logout, modalOk, openHelp, openRoomSensors, openSettings, setLang, viewToggleLock});
 let _initDone = false;
 init().catch(e=>{
   if(e.message === '401') return;                    // the sign-in card is on screen

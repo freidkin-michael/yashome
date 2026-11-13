@@ -92,7 +92,7 @@ function card(d){
   for(const s of C.switches.filter(x=>x.card_toggle)){
     const trow=el('div','brightrow'); trow.onclick=ev=>ev.stopPropagation();
     const lbl=el('span','brlbl'); lbl.style.cssText='font-size:12px;opacity:.75;flex:1'; lbl.textContent=s.label||s.code;
-    const tg=el('div','toggle' + toggleGlyph(s.code)); tg.id=`sw_${d.id}_${s.code}`;
+    const tg=el('div','toggle'); tg.id=`sw_${d.id}_${s.code}`;
     if(isOn(d.id,s.code)) tg.classList.add('on');
     const stw=el('span','tgstate'); stw.id=`tgst_${d.id}_${s.code}`; paintStateWord(stw, isOn(d.id,s.code));
     tg.onclick=ev=>{ ev.stopPropagation(); const nv=!switchOn(d.id,s.code); sendControl(d.id,s.code,nv); tg.classList.toggle('on',nv); paintStateWord(stw,nv); autoVis(d); };

@@ -254,6 +254,6 @@ function allTabs(){
     });
   }
   out.push(...todo);
-  return out.filter(t => !t.plugin || !t.plugin.visible || HomePlugins.safe(t.plugin.visible));
+  return out.filter(t => viewTabShown(t.id) && (!t.plugin || !t.plugin.visible || HomePlugins.safe(t.plugin.visible)));
 }
 

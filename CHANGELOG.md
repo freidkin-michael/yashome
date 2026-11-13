@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- View only: Settings -> This screen switch (kept on this screen only, not a password) hides Order, Remove cards,
+  Add device and the Panels, IR, Automations and Buttons tabs; a lock in the header shows them again until reload.
+- Automations: filter the rules by room, device or type, and rules of one device (the buttons of a remote, the on and
+  off of a presence sensor) fold into one expandable block. Settings -> This device -> "Group rules by device" turns it off.
+
 - device window: "Auto-off after" for each switch channel (seconds, 0 = never, up to 7 days; the same timer as the
   Automations tab, the channel's schedule is kept). The field is greyed out while that auto-off rule is switched off
   on the Automations tab.

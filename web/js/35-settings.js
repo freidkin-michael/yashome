@@ -302,6 +302,18 @@ function stRenderCore(cur, box, tab, quiet){
         <div class="row" id="st-code-row"><span class="rlabel">${i18n('Another browser')}<br><span class="bindcaption">${i18n('A one-time code for the dashboard in another browser of this network (5 minutes). A phone app joins on Family, a tablet panel on Panels.')}</span></span>
           <button class="dlg-btn" id="st-signin">${i18n('Show code')}</button></div><div id="st-signin-out"></div>
       </section>
+      <section id="st-favroom">
+        <div class="row"><span class="rlabel">${i18n('Room under favourite cards')}<br><span class="bindcaption">${i18n('A small line with the room name under each card on Favourites. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-fav-room" ${favRoomOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+      </section>
+      <section id="st-viewonly">
+        <div class="row"><span class="rlabel">${i18n('View only')}<br><span class="bindcaption">${i18n('Hides Order, Remove cards, Add device and the set-up tabs on this screen; a lock in the header shows them again. Only a screen mode, not a password: anyone can switch it off here. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-view-only" ${viewOnlyOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+      </section>
+      <section id="st-rulegroup">
+        <div class="row"><span class="rlabel">${i18n('Group rules by device')}<br><span class="bindcaption">${i18n('Rules of one device (the buttons of a remote, the on and off of a presence sensor) form one block on Automations. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-rule-group" ${rulesGroupOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+      </section>
       <section id="st-guests">
         <div class="row"><span class="rlabel">${i18n('Take entry requests')}<br><span class="bindcaption" id="st-guest-acc-note">${i18n('Off: the guest page says the house takes none, and nobody is notified.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-guest-acc"> <span>${i18n('On')}</span></label></div>
@@ -359,6 +371,12 @@ function stRenderCore(cur, box, tab, quiet){
     } else
     if(ib && ib.dataset.ready && ir){ ir.hidden = false; if(no) no.hidden = true; box.querySelector('#st-install').onclick = () => ib.click(); }
   }
+  const fr = box.querySelector('#st-fav-room');
+  if(fr) fr.onchange = () => { localStorage.setItem('fav.room', fr.checked ? '1' : '0'); if(typeof render === 'function') render(); };
+  const vo = box.querySelector('#st-view-only');
+  if(vo) vo.onchange = () => { localStorage.setItem('view.only', vo.checked ? '1' : '0'); viewUnlocked = false; applyViewMode(); renderTabs(); if(typeof render === 'function') render(); };
+  const rg = box.querySelector('#st-rule-group');
+  if(rg) rg.onchange = () => { localStorage.setItem('rules.group', rg.checked ? '1' : '0'); if(typeof rulesRedraw === 'function') rulesRedraw(); };
   if(cur.id === 'plugins') renderHelper(box.querySelector('#st-helper'), box.querySelector('#st-update'));
   if(cur.id === 'device' && !TOKEN){                       // no token of its own, yet signed in: a proxy signs browsers in
     box.querySelector('#st-front').hidden = false;

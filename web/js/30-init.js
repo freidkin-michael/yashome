@@ -95,6 +95,7 @@ async function init(){
     if(e.target.id === 'bd') closeModal();
   };
   document.getElementById('add-device-btn').onclick = openAddDevice;
+  applyViewMode();
   if(TOKEN.startsWith('yg_')){                               // a guest browser: no setting-up controls, its time in the header
     document.body.classList.add('guest');
     const until = +localStorage.getItem('hs_guest_until') || 0, conn = document.getElementById('conn');

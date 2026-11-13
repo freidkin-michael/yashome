@@ -10,6 +10,26 @@ const TABS = [
 ];
 let activeTab = sessionStorage.getItem('home.tab') || 'fav';   // this session's last tab, else favourites
 function rememberTab(id){ localStorage.setItem('home.tab', id); sessionStorage.setItem('home.tab', id); }
+// View only: a UI mode kept on this screen (not access control). While it holds, Order, Remove cards,
+// Add device and the set-up tabs are hidden; the lock button in the header opens them until the page reloads.
+const VIEW_HIDE_TABS = ['p:panels', 'p:ir', 'auto', 'button'];
+const viewOnlyOn = () => localStorage.getItem('view.only') === '1';
+let viewUnlocked = false;
+const viewLocked = () => viewOnlyOn() && !viewUnlocked;
+const viewTabShown = id => !(viewLocked() && VIEW_HIDE_TABS.includes(id));
+function applyViewMode(){
+  const lk = viewLocked(), btn = document.getElementById('viewlock');
+  document.body.classList.toggle('viewonly', lk);
+  if(btn){
+    btn.hidden = !viewOnlyOn();
+    btn.innerHTML = icon(lk ? 'lock' : 'pen', 22);
+    btn.title = i18n(lk ? 'View only: tap to show the set-up controls' : 'Set-up controls shown: tap to lock');
+    btn.setAttribute('aria-label', btn.title);
+  }
+  if(lk){ gridEditMode = false; favEditMode = false; favDeleteMode = false; }
+  if(lk && !viewTabShown(activeTab)){ activeTab = 'fav'; rememberTab('fav'); }
+}
+function viewToggleLock(){ viewUnlocked = !viewUnlocked; applyViewMode(); renderTabs(); render(); }
 let FAVORITES = [];   // [{device, code, alias}]
 let ROOM_HIDDEN = [];   // rooms kept only because something names them: no tab
 let ROOM_ZONED = [];   // rooms that are zones of the map: hidden from the tabs while empty

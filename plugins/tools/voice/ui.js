@@ -39,6 +39,12 @@
   }
 
 
+  // the newest line in sight: the log and every box up to the dialog frame that overflows are scrolled to the end,
+  // so whichever of them really scrolls (the dialog's content, or the log on its own) shows it
+  function toNewest(el, stop){
+    for(let e = el; e; e = e === stop ? null : e.parentElement){ if(e.scrollHeight > e.clientHeight) e.scrollTop = e.scrollHeight; }
+  }
+
   // "Ask the house": a typed phrase takes the road of a spoken one after recognition; a guess or a risky device asks Yes / No first
   async function askHouse(text){
     let sats = [];
@@ -53,7 +59,7 @@
     Home.openModal(`<div style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box;max-width:100%">
       <div style="display:flex;align-items:center;justify-content:space-between"><h2 style="margin:0">${esc(i18n('Ask the house'))}</h2>
         <button class="dlg-btn" data-a="close" aria-label="${esc(i18n('Close'))}" style="font-size:20px;line-height:1;padding:4px 12px">&times;</button></div>
-      <div data-a="log" class="asklog" style="display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow-y:auto;padding:2px"></div>
+      <div data-a="log" class="asklog" style="display:flex;flex-direction:column;gap:8px;padding:2px"></div>
       <div data-a="yn" style="display:none;gap:8px"><button class="dlg-btn primary" data-a="yes">${esc(i18n('Yes'))}</button><button class="dlg-btn" data-a="no">${esc(i18n('No'))}</button></div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><label style="display:flex;align-items:center;gap:6px;font-size:14px"><input type="checkbox" data-a="speak"> ${esc(i18n('Say the answer aloud'))}</label>
         <span data-a="where" style="display:none;align-items:center;gap:6px;font-size:14px">${esc(i18n('Where to answer'))}
@@ -72,7 +78,7 @@
       if(badge){ const s = document.createElement('div'); s.style.cssText = 'font-size:11px;opacity:.75;margin-bottom:2px'; s.textContent = badge; d.append(s); }
       if(tip) d.title = tip;
       const t = document.createElement('span'); t.textContent = text; d.append(t);
-      q('log').append(d); q('log').scrollTop = q('log').scrollHeight;
+      q('log').append(d); toNewest(q('log'), md);
       return t;
     };
     // the model said it is no command: a chat answer, streamed; it cannot act, and a small "i" by the bubble says so
@@ -88,7 +94,7 @@
         if(!r.ok) throw new Error(i18n('The model is not available now'));
         const rd = r.body.getReader(), dec = new TextDecoder();
         for(;;){ const {done, value} = await rd.read(); if(done) break; if(first){ out.textContent = ''; first = false; }
-          out.textContent += dec.decode(value, {stream: true}); q('log').scrollTop = q('log').scrollHeight; }
+          out.textContent += dec.decode(value, {stream: true}); toNewest(q('log'), md); }
         if(first) out.textContent = i18n('The model did not answer.');
         history.push({role: 'user', content: text}, {role: 'assistant', content: out.textContent});
         history.splice(0, Math.max(0, history.length - 6));
