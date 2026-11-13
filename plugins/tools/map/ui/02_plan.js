@@ -1,3 +1,31 @@
+    // ---- where a name may lie: pure geometry on screen rectangles {l, t, r, b} ----
+    const rectHit = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+    const ptIn = (pts, x, y) => {                                              // pts: [{x, y}] in the same units as the point
+      let inside = false;
+      for(let i = 0, j = pts.length - 1; i < pts.length; j = i++)
+        if((pts[i].y > y) !== (pts[j].y > y) && x < (pts[j].x - pts[i].x) * (y - pts[i].y) / ((pts[j].y - pts[i].y) || 1e-12) + pts[i].x) inside = !inside;
+      return inside;
+    };
+    // a rectangle is inside an outline when its corners and the middles of its sides are (a name never crosses a wall)
+    const rectInPoly = (r, pts) => {
+      if(!pts || pts.length < 3) return true;
+      const mx = (r.l + r.r) / 2, my = (r.t + r.b) / 2;
+      return [[r.l, r.t], [r.r, r.t], [r.l, r.b], [r.r, r.b], [mx, r.t], [mx, r.b], [r.l, my], [r.r, my]].every(([x, y]) => ptIn(pts, x, y));
+    };
+    // a spot is busy when it leaves the pane, the room's outline, or lies on a block or an earlier name
+    const labelBusy = (r, room, blocks, taken, bounds) => (bounds && (r.l < bounds.l || r.r > bounds.r || r.t < bounds.t || r.b > bounds.b))
+      || !rectInPoly(r, room) || blocks.some(b => rectHit(r, b)) || taken.some(t => rectHit(r, t));
+    // the first candidate {rect, ...} on free ground; verify(c) may refuse it after a closer look (the name as drawn)
+    function labelFit(cands, room, blocks, taken, bounds, verify){
+      return cands.find(c => !labelBusy(c.rect, room, blocks, taken, bounds) && (!verify || verify(c))) || null;
+    }
+    // the longest start of a name (with ... for the rest) that still fits; fits(text) -> bool, true for shorter if for longer
+    function shortenName(full, fits){
+      const cut = n => full.slice(0, n).trimEnd() + '...';
+      let lo = 4, hi = full.length - 1, best = null;
+      while(lo <= hi){ const n = (lo + hi) >> 1; if(fits(cut(n))){ best = cut(n); lo = n + 1; } else hi = n - 1; }
+      return best;
+    }
     // ---- the plan ----
     async function loadImage(){                           // the frame on a grid; the plan of the flat (the underlay) under the zones while it is shown
       const p = plan();
@@ -184,41 +212,57 @@
                      ['above-right', (r, w, h, g) => ({l: r.r - 4, t: r.t - g - h, r: r.r - 4 + w, b: r.t - g}), 'left:calc(100% - 4px);right:auto;top:auto;bottom:calc(100% + 2px);transform:none'],
                      ['above-left', (r, w, h, g) => ({l: r.l + 4 - w, t: r.t - g - h, r: r.l + 4, b: r.t - g}), 'left:auto;right:calc(100% - 4px);top:auto;bottom:calc(100% + 2px);transform:none']];
       const order = items.slice().sort((a, b) => (standalone(b) ? 1 : 0) - (standalone(a) ? 1 : 0) || a.y - b.y);
+      const later = [];
       for(const it of order){
         const el = icons.querySelector(`[data-id="${CSS.escape(it.id)}"]`), mn = el && el.querySelector('.mn');
         if(!mn) continue;
         if(!mn.dataset.base) mn.dataset.base = mn.style.cssText;                       // the template's own position (below the icon)
-        mn.style.cssText = mn.dataset.base;
+        mn.style.cssText = mn.dataset.base; mn.removeAttribute('title');
         if(mn.dataset.full) mn.textContent = mn.dataset.full;                         // a name shortened by the last layout
         const size = () => { const was = mn.style.display; mn.style.display = 'block'; mn.style.visibility = 'hidden';
           const b = mn.getBoundingClientRect(); mn.style.display = was; mn.style.visibility = ''; return b; };
         const big = stage.classList.contains('big') || mn.classList.contains('always');
         let m = size();
         if(!big || !m.width) continue;
+        const rz = zoneAt(it), roomPoly = rz && rz.poly.length > 2 ? rz.poly.map(pt => { const [sx, sy] = planToScreen(pt.x, pt.y); return {x: sx, y: sy}; }) : null;
         const r = box(el), u = (r.r - r.l - 2) / 34, hasBadge = !!el.querySelector('.mb'), me = obstacles.find(o => o.e === el);
-        const place = () => {
+        const blocks = obstacles.filter(o => o !== me).map(o => o.r), bounds = {l: vr.left, t: vr.top, r: vr.right, b: vr.bottom};
+        const place = commit => {                                                  // commit: keep the spot (push it to taken)
+          const cands = [];
           for(const k of [1, 0.85, 0.7]) for(const [name, rect, css] of sides){       // smaller before hidden
-            const g = (name.startsWith('below') && hasBadge ? 16 : 2) * u, c = rect(r, m.width * k, m.height * k, g);
-            const busy = c => c.l < vr.left || c.r > vr.right || c.t < vr.top || c.b > vr.bottom || obstacles.some(o => o !== me && hit(c, o.r)) || taken.some(t => hit(c, t));
-            if(busy(c)) continue;                                                   // inside the plan, on free ground
-            mn.style.cssText = mn.dataset.base + (css ? ';' + css : '');
-            if(k < 1) mn.style.setProperty('font-size', (parseFloat(getComputedStyle(mn).fontSize) * k) + 'px', 'important');
-            const a = mn.getBoundingClientRect(), d = {l: a.left, t: a.top, r: a.right, b: a.bottom};
-            if(busy(d)) continue;                                                   // the name as drawn, not the estimate
-            taken.push({l: d.l - 2, t: d.t - 2, r: d.r + 2, b: d.b + 2}); return true;                     // a gap between two names
+            const g = (name.startsWith('below') && hasBadge ? 16 : 2) * u;
+            cands.push({k, css, rect: rect(r, m.width * k, m.height * k, g)});
           }
-          mn.style.cssText = mn.dataset.base;
-          return false;
+          const hitc = labelFit(cands, roomPoly, blocks, taken, bounds, c => {
+            mn.style.cssText = mn.dataset.base + (c.css ? ';' + c.css : '');
+            if(c.k < 1) mn.style.setProperty('font-size', (parseFloat(getComputedStyle(mn).fontSize) * c.k) + 'px', 'important');
+            const a = mn.getBoundingClientRect();
+            c.drawn = {l: a.left, t: a.top, r: a.right, b: a.bottom};
+            return !labelBusy(c.drawn, roomPoly, blocks, taken, bounds);            // the name as drawn, not the estimate
+          });
+          if(hitc && commit){ const d = hitc.drawn; taken.push({l: d.l - 2, t: d.t - 2, r: d.r + 2, b: d.b + 2}); }   // a gap between two names
+          else mn.style.cssText = mn.dataset.base;
+          return !!hitc;
         };
-        let done = place();
+        let done = place(true);
         const full = mn.textContent, zn = showName((data.rooms.find(z => z.id === it.room) || {}).name || '').trim();
+        let base = full;
         if(!done && zn && full.toLowerCase().startsWith(zn.toLowerCase() + ' ')){   // shorter before hidden: the room's name is on the plan
-          mn.dataset.full = full; mn.textContent = full.slice(zn.length + 1).replace(/^./, ch => ch.toUpperCase()); m = size();
-          done = place();
+          mn.dataset.full = full; base = full.slice(zn.length + 1).replace(/^./, ch => ch.toUpperCase()); mn.textContent = base; m = size();
+          done = place(true);
           if(!done) mn.textContent = full;
         }
-        if(!done) mn.style.visibility = 'hidden';                                       // no free side: the name shows on hover
+        if(!done){
+          mn.style.visibility = 'hidden';                                               // no free side: the name shows on hover
+          later.push(() => {                                                            // after every name had its try: the start with ..., the whole one in the tooltip
+            mn.dataset.full = full;
+            const cut = shortenName(base, t => { mn.textContent = t; m = size(); return place(false); });
+            if(cut){ mn.textContent = cut; m = size(); if(place(true)){ mn.title = full; return; } }
+            mn.textContent = full; mn.style.visibility = 'hidden';
+          });
+        }
       }
+      later.forEach(f => f());
     }
     const standalone = it => ['tv', 'ac'].includes((cands.find(c => c.id === it.dev) || {}).category);       // a big appliance is never put into a badge: it keeps its icon and name
     function layoutClusters(px){

@@ -135,6 +135,7 @@ def test_a_name_with_no_free_side_drops_its_room_before_it_hides():
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
     assert "DONE" in log, log
     assert 'labels: big true' in log and '["k4","Kettle socket",true],["k5","Hood",true]] overlap false title Kitchen kettle socket' in log, log    # shorter, on free ground, not hidden; the icon keeps the full name
+    assert "labels inside: true shortened with tooltip: true" in log, log       # a name never crosses its room's wall; a cut name keeps the whole one in its tooltip
 
 
 @pytest.mark.skipif(CHROME is None, reason="no Chrome here")

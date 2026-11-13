@@ -72,7 +72,7 @@
     function iconHTML(it){
       const V = thingView(it), lifted = lift && lift.active && lift.it === it && lift.i === undefined;
       const cue = V.ring === 'pulse' ? 'animation:mpulse 1.4s infinite;' : V.ring === 'wave' ? 'animation:mwave 1s infinite;' : V.ring === 'listen' ? 'box-shadow:0 0 0 4px rgba(61,220,132,.35);' : '';
-      return `<div data-id="${esc(it.id)}" title="${esc(V.tip)}" style="position:absolute;left:${it.x * 100}%;top:${it.y * 100}%;opacity:${V.dim ? .55 : 1};
+      return `<div data-id="${esc(it.id)}" title="${esc(V.tip)}"${V.dim ? ' data-dim="1"' : ''} style="position:absolute;left:${it.x * 100}%;top:${it.y * 100}%;
         transform:translate(-50%,-50%) rotate(calc(var(--rot,0) * -90deg)) scale(var(--inv,1));width:34px;height:34px;border-radius:50%;background:#0f141b;border:3px solid ${V.tone};filter:drop-shadow(0 0 2px rgba(0,0,0,.95));${cue}
         display:flex;align-items:center;justify-content:center;color:#fff;cursor:pointer;touch-action:none;z-index:${V.badge || V.bad ? 3 : 1};${S.pending && S.pending.id === it.id ? 'outline:3px solid #ffb020;' : ''}${lifted ? 'outline:4px solid #ffb020;box-shadow:0 8px 18px rgba(0,0,0,.6);' : ''}">${V.glyph || iconOf(it)}<span style="position:absolute;left:-9px;top:-9px;right:-9px;bottom:-9px;border-radius:50%"></span>
         ${V.badge ? `<span class="mb" style="position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:2px;font-size:11px;line-height:14px;white-space:nowrap;background:rgba(0,0,0,.7);color:${V.tone === '#e5484d' ? '#ff9a9a' : '#fff'};padding:0 4px;border-radius:6px">${esc(V.badge)}</span>` : ''}
