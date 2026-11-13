@@ -9,6 +9,27 @@ const COND_OPS = [['<','<'],['>','>'],['<=','\u2264'],['>=','\u2265'],
                   ['==','='],['!=','\u2260'],['on',i18n('on')],['off',i18n('off')]];
 const DOW = [i18n('Mon'),i18n('Tue'),i18n('Wed'),i18n('Thu'),i18n('Fri'),i18n('Sat'),i18n('Sun')];
 const GESTURE_WORDS = {single: 'press', true: 'triggered', false: 'cleared', below: 'below threshold', above: 'above threshold'};
+// a lock is closed and opened, not switched on and off (wording only: the rule still stores on / off)
+// a lock is a device of category lock, or the very channel whose code is lock (not child_lock)
+function isLockDev(id, code){
+  const d = BY_ID[id];
+  return !!d && (d.category === 'lock' || code === 'lock');
+}
+function actWord(action, id, code){
+  if(isLockDev(id, code) && (action === 'on' || action === 'off')) return i18n(action === 'on' ? 'Close' : 'Open');
+  return ACT_LABELS[action] || action;
+}
+function onOffWord(on, id, code){
+  return isLockDev(id, code) ? i18n(on ? 'Locked' : 'Unlocked') : i18n(on ? 'on' : 'off');
+}
+// the option lists of the rule editor, worded for the chosen device and channel (stored values stay on / off)
+function actionPairs(type, id, code){
+  const base = (type === 'time') ? [['on'], ['off']] : ACTIONS;
+  return base.map(([v, l]) => [v, (v === 'on' || v === 'off') ? actWord(v, id, code) : l]);
+}
+function condOpPairs(id, code){
+  return COND_OPS.map(([v, l]) => [v, (v === 'on' || v === 'off') ? onOffWord(v === 'on', id, code) : l]);
+}
 // human title of a rule, composed here so it follows the UI language (the server sends structure)
 function ruleTitle(r){
   const w = (r.when && r.when[0]) || {}, t = (r.then && r.then[0]) || {};
@@ -20,12 +41,12 @@ function ruleTitle(r){
       const pa = HomePlugins.ruleAction(t.type);
       return `${who}${g.startsWith('=') ? ' ' : ': '}${g} \u2192 ${(pa && pa.title && HomePlugins.safe(pa.title, t)) || pluginThenTitle(t)}`;
     }
-    return `${who}${g.startsWith('=') ? ' ' : ': '}${g} \u2192 ${showName(t.device_name)} ${ACT_LABELS[t.action] || t.action}` + (t.for ? ` ${i18n('for')} ${durWords(t.for)}` : '');
+    return `${who}${g.startsWith('=') ? ' ' : ': '}${g} \u2192 ${showName(t.device_name)} ${actWord(t.action, t.device, t.code)}` + (t.for ? ` ${i18n('for')} ${durWords(t.for)}` : '');
   }
   if(r.kind === 'schedule'){
     const tm = (w.times && w.times[0]) || {}, days = tm.days || [];
     const dl = days.length === 7 ? '' : ' (' + days.map(d => DOW[d - 1]).join(',') + ')';
-    return `${showName(t.device_name)}: ${i18n(t.action === 'on' ? 'on' : 'off')} ${i18n('at')} ${tm.time}${dl}`;
+    return `${showName(t.device_name)}: ${onOffWord(t.action === 'on', t.device, t.code)} ${i18n('at')} ${tm.time}${dl}`;
   }
   if(r.kind === 'inching') return `${showName(t.device_name)}: ${i18n('auto-off')} ${t.after}${i18n('s')} ${i18n('after turning on')}`;
   return r.title || r.id;
@@ -143,7 +164,7 @@ function whenChip(w){
 function condChip(c){
   const op = (COND_OPS.find(o=>o[0]===c.op)||[])[1] || c.op;
   const dn = showName((BY_ID[c.device]||{}).name) || c.device;
-  return (c.op==='on'||c.op==='off') ? `${escapeHtml(dn)} ${escapeHtml(op)}`
+  return (c.op==='on'||c.op==='off') ? `${escapeHtml(dn)} ${escapeHtml(onOffWord(c.op==='on', c.device, c.code))}`
                                      : `${escapeHtml(dn)} ${escapeHtml(op)} ${escapeHtml(String(c.value))}`;
 }
 function thenChip(t){
@@ -153,7 +174,7 @@ function thenChip(t){
     return typeof c === 'string' ? c : escapeHtml(pluginThenTitle(t));
   }
   let act = t.after!=null ? `${i18n('off after')} ${t.after}${i18n('s')}`
-          : (ACT_LABELS[t.action]||t.action);
+          : actWord(t.action, t.device, t.code);
   if(t.for) act += ` ${i18n('for')} ${durWords(t.for)}`;
   return `${escapeHtml(showName(t.device_name))} ${escapeHtml(act)}`;
 }
@@ -584,7 +605,7 @@ function rbActionFields(type, rule){
     return;
   }
   const t = rule ? rule.then[0] : null;
-  const acts = (type==='time') ? [['on',i18n('On')],['off',i18n('Off')]] : ACTIONS;
+  const acts = actionPairs(type, t ? t.device : '', t ? t.code : '');
   const forHtml = (type==='time') ? '' : `
     <div class="rb-row"><label>${i18n('Duration')}</label>
       <input id="rb-for" type="number" min="0" step="any" placeholder="${i18n('empty: stays so')}"
@@ -624,7 +645,7 @@ function rbActionFields(type, rule){
   const csel = ()=> document.getElementById('rb-acode');
   const syncActs = ()=>{
     const aact = document.getElementById('rb-aact');
-    const wanted = (type==='time') ? [['on',i18n('On')],['off',i18n('Off')]] : ACTIONS;
+    const wanted = actionPairs(type, tsel.value, csel().value);
     const cur = aact.value;
     aact.innerHTML = optsHtml(wanted, wanted.some(w=>w[0]===cur) ? cur
                                     : (t ? t.action : ''));
@@ -662,15 +683,18 @@ function rbAddCondRow(c){
   row.innerHTML = `
     <select class="rbc-dev">${devOpts(condDevices(), c.device||'')}</select>
     <select class="rbc-code"></select>
-    <select class="rbc-op">${optsHtml(COND_OPS, c.op||'on')}</select>
+    <select class="rbc-op"></select>
     <input class="rbc-val" type="number" step="any" placeholder="${i18n('value')}" style="width:80px" value="${c.value!=null?escapeHtml(String(c.value)):''}">
     <button type="button" class="rb-del">\u00d7</button>`;
   box.append(row);
   const dsel = row.querySelector('.rbc-dev');
-  const rebuild = ()=>{ row.querySelector('.rbc-code').innerHTML =
-      codeOptsFor(dsel.value, ['sensor','switch'], c.code||''); };
-  dsel.onchange = rebuild; rebuild();
   const opsel = row.querySelector('.rbc-op');
+  const csel = row.querySelector('.rbc-code');
+  const words = ()=>{ const cur = opsel.value || c.op || 'on';
+    opsel.innerHTML = optsHtml(condOpPairs(dsel.value, csel.value), cur); };
+  const rebuild = ()=>{ csel.innerHTML = codeOptsFor(dsel.value, ['sensor','switch'], c.code||''); words(); };
+  dsel.onchange = rebuild; rebuild();
+  csel.addEventListener('change', words);
   const valToggle = ()=>{ row.querySelector('.rbc-val').style.display =
       (opsel.value==='on'||opsel.value==='off')?'none':''; };
   opsel.onchange = valToggle; valToggle();

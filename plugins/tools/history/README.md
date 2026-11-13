@@ -12,7 +12,8 @@ of any shape; a line that holds a value of the environment's secrets is dropped)
 
 `GET /api/history?room=&device=&kind=&source=&since=&until=&q=&before=&limit=` (newest first, `more` says there is a next page; `since`/`until` seconds
 or an ISO date), `DELETE /api/history` with the same filters or `all=1` (no filter and no `all` is refused), `GET /api/history/info`. House token only.
-Settings, optional: `plugin-data/history/settings.json` `{"retention_days": 30, "max_rows": 500000}` (old entries are removed every 6 hours).
+The list hides noise (motion targets, signal strengths) unless "Hide noise" is off; the default is a checkbox in the History window (`hide_noise`). Quick filters: Only control, Errors/link, Today.
+Settings, optional: `plugin-data/history/settings.json` `{"retention_days": 30, "max_rows": 500000, "hide_noise": true}` (old entries are removed every 6 hours).
 Other plug-ins add to it with `core.emit_event({"kind": ..., "device": ...})`; it listens through `core.ON_EVENT`.
 
 | file | what |

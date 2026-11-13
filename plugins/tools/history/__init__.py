@@ -6,7 +6,9 @@ lines of the log (redacted: no token, password or key of any shape, no line that
 temperature when it moved 0.5, a humidity 3, ... or one sample an hour; signal strengths, uptimes, per-gate radar energies and the like are not kept.
 
 Owner only (the house token): GET /api/history (filters: room, device, kind = states | commands | rules | errors, source, since, until, q, before, limit),
-DELETE /api/history (the same filters, or all=1), GET /api/history/info. Settings, optional: plugin-data/history/settings.json {"retention_days": 30, "max_rows": 500000}."""
+DELETE /api/history (the same filters, or all=1), GET /api/history/info, GET and PUT /api/history/settings. Kind also takes control (commands and rules) and link
+(errors, offline and online). quiet=1 hides noisy state lines (motion targets, signal strengths); with no quiet the setting hide_noise decides.
+Settings: plugin-data/history/settings.json {"retention_days": 30, "max_rows": 500000, "hide_noise": true}, edited in Settings -> History."""
 import json
 import logging
 import os
@@ -33,7 +35,9 @@ CATS = {"state": "states", "online": "states", "offline": "states", "command": "
 IGNORE = re.compile(r"^(g\d_.*|linkquality|rssi|wifi.*|uptime|energy|.*_energy|.*_distance|distance|update.*|last_.*|now|current|voltage|power_.*|ip|temperature_calibration)$")
 STEP = {"temperature": 0.5, "room_temp": 0.5, "humidity": 3.0, "battery": 5.0, "power": 10.0, "illuminance": None}      # None: a relative step (30 %, at least 20)
 SAMPLE_S = 3600
-DEFAULTS = {"retention_days": 30, "max_rows": 500000}
+DEFAULTS = {"retention_days": 30, "max_rows": 500000, "hide_noise": True}
+# SQL LIKE patterns of channels that are noise to read: radar targets (by prefix, never a setpoint) and signal strengths
+NOISE_LIKE = ("moving_target%", "still_target%", "target_distance%", "%_target_energy%", "%rssi%", "%linkquality%", "%signal%", "%wifi%")
 SECRET_NAME = re.compile(r"(PASS|TOKEN|KEY|SECRET|PSK|AUTH|CREDENTIAL)", re.I)
 _lock = threading.RLock()
 _q: "queue.SimpleQueue" = queue.SimpleQueue()
@@ -56,7 +60,10 @@ def _settings() -> dict:
     out = dict(DEFAULTS)
     if isinstance(raw, dict):
         for k in out:
-            if isinstance(raw.get(k), (int, float)) and raw[k] > 0:
+            if k == "hide_noise":
+                if isinstance(raw.get(k), bool):
+                    out[k] = raw[k]
+            elif isinstance(raw.get(k), (int, float)) and not isinstance(raw.get(k), bool) and raw[k] > 0:
                 out[k] = raw[k]
     return out
 
@@ -224,7 +231,7 @@ def _when(v, default=None):
         raise HTTPException(400, "since and until are seconds or an ISO date")
 
 
-def _where(room, device, kind, source, since, until, q, before=None):
+def _where(room, device, kind, source, since, until, q, before=None, quiet=False):
     w, a = [], []
     if room:
         w.append("room = ?"); a.append(room)
@@ -232,9 +239,17 @@ def _where(room, device, kind, source, since, until, q, before=None):
         ids = [device, *core.aliases(device)]
         w.append("device IN (" + ",".join("?" * len(ids)) + ")"); a.extend(ids)
     if kind:
-        if kind not in ("states", "commands", "rules", "errors"):
-            raise HTTPException(400, "kind: states, commands, rules or errors")
-        w.append("cat = ?"); a.append(kind)
+        if kind == "control":
+            w.append("cat IN ('commands', 'rules')")
+        elif kind == "link":
+            w.append("(cat = 'errors' OR kind IN ('offline', 'online'))")
+        elif kind in ("states", "commands", "rules", "errors"):
+            w.append("cat = ?"); a.append(kind)
+        else:
+            raise HTTPException(400, "kind: states, commands, rules, errors, control or link")
+    if quiet:
+        w.append("NOT (kind = 'state' AND (" + " OR ".join("COALESCE(code, '') LIKE ?" for _ in NOISE_LIKE) + "))")
+        a.extend(NOISE_LIKE)
     if source:
         w.append("source LIKE ?"); a.append(source + "%")
     s, u = _when(since), _when(until)
@@ -259,10 +274,11 @@ def _rowdict(r) -> dict:
 
 @core.app.get("/api/history")
 def api_history(request: Request, room: str = "", device: str = "", kind: str = "", source: str = "", since: str = "", until: str = "", q: str = "",
-                before: int = 0, limit: int = 50):
+                before: int = 0, limit: int = 50, quiet: str = ""):
     core.house_token_only(request)
     flush()
-    where, args = _where(room, device, kind, source, since, until, q, before)
+    hide = _settings().get("hide_noise", True) if quiet == "" else quiet.lower() in ("1", "true", "yes", "on")
+    where, args = _where(room, device, kind, source, since, until, q, before, hide)
     limit = max(1, min(200, limit))
     with _lock:
         c = _c()
@@ -292,7 +308,35 @@ def api_history_info(request: Request):
     with _lock:
         c = _c()
         n, first = c.execute("SELECT COUNT(*), MIN(ts) FROM events").fetchone()
-    return {"count": n, "oldest": first, "retention_days": _settings()["retention_days"], "bytes": _path().stat().st_size if _path().exists() else 0}
+    st = _settings()
+    return {"count": n, "oldest": first, "retention_days": st["retention_days"], "hide_noise": st["hide_noise"], "bytes": _path().stat().st_size if _path().exists() else 0}
+
+
+@core.app.get("/api/history/settings")
+def api_history_settings_get(request: Request):
+    """The settings: hide_noise, retention_days, max_rows."""
+    core.house_token_only(request)
+    return _settings()
+
+
+@core.app.put("/api/history/settings")
+def api_history_settings_put(request: Request, body: dict):
+    """Change settings: hide_noise (true or false), retention_days, max_rows; anything else is ignored."""
+    core.house_token_only(request)
+    path = core.plugin_data("history") / "settings.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    raw = raw if isinstance(raw, dict) else {}
+    for k in DEFAULTS:
+        v = body.get(k)
+        if k == "hide_noise" and isinstance(v, bool):
+            raw[k] = v
+        elif k != "hide_noise" and isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+            raw[k] = v
+    path.write_text(json.dumps(raw, indent=1), encoding="utf-8")
+    return _settings()
 
 
 core.ON_EVENT.append(_on_event)

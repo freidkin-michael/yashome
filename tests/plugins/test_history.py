@@ -94,6 +94,56 @@ def test_the_filters_search_paging_and_the_newest_first(db):
     assert TestClient(core.app).get("/api/history", headers=HOUSE, params={"kind": "nonsense"}).status_code == 400
 
 
+def _noisy_fixture(now):
+    st = lambda code, new, t: hist.add({"kind": "state", "device": "lamp", "code": code, "old": "a", "new": new, "source": "device", "ts": t})      # noqa: E731
+    st("state", True, now - 50)
+    st("moving_target", "yes", now - 49)
+    st("target_distance_state", "near", now - 48)
+    st("signal_quality", "weak", now - 47)
+    hist.add({"kind": "command", "device": "lamp", "code": "state", "new": True, "source": "app", "ts": now - 40})
+    hist.add({"kind": "rule", "device": "radar", "code": "presence", "target": "lamp", "source": "rule:x", "ts": now - 30})
+    hist.add({"kind": "offline", "device": "lamp", "source": "device", "ts": now - 20})
+    hist.add({"kind": "error", "level": "alert", "source": "log", "text": "broker gone", "ts": now - 10})
+
+
+def test_noisy_state_lines_are_hidden_by_default_and_shown_when_asked(db, monkeypatch, tmp_path):
+    monkeypatch.setattr(core, "plugin_data", lambda name: tmp_path)
+    _noisy_fixture(time.time())
+    assert len(events(quiet=0)["events"]) == 8
+    quiet = [e["kind"] for e in events()["events"]]                                     # no quiet given: the setting's default (on)
+    assert len(quiet) == 5
+    codes = [e.get("code") for e in events(quiet=1)["events"] if e["kind"] == "state"]
+    assert codes == ["state"]
+
+
+def test_a_thermostat_setpoint_is_not_noise(db, monkeypatch, tmp_path):
+    monkeypatch.setattr(core, "plugin_data", lambda name: tmp_path)
+    now = time.time()
+    for i, code in enumerate(("target_temperature", "target_humidity", "moving_target", "still_target_energy")):
+        hist.add({"kind": "state", "device": "trv", "code": code, "old": "a", "new": "b", "source": "device", "ts": now - 10 + i})
+    codes = sorted(e["code"] for e in events(quiet=1)["events"])
+    assert codes == ["target_humidity", "target_temperature"]
+
+
+def test_the_default_can_be_switched_off_from_the_dashboard(db, monkeypatch, tmp_path):
+    monkeypatch.setattr(core, "plugin_data", lambda name: tmp_path)
+    _noisy_fixture(time.time())
+    c = TestClient(core.app)
+    assert c.get("/api/history/settings", headers=HOUSE).json()["hide_noise"] is True
+    assert c.put("/api/history/settings", headers=HOUSE, json={"hide_noise": False}).json()["hide_noise"] is False
+    assert len(events()["events"]) == 8 and len(events(quiet=1)["events"]) == 5
+    assert c.put("/api/history/settings", headers=HOUSE, json={"hide_noise": "no", "retention_days": 7}).json() == {"retention_days": 7, "max_rows": 500000, "hide_noise": False}
+    assert c.put("/api/history/settings", headers={}, json={"hide_noise": True}).status_code in (401, 403)
+
+
+def test_presets_only_control_and_errors_with_link(db):
+    now = time.time()
+    _noisy_fixture(now)
+    assert sorted(e["kind"] for e in events(kind="control")["events"]) == ["command", "rule"]
+    assert sorted(e["kind"] for e in events(kind="link")["events"]) == ["error", "offline"]
+    assert len(events(kind="link", quiet=0, since=now - 15)["events"]) == 1                 # a preset combines with Today (since)
+
+
 def test_erasing_a_filter_a_range_or_everything_and_never_by_accident(db):
     now = time.time()
     for i in range(4):

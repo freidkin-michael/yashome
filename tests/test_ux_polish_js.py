@@ -124,6 +124,43 @@ class UxPolish(unittest.TestCase):
         self.assertEqual(r["page"], 0)      # no stop: the box itself only, never its ancestors
         self.assertNotIn("q('log').scrollTop", src)
 
+    def test_a_lock_is_closed_and_opened_in_rules_and_history(self):
+        rules = (ROOT / "web/js/60-rules.js").read_text(encoding="utf-8")
+        i = rules.index("function isLockDev(")
+        code = rules[i:rules.index("// human title of a rule", i)]
+        hist = (ROOT / "plugins/tools/history/ui.js").read_text(encoding="utf-8")
+        j = hist.index("const isLock = ")
+        hcode = hist[j:hist.index("a transport answers an object", j)] + "\n"
+        hcode = hcode[:hcode.rindex("//")] + ";\n"
+        run = r"""
+        const i18n = s => s, ACT_LABELS = {on: 'On', off: 'Off'};
+        const ACTIONS = [['on', 'On'], ['off', 'Off'], ['toggle', 'Toggle']];
+        const COND_OPS = [['<', '<'], ['on', 'on'], ['off', 'off']];
+        const BY_ID = {door: {category: 'lock', controls: []}, lamp: {category: 'light', controls: []},
+                       odd: {category: 'switch', controls: [{kind: 'switch', code: 'child_lock'}]},
+                       bolt: {category: 'switch', controls: [{kind: 'switch', code: 'lock'}]}};
+        const dev = id => BY_ID[id], ctl = (id, k) => k;
+        """ + hcode + r"""
+        console.log(JSON.stringify({
+          door: [actWord('on', 'door'), actWord('off', 'door'), onOffWord(true, 'door'), onOffWord(false, 'door')],
+          lamp: [actWord('on', 'lamp'), actWord('off', 'lamp'), onOffWord(true, 'lamp'), onOffWord(false, 'lamp')],
+          odd: [actWord('on', 'odd', 'state'), actWord('on', 'odd', 'child_lock'), onOffWord(true, 'odd', 'child_lock')],
+          bolt: actWord('on', 'bolt', 'lock'), toggle: actWord('toggle', 'door'),
+          acts: [actionPairs('rule', 'door', 'state').map(p => p.join('=')), actionPairs('time', 'lamp', 'state').map(p => p.join('=')),
+                 actionPairs('time', 'odd', 'child_lock').map(p => p.join('='))],
+          ops: [condOpPairs('door', 'state').map(p => p.join('=')), condOpPairs('lamp', 'state').map(p => p.join('='))],
+          h: [fmt(true, 'door'), fmt(false, 'door'), fmt(true, 'lamp'), fmt(false, 'lamp'),
+              fmt(true, 'odd', 'child_lock'), fmt(true, 'bolt', 'lock')]}));
+        """
+        r = _node(code + run)
+        self.assertEqual(r["acts"], [["on=Close", "off=Open", "toggle=Toggle"], ["on=On", "off=Off"], ["on=On", "off=Off"]])
+        self.assertEqual(r["ops"], [["<=<", "on=Locked", "off=Unlocked"], ["<=<", "on=on", "off=off"]])
+        self.assertEqual(r["bolt"], "Close")
+        self.assertEqual(r["door"], ["Close", "Open", "Locked", "Unlocked"])
+        self.assertEqual(r["lamp"], ["On", "Off", "on", "off"])
+        self.assertEqual(r["odd"], ["On", "On", "on"])
+        self.assertEqual(r["h"], ["Locked", "Unlocked", "on", "off", "on", "Locked"])
+
     def test_markup(self):
         favs = (ROOT / "web/js/65-favorites.js").read_text(encoding="utf-8")
         self.assertIn("el('div', 'favroom'", favs)
