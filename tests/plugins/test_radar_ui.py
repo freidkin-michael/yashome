@@ -104,12 +104,13 @@ STEP1 = """(async () => {
   q('[data-rcal]').click(); await sleep(600);
   out.startText = q('[data-rstep] > div').textContent.startsWith('First you sit still at your usual spot, then you leave.');
   out.primaries = document.querySelectorAll('#md .primary').length;
+  out.startFoot = [...document.querySelectorAll('#md .mfoot button')].filter(b => getComputedStyle(b).display !== 'none').map(b => [b.textContent.trim(), b.classList.contains('primary')]);
   q('[data-rsec]').value = '20';
   q('[data-rgo]').click(); await sleep(2600);
   out.calibrate = __radar.calls.find(c => c[1] === '/api/radar/sensor_1/calibrate');
   out.bars = document.querySelectorAll('[data-chart] > div').length;
   out.progress = q('[data-rlive]').textContent;
-  out.foot = [...document.querySelectorAll('#md .mfoot button')].map(b => [b.textContent, b.classList.contains('primary')]);
+  out.foot = [...document.querySelectorAll('#md .mfoot button')].map(b => [b.textContent, b.classList.contains('primary'), getComputedStyle(b).display !== 'none']);
   out.primaries2 = document.querySelectorAll('#md .primary').length;
   __radar.set({state: 'sat'}); await sleep(1500);
   out.left = !!q('[data-rleft]') && q('[data-rlive]').textContent === '';
@@ -125,6 +126,7 @@ STEP2 = """(async () => {
   out.na = [...document.querySelectorAll('[data-pw][disabled]')].map(x => [x.dataset.pw, x.dataset.g, x.value, !!x.title]);
   const lines = () => [...document.querySelectorAll('[data-rwarn] > div')].map(x => x.textContent);
   out.warn0 = lines(); out.apply0 = q('[data-rapply]').disabled;
+  out.foot = [...document.querySelectorAll('#md .mfoot button')].filter(b => getComputedStyle(b).display !== 'none').map(b => [b.textContent.trim(), b.classList.contains('primary')]);
   const g1 = q('[data-pw="move"][data-g="1"]'), keep = g1.value;
   g1.value = '100'; g1.dispatchEvent(new Event('input')); await sleep(400);
   out.warnCeil = lines(); out.applyCeil = q('[data-rapply]').disabled;
@@ -142,6 +144,7 @@ STEP3 = """(async () => {
   out.stay = !!q('[data-rapply]') && !q('[data-rapply]').disabled && !q('[data-rdone]') && q('[data-pw="still"][data-g="8"]').value === '44';
   q('[data-rapply]').click(); await sleep(300);
   out.job1 = q('[data-rjob]').textContent; out.doneBusy = q('[data-rdone]').disabled && q('[data-ragain]').disabled;
+  out.foot = [...document.querySelectorAll('#md .mfoot button')].filter(b => getComputedStyle(b).display !== 'none').map(b => [b.textContent.trim(), b.classList.contains('primary')]);
   await sleep(2400);
   out.job2 = q('[data-rjob]').textContent; out.doneBusy2 = q('[data-rdone]').disabled;
   out.apply = __radar.calls.filter(c => c[1].endsWith('/apply')).pop()[2];
@@ -217,7 +220,7 @@ def test_the_calibration_window_measures_proposes_applies_checks_and_always_ends
                                                              "still": [None] * 9, "timeout": 30}]
     assert s1["gap"] == ["3", "8", "3"] and s1["zoneBusy"] and "Writing 0 of 2, 3 s apart" in s1["zoneLine1"], s1      # the write follows in the background
     assert not s1["zoneBusy2"] and s1["zoneLine2"] == "1 of 2 taken; not taken: Hold time after the last presence", s1
-    assert s1["primaries"] == 0 and s1["primaries2"] == 0 and s1["foot"] == [["Cancel", False]], s1   # no primary before the proposal
+    assert s1["primaries"] == 0 and s1["primaries2"] == 0 and s1["foot"] == [["Cancel", False, False], ["OK", False, True]], s1   # no primary before the proposal; Cancel = the top Close, OK while it only shows
     assert s1["startText"] and s1["calibrate"][2] == {"seconds": 20, "sit": True} and s1["bars"] == 9 and "of 30 s" in s1["progress"], s1
     assert s1["cardErr"] == "The house did not answer" and s1["cardText"] == "Presence: someone is here", s1   # hold off: no radar phrase
     assert s1["refresh"] == "5" and s1["livePatch"] == ["PATCH", "/api/radar/settings", {"live_s": 7}], s1
@@ -228,6 +231,9 @@ def test_the_calibration_window_measures_proposes_applies_checks_and_always_ends
     assert s2["apply0"] is False and s2["applyCeil"] is True and s2["applyBack"] is False, s2
     assert any("top of the scale" in x for x in s2["warnCeil"]) and s2["checkBody"][1] == 100, s2
     assert s3["stay"], s3
+    # the step buttons are the footer: its confirm is the step's own (Start, Apply, Done), never a plain Accept that drops the session
+    assert s1["startFoot"] == [["Start", False]], s1
+    assert s2["foot"] == [["Measure again", False], ["Apply", True]] and s3["foot"] == [["Measure again", False], ["Done", True]], (s2, s3)
     assert s2["na"] == [["still", "0", "n/a", True], ["still", "1", "n/a", True]], s2
     assert s2["inputs"] == 18 and s2["g0"] == str(min(100, round(60 + (3 * 13) % 11 + 10)))       # peak + 10
     assert s2["propose"] == [{}, {"margin": 20}] and s2["g0b"] == str(min(100, round(60 + (3 * 13) % 11 + 20)))

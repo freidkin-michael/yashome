@@ -214,13 +214,16 @@
     };
     Home.openModal(`<div class="head"><button class="closebtn" onclick="closeModal()">\u00d7</button><h2>${esc(i18n('Calibrate presence'))}</h2></div>
       <div class="body"><section><div class="bindcaption">${esc(Home.showName ? Home.showName(d.name || devId) : d.name || devId)}</div><div data-rstep></div><div data-rlive></div></section></div>
-      <div class="mfoot"><button class="dlg-btn" data-rcancel>${esc(i18n('Cancel'))}</button></div>`,
+      <div class="mfoot"><button class="dlg-btn" data-rcancel>${esc(i18n('Cancel'))}</button><span data-rfoot style="display:contents"></span></div>`,
       'radar-cal', {onClose: () => { stop(); }});
     const q = s => document.querySelector(s);
     const stepBox = () => q('[data-rstep]'), liveBox = () => q('[data-rlive]');
+    // the step's own buttons sit in the footer, so its confirm is the step's and no plain Accept (= close, the session
+    // dropped) is added there; a step that only shows (measuring, an error) gets the window's OK
+    const foot = html => { const f = q('[data-rfoot]'); if(f) f.innerHTML = html; };
     q('[data-rcancel]').onclick = () => Home.closeModal();         // the same way as x: onClose ends the session
     const fail = text => { step = 'error'; stepBox().innerHTML = `<div class="bindcaption" style="color:var(--bad)">${esc(text)}</div>`; liveBox().innerHTML = '';
-      q('[data-rcancel]').textContent = i18n('Close'); };
+      foot(''); q('[data-rcancel]').textContent = i18n('Close'); };
 
     const live = () => {
       const v = view, box = liveBox();
@@ -260,11 +263,11 @@
         : 'Leave the room empty and step out. The radar is switched to engineering mode and the room is measured; then thresholds a little above what it saw are proposed.'))}</div>
         ${first ? `<div class="row"><span class="rlabel">${esc(i18n('Sit still first'))}</span><span class="rval"><input type="checkbox" data-rsit checked></span></div>` : ''}
         <div class="row"><span class="rlabel">${esc(i18n('Measure for, seconds'))}</span><span class="rval"><input type="number" data-rsec min="10" max="300" value="${c.settings.seconds}" style="width:72px"></span></div>
-        <div class="row"><button class="dlg-btn" data-rgo>${Home.icon('play', 14)} ${esc(i18n('Start'))}</button></div>
         ${Home.advanced(WIZ.map(([k, label, why, lo, hi, step]) => `<div class="row"><span class="rlabel">${esc(i18n(label))}<br><span
           class="bindcaption">${esc(i18n(why))}</span></span><span class="rval"><input type="number" data-wset="${k}" min="${lo}" max="${hi}" step="${step}"
           value="${c.settings[k]}" style="width:80px"></span></div>`).join(''))}`;
       liveBox().innerHTML = '';
+      foot(`<button class="dlg-btn" data-rgo>${Home.icon('play', 14)} ${esc(i18n('Start'))}</button>`);
       WIZ.forEach(([k]) => { const el = q(`[data-wset="${k}"]`);
         el.onchange = async () => {
           try { c.settings = await send('PATCH', '/api/radar/settings', {[k]: Number(el.value)}); el.value = c.settings[k]; Home.toast(i18n('Saved')); }
@@ -283,13 +286,13 @@
     const sitting = () => {
       step = 'sitting';
       stepBox().innerHTML = `<div>${esc(i18n('Sit still at your usual spot and do not move.'))}</div>`;
-      live(); follow();
+      foot(''); live(); follow();
     };
     const sat = () => {
       step = 'sat';
-      stepBox().innerHTML = `<div>${esc(i18n('Done. Now leave the room and close the door, then press the button.'))}</div>
-        <div class="row"><button class="dlg-btn primary" data-rleft>${esc(i18n('I have left'))}</button></div>`;
+      stepBox().innerHTML = `<div>${esc(i18n('Done. Now leave the room and close the door, then press the button.'))}</div>`;
       liveBox().innerHTML = '';
+      foot(`<button class="dlg-btn primary" data-rleft>${esc(i18n('I have left'))}</button>`);
       q('[data-rleft]').onclick = async e => {
         e.currentTarget.disabled = true;
         try { view = await send('POST', `/api/radar/sessions/${sid}/sample`, {}); }
@@ -300,7 +303,7 @@
     const sampling = () => {
       step = 'sampling';
       stepBox().innerHTML = `<div>${esc(i18n('Keep the room empty.'))}</div>`;
-      live(); follow();
+      foot(''); live(); follow();
     };
 
     // 2. the proposal: background peak + margin, old and new side by side, editable; a value never said is n/a, never written
@@ -318,9 +321,9 @@
         <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
         <tr class="bindcaption"><td>${esc(i18n('From'))}</td><td colspan="3">${esc(i18n('Moving: empty room, now, new'))}</td><td colspan="3">${esc(i18n('Still: empty room, now, new'))}</td></tr>
         ${v.gates.map((g, i) => `<tr><td class="bindcaption">${esc(meters(g, v.gate_m))}</td>${cell('move', i)}${cell('still', i)}</tr>`).join('')}</table></div>
-        <div data-rwarn class="bindcaption" style="color:var(--bad)"></div>
-        <div class="row" style="gap:8px"><button class="dlg-btn primary" data-rapply>${esc(i18n('Apply'))}</button><button class="dlg-btn" data-ragain>${esc(i18n('Measure again'))}</button></div>`;
+        <div data-rwarn class="bindcaption" style="color:var(--bad)"></div>`;
       liveBox().innerHTML = '';
+      foot(`<button class="dlg-btn" data-ragain>${esc(i18n('Measure again'))}</button><button class="dlg-btn primary" data-rapply>${esc(i18n('Apply'))}</button>`);
       // the warnings follow the values as edited; a threshold at the top of the scale blocks Apply
       const values = () => { const b = {move: v.gates.map(() => null), still: v.gates.map(() => null)};
         document.querySelectorAll('[data-pw]').forEach(x => { if(x.value.trim() !== '' && !x.disabled) b[x.dataset.pw][+x.dataset.g] = Number(x.value); });
@@ -354,8 +357,8 @@
     const check = () => {
       step = 'check';
       stepBox().innerHTML = `<div>${esc(i18n('Now stand or sit at your usual spot: the radar must see you. After a change it may see a ghost for about 15 s.'))}</div>
-        <div class="bindcaption" data-rjob></div>
-        <div class="row" style="gap:8px"><button class="dlg-btn primary" data-rdone>${Home.icon('check', 14)} ${esc(i18n('Done'))}</button><button class="dlg-btn" data-ragain>${esc(i18n('Measure again'))}</button></div>`;
+        <div class="bindcaption" data-rjob></div>`;
+      foot(`<button class="dlg-btn" data-ragain>${esc(i18n('Measure again'))}</button><button class="dlg-btn primary" data-rdone>${Home.icon('check', 14)} ${esc(i18n('Done'))}</button>`);
       q('[data-ragain]').onclick = () => { clearInterval(timer); start(); follow(); };
       q('[data-rdone]').onclick = async () => {
         const off = await stop();

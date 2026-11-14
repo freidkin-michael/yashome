@@ -11,6 +11,10 @@
 
 - This screen: Settings -> This screen picks the start tab or room, and can keep an own set of favourites (kept on
   this screen only; until the first change the house set shows; Reset returns to it).
+- Navigation and windows: the kind tabs fold into one drop-down (the search stays whole), every window has one Close
+  button at the top (Esc closes too) beside its pinned title and one OK or Accept in its footer (a window with a footer
+  of its own keeps its buttons, its Cancel goes: the top Close does it), the press log and "Used in automations" start
+  folded. Three switches in Settings -> This screen: Kinds as a list, Close button in windows, Fold rare sections.
 
 - View only: Settings -> This screen switch (kept on this screen only, not a password) hides Order, Remove cards,
   Add device and the Panels, IR, Automations and Buttons tabs; a lock in the header shows them again until reload.

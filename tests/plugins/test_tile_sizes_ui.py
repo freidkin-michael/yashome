@@ -15,15 +15,16 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 
 FIND = """(async () => {                          // the first tab with a device grid: its scope is the tab's id
-  for(const t of document.querySelectorAll('[data-tab]')){ t.click(); await new Promise(r => setTimeout(r, 400));
+  for(const id of [...document.querySelectorAll('[data-tab], #kindsel option[value]:not([value=""])')].map(e => e.dataset.tab || e.value)){
+    Home.openTab(id); await new Promise(r => setTimeout(r, 400));
     const cd = document.querySelector('.grid.packed > .card[data-dev]');
-    if(cd) return JSON.stringify({tab: t.dataset.tab, dev: cd.dataset.dev}); }
+    if(cd) return JSON.stringify({tab: id, dev: cd.dataset.dev}); }
   return 'no tile'; })()"""
 MINH = "__cd.style.minHeight"
 
 
 def OPEN(tab, dev):
-    return f"""(async () => {{ document.querySelector('[data-tab="{tab}"]').click(); await new Promise(r => setTimeout(r, 600));
+    return f"""(async () => {{ Home.openTab('{tab}'); await new Promise(r => setTimeout(r, 600));
   window.__cd = document.querySelector('.grid.packed > .card[data-dev="{dev}"]'); return __cd ? __cd.style.minHeight : 'no tile'; }})()"""
 
 

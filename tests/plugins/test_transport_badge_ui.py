@@ -12,7 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 PROBE = """(async () => {
   const ds = Home.devices(), out = {tiles: [], blasters: []};
-  for(const t of [...document.querySelectorAll('button.tab[data-tab]')].map(b => b.dataset.tab)){
+  for(const t of [...document.querySelectorAll('button.tab[data-tab], #kindsel option[value]:not([value=""])')].map(b => b.dataset.tab || b.value)){
     Home.openTab(t); await new Promise(r => setTimeout(r, 250));
     for(const d of ds){
       const c = document.getElementById('c_' + d.id); if(!c) continue;

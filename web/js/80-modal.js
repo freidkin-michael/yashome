@@ -9,6 +9,10 @@ function openModal(id){
   document.getElementById('bd').classList.add('show');
   document.body.style.overflow = 'hidden';
 }
+// rare sections (the press log, the automations a device is in) start folded; the Close button shows on every window:
+// both on unless this screen switched them off in Settings -> This screen
+const modalFoldOn = () => localStorage.getItem('modal.fold') !== '0';
+const modalCrossOn = () => localStorage.getItem('modal.cross') !== '0';
 let _modalOnClose = null;
 // the open modal is done: its onClose runs whether it is closed or replaced by another one
 function releaseModal(){
@@ -16,25 +20,39 @@ function releaseModal(){
   if(oc) HomePlugins.safe(oc);
 }
 // every dialog ends in a footer: its own (.mfoot), or one whose primary button is the dialog's header OK / Save moved
-// down; else "Close" (secondary) when the dialog has actions of its own, "OK" (primary) when it only tells something.
-// Checked again as the dialog fills in (once a frame), so a window that draws its controls later gets "Close" too.
+// down; else "Accept" when the dialog has actions of its own, "OK" when it only tells something. "Close" sits at the top.
+// An own footer keeps its buttons, but its Close / Cancel (the same as the top Close) is hidden; when nothing is left
+// it gets the Accept / OK too. Checked again as the dialog fills in (once a frame).
 function frameDialog(){
   const md = document.getElementById('md');
   if(!md || !md.firstElementChild) return;
-  let f = md.querySelector(':scope > .mfoot');
-  if(f ? !f.dataset.auto : md.querySelector('.mfoot')) return;                // the dialog's own footer
+  let xb = md.querySelector('.closebtn');                     // the text "Close" at the top; a window without one gets it
+  if(!xb){
+    xb = document.createElement('button'); xb.className = 'closebtn mxauto'; xb.onclick = () => closeModal();
+    const hd = md.querySelector(':scope > .head');
+    if(hd) hd.prepend(xb);
+    else { const bar = document.createElement('div'); bar.className = 'mtop'; bar.append(xb); md.prepend(bar); }   // a bar of its own: clear of the title
+  }
+  if(xb.textContent !== i18n('Close')) xb.textContent = i18n('Close');
+  let f = md.querySelector(':scope > .mfoot') || md.querySelector('.mfoot');
+  const mine = !!f && !f.dataset.auto, dup = [i18n('Close'), i18n('Cancel')];
+  let b = f && f.querySelector('[data-mf=ok]');
+  if(mine){
+    f.querySelectorAll('button:not([data-mf])').forEach(x => x.classList.toggle('mfdup', dup.includes(x.textContent.trim())));
+    if(f.querySelector('button:not([data-mf]):not(.mfdup)')){ if(b) b.remove(); return; }   // its own confirm button
+  }
   const own = md.querySelector('.okbtn:not([hidden])');       // a header OK shown only while there is something to save
   const acts = [...md.querySelectorAll('button, input, select, textarea, [role=switch]')].some(e => !e.closest('.closebtn, .okbtn, .mfoot') && !/close/.test(e.dataset.x || e.dataset.w || e.dataset.a || ''));
-  if(!f){
-    f = document.createElement('div'); f.className = 'mfoot'; f.dataset.auto = '1';
-    const b = document.createElement('button'); b.className = 'dlg-btn'; b.dataset.mf = 'ok';
+  if(!f){ f = document.createElement('div'); f.className = 'mfoot'; f.dataset.auto = '1'; md.append(f); }
+  if(!b){
+    b = document.createElement('button'); b.className = 'dlg-btn'; b.dataset.mf = 'ok';
     b.onclick = () => { const o = md.querySelector('.okbtn:not([hidden])'); if(o) o.click(); else closeModal(); };
-    f.append(b); md.append(f);
+    f.append(b);
     if(!md.contains(document.activeElement) || document.activeElement === md) b.focus();
   }
-  const b = f.firstElementChild, text = own ? own.textContent.trim() || i18n('OK') : acts ? i18n('Close') : i18n('OK');
+  const text = own || acts ? i18n('Accept') : i18n('OK');
   if(b.textContent !== text) b.textContent = text;
-  b.classList.toggle('primary', !!own || !acts);
+  if(!mine) b.classList.add('primary');                       // an own footer: the dialog's own steps decide what is primary
 }
 let _frameAsk = 0;
 new MutationObserver(() => { if(!_frameAsk) _frameAsk = requestAnimationFrame(() => { _frameAsk = 0; frameDialog(); }); })
@@ -143,14 +161,14 @@ function buildModal(){
   // Events log (for any device with trigger_text or for debugging)
   const sectEvents = C.trig_txt.length ? `
     <section${d.virtual === 'person' || d.virtual === 'presence' ? ' hidden' : ''}>
-      <h3 data-h="presslog">${i18n(d.virtual === 'tag' ? 'Tap log' : 'Press log')}</h3>
-      <div class="evlog" id="m_evlog">${i18n('\u2014 no events \u2014')}</div>
+      <details class="rare"${modalFoldOn() ? '' : ' open'}><summary data-h="presslog">${i18n(d.virtual === 'tag' ? 'Tap log' : 'Press log')}</summary>
+      <div class="evlog" id="m_evlog">${i18n('\u2014 no events \u2014')}</div></details>
     </section>` : '';
 
   const model = [d.vendor, d.model].filter(Boolean).join(' ');
   md.innerHTML = `
     <div class="head">
-      <button class="closebtn" onclick="closeModal()">\u00d7</button>
+      <button class="closebtn" onclick="closeModal()">${i18n('Close')}</button>
       <button class="okbtn" id="m_modal_ok" onclick="modalOk()" title="${i18n('Save changes and close')}" hidden>OK</button>
       <h2 id="m_name"><span id="m_name_txt">${escapeHtml(showName(d.name))}</span> ${iconBtn('pen', i18n('Rename'), {id: 'm_ren_dev'})}</h2>
       <div class="sub"><span id="m_kind_via">${d.virtual ? '' : escapeHtml([deviceKind(d), deviceVia(d)].filter(Boolean).join(' ' + String.fromCharCode(183) + ' '))}</span><span id="m_online"></span></div>
@@ -172,8 +190,8 @@ function buildModal(){
         <div class="row"><span class="rlabel">${i18n('Favourite')}</span><button class="dlg-btn" id="m_fav"></button></div>
       </section>
       ${sectSwitches}${sectBright}${sectPlugins}${sectSensors}${sectSet}${sectEvents}
-      <section><h3 data-h="rules">${i18n('Used in automations')}</h3>
-        <div id="m_rules" style="font-size:13px;color:var(--dim)">\u2026</div></section>
+      <section><details class="rare"${modalFoldOn() ? '' : ' open'}><summary data-h="rules">${i18n('Used in automations')}</summary>
+        <div id="m_rules" style="font-size:13px;color:var(--dim)">\u2026</div></details></section>
       ${model || diagList.length || setTech.length ? `<section><details data-h="details"><summary>${i18n('Advanced')}</summary>
         ${setTech.length ? settings_html(d, setTech) : ''}
         ${model ? `<div class="row"><span class="rlabel">${i18n('Model')}</span><span class="rval">${escapeHtml(model)}</span></div>` : ''}

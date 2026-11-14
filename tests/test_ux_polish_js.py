@@ -175,6 +175,48 @@ class UxPolish(unittest.TestCase):
         seg = hist[i:i + 900]
         self.assertLess(seg.index('data-h="since"'), seg.index('data-h="until"'))
 
+    def test_kinds_dropdown_markup(self):
+        tabs = (ROOT / "web/js/45-tabs.js").read_text(encoding="utf-8")
+        code = (re.search(r"const kindsDropOn = [^\n]*\n", tabs).group(0)
+                + tabs[tabs.index("function kindsSelectHtml"):tabs.index("function renderTabs")])
+        run = r"""
+        const store = {};
+        const localStorage = {getItem: k => (k in store ? store[k] : null)};
+        const i18n = s => s, escapeHtml = s => String(s);
+        const t = [{id: 'light', label: 'Lights'}, {id: 'auto', label: 'Automations'}];
+        const on = kindsDropOn();
+        const html = kindsSelectHtml(t, x => (x.id === 'light' ? 3 : ''), 'light');
+        const none = kindsSelectHtml(t, () => '', 'fav');
+        store['nav.kinds.drop'] = '0';
+        console.log(JSON.stringify({on, off: kindsDropOn(), html, none}));
+        """
+        r = _node(code + run)
+        self.assertTrue(r["on"])
+        self.assertFalse(r["off"])
+        self.assertIn('<option value="light" selected>Lights (3)</option>', r["html"])
+        self.assertIn('<option value="" selected>All kinds</option>', r["none"])
+        sett = (ROOT / "web/js/35-settings.js").read_text(encoding="utf-8")
+        self.assertIn("localStorage.setItem('nav.kinds.drop'", sett)
+
+    def test_modal_chrome_markup(self):
+        modal = (ROOT / "web/js/80-modal.js").read_text(encoding="utf-8")
+        self.assertIn('<button class="closebtn" onclick="closeModal()">${i18n(\'Close\')}</button>', modal)
+        self.assertIn("closebtn mxauto", modal)                       # a window with no Close of its own gets one
+        self.assertIn("i18n('Accept') : i18n('OK')", modal)           # the footer: Accept changes, OK only shows
+        self.assertIn("e.key === 'Escape' && openModalId", (ROOT / "web/js/30-init.js").read_text(encoding="utf-8"))
+        css = (ROOT / "web/app.css").read_text(encoding="utf-8")
+        self.assertNotIn("#md .closebtn, #md .okbtn", css)
+        self.assertIn("body.nocross #md .closebtn", css)
+        self.assertIn("#md .mfoot .mfdup{display:none!important}", css)   # an own footer's Close / Cancel: the top one does it
+        self.assertRegex(css, r"\.modal \.head\{padding:20px 120px 14px 22px;flex:none;")   # pinned title, room kept for Close
+        self.assertEqual(modal.count('<details class="rare"${modalFoldOn() ? \'\' : \' open\'}>'), 2)
+        sett = (ROOT / "web/js/35-settings.js").read_text(encoding="utf-8")
+        for k in ("modal.cross", "modal.fold"):
+            self.assertIn("localStorage.setItem('%s'" % k, sett)
+        helps = (ROOT / "web/js/20-help.js").read_text(encoding="utf-8")
+        for sel in ("#st-kinds-drop", "#st-modal-cross", "#st-modal-fold"):
+            self.assertIn("sel: '%s'" % sel, helps)
+
 
 if __name__ == "__main__":
     unittest.main()

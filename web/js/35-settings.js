@@ -323,6 +323,14 @@ function stRenderCore(cur, box, tab, quiet){
         <div class="row"><span class="rlabel">${i18n('Back to the house favourites')}<br><span class="bindcaption">${i18n('Forgets this screen\'s own set: the house set shows again.')}</span></span>
           <button class="dlg-btn" id="st-fav-reset">${i18n('Reset')}</button></div>
       </section>
+      <section id="st-navwin">
+        <div class="row"><span class="rlabel">${i18n('Kinds as a list')}<br><span class="bindcaption">${i18n('The kind tabs fold into one drop-down next to Places. Off: a row of tabs. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-kinds-drop" ${kindsDropOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+        <div class="row"><span class="rlabel">${i18n('Close button in windows')}<br><span class="bindcaption">${i18n('A Close button at the top of every window. Esc always closes a window, also when this is off. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-modal-cross" ${modalCrossOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+        <div class="row"><span class="rlabel">${i18n('Fold rare sections')}<br><span class="bindcaption">${i18n('In a device window the press log and the automations list start folded. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-modal-fold" ${modalFoldOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+      </section>
       <section id="st-viewonly">
         <div class="row"><span class="rlabel">${i18n('View only')}<br><span class="bindcaption">${i18n('Hides Order, Remove cards, Add device and the set-up tabs on this screen; a lock in the header shows them again. Only a screen mode, not a password: anyone can switch it off here. Kept on this screen only.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-view-only" ${viewOnlyOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
@@ -411,6 +419,12 @@ function stRenderCore(cur, box, tab, quiet){
   if(fo) fo.onchange = () => favOwnSwitch(fo.checked);
   const frs = box.querySelector('#st-fav-reset');
   if(frs) frs.onclick = favOwnReset;
+  const kdr = box.querySelector('#st-kinds-drop');
+  if(kdr) kdr.onchange = () => { localStorage.setItem('nav.kinds.drop', kdr.checked ? '1' : '0'); renderTabs(); };
+  const mcr = box.querySelector('#st-modal-cross');
+  if(mcr) mcr.onchange = () => { localStorage.setItem('modal.cross', mcr.checked ? '1' : '0'); applyViewMode(); };
+  const mfl = box.querySelector('#st-modal-fold');
+  if(mfl) mfl.onchange = () => localStorage.setItem('modal.fold', mfl.checked ? '1' : '0');
   const vo = box.querySelector('#st-view-only');
   if(vo) vo.onchange = () => { localStorage.setItem('view.only', vo.checked ? '1' : '0'); viewUnlocked = false; applyViewMode(); renderTabs(); if(typeof render === 'function') render(); };
   const rg = box.querySelector('#st-rule-group');

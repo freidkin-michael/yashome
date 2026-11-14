@@ -23,6 +23,7 @@ let viewUnlocked = false;
 const viewLocked = () => viewOnlyOn() && !viewUnlocked;
 const viewTabShown = id => !(viewLocked() && VIEW_HIDE_TABS.includes(id));
 function applyViewMode(){
+  document.body.classList.toggle('nocross', typeof modalCrossOn === 'function' && !modalCrossOn());
   const lk = viewLocked(), btn = document.getElementById('viewlock');
   document.body.classList.toggle('viewonly', lk);
   if(btn){
@@ -124,14 +125,31 @@ function placesHtml(){
   }).join('') + (ROOMS.length ? '' :       // the first room; later ones on the map (its bar: New room)
     `<button class="tab room-add" id="addroom-chip" title="${i18n('New room (living zone)')}">+ ${i18n('Room')}</button>`);
 }
+// The kind tabs fold into one drop-down (on unless this screen switched it off in Settings -> This screen)
+const kindsDropOn = () => localStorage.getItem('nav.kinds.drop') !== '0';
+function kindsSelectHtml(tabs, count, cur){
+  const on = tabs.some(t => t.id === cur);
+  return `<select class="kindsel" id="kindsel" aria-label="${escapeHtml(i18n('By kind'))}">`
+    + `<option value=""${on ? '' : ' selected'}>${escapeHtml(i18n('All kinds'))}</option>`
+    + tabs.map(t => { const n = count(t);
+      return `<option value="${escapeHtml(t.id)}"${t.id === cur ? ' selected' : ''}>${escapeHtml(t.label)}${n === '' || n == null ? '' : ' (' + escapeHtml(String(n)) + ')'}</option>`; }).join('')
+    + '</select>';
+}
 function renderTabs(){
   const bar = document.getElementById('tabs'), kinds = document.getElementById('kinds');
   const pbadge = t => { const v = t.plugin.badge ? HomePlugins.safe(t.plugin.badge) : '';
     return (typeof v === 'number' || typeof v === 'string') ? escapeHtml(String(v)) : ''; };
   const empty = t => !t.plugin && t.cats.length && !devsForTab(t.id).length;   // a core section with no device
   bar.innerHTML = placesHtml();
-  kinds.innerHTML = allTabs().filter(t => t.id !== 'fav' && !(t.plugin && (t.plugin.hidden || t.plugin.row === 'places')) && !empty(t) && !(t.id === 'other' && !devsForTab('other').length)).map(t => {
-    const n = t.plugin ? (t.plugin.badge ? pbadge(t) : t.cats && t.cats.length ? devsForTab(t.id).length : '') : (t.id === 'auto') ? RULES.length : devsForTab(t.id).length;
+  const kindTabs = allTabs().filter(t => t.id !== 'fav' && !(t.plugin && (t.plugin.hidden || t.plugin.row === 'places')) && !empty(t) && !(t.id === 'other' && !devsForTab('other').length) && viewTabShown(t.id));
+  const kindCount = t => t.plugin ? (t.plugin.badge ? pbadge(t) : t.cats && t.cats.length ? devsForTab(t.id).length : '') : (t.id === 'auto') ? RULES.length : devsForTab(t.id).length;
+  kinds.classList.toggle('asdrop', kindsDropOn());
+  if(kindsDropOn()){
+    kinds.innerHTML = kindsSelectHtml(kindTabs, kindCount, activeTab);
+    const ks = kinds.querySelector('select');
+    ks.onchange = () => { if(!ks.value) return; activeTab = ks.value; gridEditMode = false; rememberTab(activeTab); renderTabs(); render(); };
+  } else kinds.innerHTML = kindTabs.map(t => {
+    const n = kindCount(t);
     return `<button class="tab ${t.id===activeTab?'active':''}" data-tab="${t.id}">${escapeHtml(t.label)}${
       n === '' || n == null ? '' : `<span class="badge">${n}</span>`}</button>`;
   }).join('');

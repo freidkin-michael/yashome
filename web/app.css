@@ -531,11 +531,23 @@
   }
   .backdrop.show{display:flex}
   @keyframes fade{from{opacity:0}to{opacity:1}}
+  body.nocross #md .closebtn{display:none!important}
+  #md .closebtn{width:auto;height:36px;padding:0 16px;border-radius:18px;font-size:14px;font-weight:600;top:14px;right:16px}
+  #md .closebtn.mxauto{z-index:2}
+  #md > .mtop{flex:none!important;overflow:visible!important;display:flex;justify-content:flex-end;padding:12px 16px 0;position:sticky;top:0;background:var(--card);z-index:2}
+  #md > .mtop::after{display:none!important}
+  #md > .mtop .closebtn{position:static}
+  body.nocross #md > .mtop{display:none}
+  .modal details.rare > summary{cursor:pointer;font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px;font-weight:600;min-height:32px;display:flex;align-items:center}
+  .modal details.rare[open] > summary{margin-bottom:8px}
+  .kinds .kindsel{flex:none;max-width:100%;min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--txt);font:inherit;font-size:14px;padding:0 14px}
+  .kinds .tabs.asdrop{overflow:visible;flex-wrap:nowrap;-webkit-mask-image:none;mask-image:none}
+  .navrow.places .tabs{min-width:0}
   .modal{
-    background:var(--card);width:100%;max-width:640px;display:flex;
+    position:relative;background:var(--card);width:100%;max-width:640px;display:flex;
     flex-direction:column;animation:up .2s ease;
   }
-  .modal .head{padding:20px 22px 14px;flex:none;position:relative;
+  .modal .head{padding:20px 120px 14px 22px;flex:none;position:relative;
                border-bottom:1px solid var(--line)}
   .modal .body{padding:6px 22px 32px;overflow-y:auto;
                -webkit-overflow-scrolling:touch;flex:1 1 auto;overscroll-behavior:contain}
@@ -547,8 +559,9 @@
   }
   @keyframes up{from{transform:translateY(20px);opacity:.5}to{transform:none;opacity:1}}
   .modal h2{margin:0 0 6px;font-size:24px;font-weight:650;letter-spacing:-.3px}
-  /* every dialog: no corner x, a footer with the primary button at the bottom right (frameDialog), as wide as its content */
-  #md .closebtn, #md .okbtn, #md [data-x="close"], #md [data-w="close"], #md [data-a="close"]{display:none!important}
+  /* every dialog: Close at the top (no corner x), a footer with the primary button at the bottom right (frameDialog), as wide as its content */
+  #md .okbtn, #md [data-x="close"], #md [data-w="close"], #md [data-a="close"]{display:none!important}
+  #md .mfoot .mfdup{display:none!important}   /* an own footer's Close / Cancel: the top Close does the same */
   /* a plug-in's dialog puts its content straight into the frame: that content scrolls, the footer stays in sight */
   #md > :not(.head):not(.body):not(.mfoot){flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
   #md > :not(.head):not(.body):not(.mfoot)::after{content:"";display:block;height:14px}   /* the last control clears the footer line */

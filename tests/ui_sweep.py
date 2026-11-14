@@ -97,26 +97,28 @@ CHECK_JS = r"""
     HomePlugins.addMenu.forEach(e => steps.push(['add: ' + e.label, () => e.onClick()]));
   }
   for(const d of Home.devices().slice(0, 80)) steps.push(['device ' + d.id, () => Home.openDevice(d.id)]);
+  const tabIds = () => [...document.querySelectorAll('button.tab[data-tab], #kindsel option[value]:not([value=""])')].map(b => b.dataset.tab || b.value);
+  const hasTab = id => tabIds().includes(id);
   const waitFor = async (sel, n = 40) => { for(let i = 0; i < n && !document.querySelector(sel); i++) await sleep(100); return document.querySelector(sel); };
-  if(!window.__sweepSafe && document.querySelector('button.tab[data-tab="p:panels"]'))   // the Tablets window opens pairing: not on a live house
+  if(!window.__sweepSafe && hasTab('p:panels'))   // the Tablets window opens pairing: not on a live house
     steps.push(['panels: tablets', async () => {
       Home.openTab('p:panels'); await sleep(400);
       const b = await waitFor('#app .pn-repair'); if(b) b.click();      // a tablet card's Pair again: the tablets window
       for(let i = 0; i < 40 && !document.querySelector('#pn-list .pn-won'); i++) await sleep(100);
       if(!document.querySelector('#pn-list .pn-won')) hits.push({where: 'panels: tablets', kind: 'error', text: 'no watchdog row in the Tablets window', ctl: ''});
     }]);
-  if(!window.__sweepSafe && document.querySelector('button.tab[data-tab="p:panels"]'))   // the panel cards with their actions
+  if(!window.__sweepSafe && hasTab('p:panels'))   // the panel cards with their actions
     steps.push(['panels: cards', async () => {
       Home.openTab('p:panels'); await sleep(400);
       if(!await waitFor('#app .pnl-card .pn-edit')) hits.push({where: 'panels: cards', kind: 'error', text: 'no panel card', ctl: ''});
     }]);
-  if(!window.__sweepSafe && document.querySelector('button.tab[data-tab="p:panels"]'))
+  if(!window.__sweepSafe && hasTab('p:panels'))
     steps.push(['panels: pair a panel', async () => {
       Home.openTab('p:panels'); await sleep(400);
       const b = await waitFor('#pn-pair'); if(b) b.click();
       if(!await waitFor('#pn-pair-esp')) hits.push({where: 'panels: pair a panel', kind: 'error', text: 'no Pair a panel window', ctl: ''});
     }]);
-  if(!window.__sweepSafe && document.querySelector('button.tab[data-tab="p:ir"]')){       // an IR remote's window, its button form, a tile's window
+  if(!window.__sweepSafe && hasTab('p:ir')){       // an IR remote's window, its button form, a tile's window
     steps.push(['ir: remote window', async () => {
       Home.openTab('p:ir'); await sleep(400);
       const t = await waitFor('#app [data-ir]'); if(t) t.click();
@@ -151,13 +153,13 @@ CHECK_JS = r"""
     const r = chip.getBoundingClientRect();
     if(r.left < 0 || r.right > window.innerWidth + 1) hits.push({where: 'rooms: + Room', kind: 'error', text: 'out of view after scrolling to it', ctl: ''});
   }]);
-  const tabs = [...document.querySelectorAll('button.tab[data-tab]')].map(b => b.dataset.tab);
-  for(const t of tabs) steps.push(['tab ' + t, () => document.querySelector(`button.tab[data-tab="${CSS.escape(t)}"]`).click()]);
+  const tabs = tabIds();
+  for(const t of tabs) steps.push(['tab ' + t, () => Home.openTab(t)]);
   // the map: a tap on every icon opens its sheet; a switch's "What it turns on" too
   const mapTab = tabs.find(t => t === 'p:map');
   if(DEBUG) hits.push({where: 'tabs', kind: 'info', text: tabs.join(','), ctl: ''});
   if(mapTab){
-    steps.push(['tab map', () => document.querySelector('button.tab[data-tab="p:map"]').click()]);
+    steps.push(['tab map', () => Home.openTab('p:map')]);
     steps.push(['map sheets', async () => {
       const view = document.querySelector('[data-m="view"]'); if(!view){ hits.push({where: 'map', kind: 'error', text: 'no map view', ctl: ''}); return; }
       let n = 0, nd = 0;
