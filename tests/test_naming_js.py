@@ -47,7 +47,7 @@ def _node(src: str) -> dict:
     node = shutil.which("node")
     if not node:
         raise unittest.SkipTest("no node")
-    r = subprocess.run([node, "-e", src], capture_output=True, text=True, timeout=40)
+    r = subprocess.run([node, "-"], input=src, capture_output=True, text=True, timeout=40)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 

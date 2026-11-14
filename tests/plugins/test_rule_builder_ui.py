@@ -41,7 +41,7 @@ def _node():
 
 def _run(body: str, funcs):
     code = "".join(_take(f) for f in funcs)
-    r = subprocess.run([_node(), "-e", code + body], capture_output=True, text=True, timeout=40)
+    r = subprocess.run([_node(), "-"], input=code + body, capture_output=True, text=True, timeout=40)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 

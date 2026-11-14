@@ -22,7 +22,7 @@ def _run(body: str):
     code = ("const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); const i18n = s => s;"
             "let NAMES = {}; const showName = s => NAMES[s] || s;\n"
             + "".join(_grab(n) for n in ("detailLevel", "clusterLegend", "clusterHint")) + body)
-    r = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=30)
+    r = subprocess.run([NODE, "-"], input=code, capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 

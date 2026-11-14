@@ -15,7 +15,7 @@ def _helpers():                                       # the pure block at the to
     return t.split("// ---- where a name may lie", 1)[1].split("// ---- the plan ----", 1)[0]
 
 JS = """
-const fn = new Function(process.argv[1] + '; return {labelFit, labelBusy, shortenName, rectInPoly};')();
+const fn = new Function(__HELPERS__ +'; return {labelFit, labelBusy, shortenName, rectInPoly};')();
 const room = [{x: 0, y: 0}, {x: 100, y: 0}, {x: 100, y: 60}, {x: 0, y: 60}];     // a room 100 x 60
 const sides = (r, w, h) => [
   {n: 'below', rect: {l: (r.l + r.r - w) / 2, t: r.b + 2, r: (r.l + r.r + w) / 2, b: r.b + 2 + h}},
@@ -51,7 +51,7 @@ console.log(JSON.stringify(out));
 
 @pytest.mark.skipif(NODE is None, reason="no node here")
 def test_a_name_stays_in_its_room_and_close_icons_get_apart_names():
-    r = subprocess.run([NODE, "-e", JS, "//" + _helpers()], capture_output=True, text=True, timeout=30)
+    r = subprocess.run([NODE, "-"], input=JS.replace("__HELPERS__", json.dumps("//" + _helpers())), capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
     assert out["low"] in ("right", "above")           # below the icon would cross the bottom wall

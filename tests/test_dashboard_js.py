@@ -173,7 +173,7 @@ class DashboardKeys(unittest.TestCase):
         node = _node()
         if not node:
             self.skipTest("no node")
-        r = subprocess.run([node, "-e", _extract() + STUBS + SCENARIOS], capture_output=True, text=True, timeout=40)
+        r = subprocess.run([node, "-"], input=_extract() + STUBS + SCENARIOS, capture_output=True, text=True, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
         o = json.loads(r.stdout.strip().splitlines()[-1])
         self.assertEqual(o["up"], [["brightness", 56]])                      # a tenth of the 15-60 window, up
@@ -226,7 +226,7 @@ out.push(dimStep(narrow, 1, 1), dimStep(narrow, 2, 1), dimStep(narrow, 3, 1), di
 out.push(dimStep(w, 5, -1), dimStep(w, 5, 1), dimStep(w, 70, 1), dimStep(w, 70, -1), dimStep(w, 0, -1));
 out.push(dimStep(full, 0, 1), dimStep(full, 0, -1), dimStep(full, 1, 1), dimStep(low, 0, 1), dimStep(low, 0, -1), dimStep(low, 1, -1));
 console.log(JSON.stringify(out));"""
-        r = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=20)
+        r = subprocess.run([node, "-"], input=js, capture_output=True, text=True, timeout=20)
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)
         self.assertEqual(got[:8], [56, 60, 60, 60, 60, 60, 60, 60])          # up to the ceiling, not past it
@@ -284,7 +284,7 @@ class ModalToggleKeys(unittest.TestCase):
             self.skipTest("no node")
         wiring = _braced("""md.querySelectorAll('[data-act="toggle"],[data-act="set_bool"]').forEach(elx=>{""", ");")
         keys = _braced("document.addEventListener('keydown', e => {", ");")
-        r = subprocess.run([node, "-e", _extract() + STUBS + MODAL_TOGGLE % (wiring, keys)],
+        r = subprocess.run([node, "-"], input=_extract() + STUBS + MODAL_TOGGLE % (wiring, keys),
                            capture_output=True, text=True, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
         o = json.loads(r.stdout.strip().splitlines()[-1])
@@ -302,7 +302,7 @@ class RuleAndSettingsWords(unittest.TestCase):
         node = _node()
         if not node:
             self.skipTest("no node")
-        r = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=40)
+        r = subprocess.run([node, "-"], input=js, capture_output=True, text=True, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -404,6 +404,6 @@ class RoomTabsServe(unittest.TestCase):
         js = ("const ROOMS = [{id: 'h', name: 'Hall', devices: ['spk', 'lamp'], serves: ['lamp']}, {id: 'l', name: 'Living', devices: [], serves: ['spk']},"
               " {id: 'o', name: 'Old', devices: ['x']}];\n" + funcs +
               "\nconsole.log(JSON.stringify([roomServes(ROOMS[0]), servedRoomOf('spk'), servedRoomOf('x'), servedRoomOf('none')]));")
-        r = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=40)
+        r = subprocess.run([node, "-"], input=js, capture_output=True, text=True, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout.strip().splitlines()[-1]), [["lamp"], "Living", "Old", ""])

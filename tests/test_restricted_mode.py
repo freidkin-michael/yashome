@@ -191,7 +191,7 @@ class Languages(unittest.TestCase):
         head += f"const store={{lang:{json.dumps(stored)}}};const localStorage={{getItem:k=>store[k],setItem:(k,v)=>{{store[k]=v}}}};"
         tail = "\nconsole.log(JSON.stringify({lang:LANG,have:Object.keys(I18N).sort(),stored:store.lang||null}));"
         src = head + (pathlib.Path(app.__file__).parent / "i18n.js").read_text(encoding="utf-8") + tail
-        return json.loads(subprocess.run([NODE, "-e", src], capture_output=True, text=True, check=True, timeout=20).stdout)
+        return json.loads(subprocess.run([NODE, "-"], input=src, capture_output=True, text=True, check=True, timeout=20).stdout)
 
     def test_no_language_opened_is_english_with_no_dictionary_as_before(self):
         self.assertEqual(self.lang("?lang=ru", open_langs=[]), {"lang": "en", "have": [], "stored": None})     # ?lang is not even kept
@@ -219,7 +219,7 @@ class ShowName(unittest.TestCase):
         head += "const store={};const localStorage={getItem:k=>store[k],setItem:(k,v)=>{store[k]=v}};"
         tail = f"\nI18N.{table}=Object.assign(I18N.{table}||{{}},{json.dumps(words)});console.log(JSON.stringify({json.dumps(list(names))}.map(showName)));"
         src = head + (pathlib.Path(app.__file__).parent / "i18n.js").read_text(encoding="utf-8") + tail
-        return json.loads(subprocess.run([NODE, "-e", src], capture_output=True, text=True, check=True, timeout=20).stdout)
+        return json.loads(subprocess.run([NODE, "-"], input=src, capture_output=True, text=True, check=True, timeout=20).stdout)
 
     def localized(self, restricted):
         head = f"const window={{RESTRICTED:{json.dumps(restricted)},RESTRICTED_LANGS:['ru'],HOUSE_LANG:'en'}};"
@@ -229,7 +229,7 @@ class ShowName(unittest.TestCase):
 const once=localizeDevices([{transport:'presence',name:'Radar',controls:[{label:'Left'}]}]);
 console.log(JSON.stringify(localizeDevices(once)[0]));"""
         src = head + (pathlib.Path(app.__file__).parent / "i18n.js").read_text(encoding="utf-8") + tail
-        return json.loads(subprocess.run([NODE, "-e", src], capture_output=True, text=True, check=True, timeout=20).stdout)
+        return json.loads(subprocess.run([NODE, "-"], input=src, capture_output=True, text=True, check=True, timeout=20).stdout)
 
     def test_a_restricted_house_keeps_a_device_s_name_and_a_label_s_real_text_even_when_localized_twice(self):
         d = self.localized(True)
@@ -251,7 +251,7 @@ console.log(JSON.stringify(localizeDevices(once)[0]));"""
         reload += "\nlet devicesGen=0,_initDone=true,RULES,activeTab='room:x',openModalId='x';const ST={},RULE_WATCH=new Set(),HomePlugins={reload(){}},"
         reload += "loadFavorites=async()=>{},allTabs=()=>[],CSS={escape:s=>s},document={querySelector:()=>null};let DEVICES=[],BY_ID={};\n"
         src = head + (root / "i18n.js").read_text(encoding="utf-8") + "\n" + rename + "\n" + reload + tail
-        return json.loads(subprocess.run([NODE, "-e", src], capture_output=True, text=True, check=True, timeout=20).stdout)
+        return json.loads(subprocess.run([NODE, "-"], input=src, capture_output=True, text=True, check=True, timeout=20).stdout)
 
     def test_a_channel_with_no_label_saves_no_word_of_this_screen_in_a_restricted_house(self):
         tail = "I18N.ru=Object.assign(I18N.ru||{},{Power:'Pitanie'});const [d]=localizeDevices([{controls:[{code:'state'}]}]);const c=d.controls[0];"

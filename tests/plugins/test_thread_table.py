@@ -33,7 +33,7 @@ const DEV = [{id: 'attic_dev', name: 'Attic sensor'}];
 global.Home = {escapeHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
   api: async () => ({network: {}, routers: [], nodes: NODES}), devices: () => DEV, reloadDevices: async () => {},
   state: id => ({online: global.ATTIC_ONLINE}), icon: () => '', btnEdit: () => '', can: () => true, toast: () => {}};
-(0, eval)(fs.readFileSync(process.argv[1], 'utf8'));
+(0, eval)(fs.readFileSync(__UI__, 'utf8'));
 global.ATTIC_ONLINE = false;
 const T = window.ThreadTable, out = {};
 const none = () => null;
@@ -65,7 +65,7 @@ def run():
     node = shutil.which("node")
     if not node:
         pytest.skip("no node")
-    r = subprocess.run([node, "-e", SRC % json.dumps(NODES), str(UI)], capture_output=True, text=True, timeout=40)
+    r = subprocess.run([node, "-"], input=(SRC % json.dumps(NODES)).replace("__UI__", json.dumps(str(UI))), capture_output=True, text=True, timeout=40)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 

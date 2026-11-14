@@ -1149,7 +1149,7 @@ def test_a_swipe_turns_one_page_across_and_wraps_at_the_ends():
         "RULES.swipe_wrap = false; out.off = [swipeTo(ids, 'a', 200, 0, 800), swipeTo(ids, 'c', -200, 0, 800), swipeTo(ids, 'b', -200, 0, 800)];\n" \
         "console.log(JSON.stringify(out));"
     assert me._pages().RULES["swipe_wrap"] is True
-    r = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=20)
+    r = subprocess.run([node, "-"], input=js, capture_output=True, text=True, timeout=20)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == {"left": "c", "right": "a", "first_right": "c", "last_left": "a", "short": None, "eighth": "b",
                                     "slanted": None, "steep_ok": "b", "up": None, "one": None, "one_right": None,

@@ -65,7 +65,7 @@ class RulesFilter(unittest.TestCase):
         code += ("const ROOM = {remote: 'Salon', lamp0: 'Salon', lamp1: 'Salon', lamp2: 'Salon', pir: 'Hall', hall: 'Hall',"
                  " boiler: 'Bath', kitchen_t: 'Kitchen', fan: 'Kitchen'};\n"
                  "const roomOf = id => ROOM[id] || '';\n")
-        r = subprocess.run([node, "-e", code + body], capture_output=True, text=True, timeout=40)
+        r = subprocess.run([node, "-"], input=code + body, capture_output=True, text=True, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout.strip().splitlines()[-1])
 

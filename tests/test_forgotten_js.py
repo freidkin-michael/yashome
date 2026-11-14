@@ -51,7 +51,7 @@ class Forgotten(unittest.TestCase):
         if not node:
             print("SKIPPED: no node - the Forgotten list was not run")
             self.skipTest("no node")
-        r = subprocess.run([node, "-e", CODE + STUBS + RUN], capture_output=True, text=True, timeout=40)
+        r = subprocess.run([node, "-"], input=CODE + STUBS + RUN, capture_output=True, text=True, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
         o = json.loads(r.stdout.strip().splitlines()[-1])
         self.assertEqual(o, {"off_says": True, "off_greyed": True, "off_no_forget": True, "gone_forget": True})

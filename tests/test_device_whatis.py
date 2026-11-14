@@ -55,7 +55,7 @@ class WhatIs(unittest.TestCase):
                 "const catLabel = c => c || 'device'; const HomePlugins = {viaOf: () => '', kindOf: () => ''};\n")
         devs = [{"controls": [{"code": c, "kind": k} for c, k in ctl], **extra} for ctl, extra, _k, _v in CASES]
         js = stub + funcs + f"\nconsole.log(JSON.stringify({json.dumps(devs)}.map(d => [deviceKind(d), deviceVia(d)])));"
-        out = json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout)
+        out = json.loads(subprocess.run([node, "-"], input=js, capture_output=True, text=True, check=True).stdout)
         self.assertEqual(out, [[k, v] for _c, _e, k, v in CASES])
 
     def test_a_switch_shows_its_state_in_words(self):
@@ -65,7 +65,7 @@ class WhatIs(unittest.TestCase):
         fn = "\n".join(re.search(r, PAGE, re.M).group(0) for r in (r"^const stateWord = .*$", r"^function paintStateWord\(.*$"))
         js = ("const i18n = k => ({On: 'On!', Off: 'Off!'}[k]); const n = {textContent: '', on: false, classList: {toggle(c, v){ n.on = v; }}};\n"
               + fn + "\npaintStateWord(n, true); const a = [n.textContent, n.on]; paintStateWord(n, false); console.log(JSON.stringify([a, n.textContent, n.on]));")
-        out = json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, check=True).stdout)
+        out = json.loads(subprocess.run([node, "-"], input=js, capture_output=True, text=True, check=True).stdout)
         self.assertEqual(out, [["On!", True], "Off!", False])
         group = re.search(r"const chanGroup = .*?return `<div class=\"chgroup\">", PAGE, re.S).group(0)
         self.assertIn('class="tgstate" id="m_st_', group)                     # the word sits beside the toggle in the window

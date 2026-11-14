@@ -31,7 +31,7 @@ def test_the_sensor_picker_lists_sensors_only():
         ("sensor", True, ["home"], False),                      # a person of the family
     ]
     js = funcs + "\nconst cs = %s;\nconsole.log(JSON.stringify(cs.map(([cat, v, codes]) => isSensorSource({category: cat, virtual: v}, codes.map(code => ({code}))))));" % json.dumps(cases)
-    out = json.loads(subprocess.run([NODE, "-e", js], capture_output=True, text=True, check=True).stdout)
+    out = json.loads(subprocess.run([NODE, "-"], input=js, capture_output=True, text=True, check=True).stdout)
     assert out == [c[3] for c in cases]
 
 
@@ -46,7 +46,7 @@ def test_a_presence_node_with_switches_is_a_presence_sensor_and_the_card_says_ho
     devs = [{"controls": ctl("presence", "state_l1", "state_l2"), "transport": "mqtt", "thread": True},
             {"controls": ctl("state_l1", "state_l2"), "transport": "z2m"}]
     js = stub + funcs + f"\nconsole.log(JSON.stringify({json.dumps(devs)}.map(d => [deviceKind(d), deviceVia(d)])));"
-    out = json.loads(subprocess.run([NODE, "-e", js], capture_output=True, text=True, check=True).stdout)
+    out = json.loads(subprocess.run([NODE, "-"], input=js, capture_output=True, text=True, check=True).stdout)
     assert out == [["Presence sensor", "Thread"], ["Wall switch with 2 channels", "Zigbee"]]
     assert "[deviceKind(d), deviceVia(d)]" in page            # the card's header shows both
 
@@ -58,7 +58,7 @@ def test_thread_shows_for_an_unlisted_node_from_its_own_card():
     js = "const byDev = {listed: {}};\nconst f = %s;\nconsole.log(JSON.stringify(%s.map(d => f(d))));" % (
         fn, json.dumps([{"id": "listed"}, {"id": "x", "via": "thread"}, {"id": "y", "model": "esp32h2"},
                         {"id": "z", "model": "esp32c3", "transport": "mqtt"}]))
-    out = json.loads(subprocess.run([NODE, "-e", js], capture_output=True, text=True, check=True).stdout)
+    out = json.loads(subprocess.run([NODE, "-"], input=js, capture_output=True, text=True, check=True).stdout)
     assert out == ["Thread", "Thread", "Thread", ""]
     assert "d.transport === 'thread'" not in ui
 

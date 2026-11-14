@@ -1394,7 +1394,7 @@ def test_the_member_row_says_the_level_in_words():
     js = ("const i18n = (s, ...a) => s.replace(/\\{(\\d)\\}/g, (_, i) => a[i]);\n" + fn +
           "console.log(JSON.stringify([memberLevel({server: true, admin: true, full: true}), memberLevel({server: true, full: true}),"
           " memberLevel({server: true, devices_n: 3}), memberLevel({server: false})]))")
-    out = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=20)
+    out = subprocess.run([node, "-"], input=js, capture_output=True, text=True, timeout=20)
     assert json.loads(out.stdout) == ["administrator", "full access", "limited: 3 devices", ""], out.stderr
 
 
@@ -1573,5 +1573,5 @@ def test_names_and_call_answers_in_words():
     js = ("const i18n = (s, ...a) => s.replace(/\\{(\\d)\\}/g, (_, i) => a[i]);\n" + "".join(parts) +
           "console.log(JSON.stringify([whoName('kid_phone', true), whoName('kid', false), whoName('', true), whoName('anna', true, s => s),"
           " callText('Kid', 'sent'), callText('Kid', 'reached'), callText('Kid', 'none')]))")
-    out = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=20)
+    out = subprocess.run([node, "-"], input=js, capture_output=True, text=True, timeout=20)
     assert json.loads(out.stdout) == ["Kid phone", "kid", "", "Anna", "Calling Kid", "The call reached Kid", "No sign from Kid yet"], out.stderr
