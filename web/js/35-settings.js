@@ -330,6 +330,12 @@ function stRenderCore(cur, box, tab, quiet){
         <div class="row"><span class="rlabel">${i18n('Group rules by device')}<br><span class="bindcaption">${i18n('Rules of one device (the buttons of a remote, the on and off of a presence sensor) form one block on Automations. Kept on this screen only.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-rule-group" ${rulesGroupOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
       </section>
+      <section id="st-rbgroup">
+        <div class="row"><span class="rlabel">${i18n('Group and search devices in the builder')}<br><span class="bindcaption">${i18n('In the automation editor the device lists are grouped by room and type, and a long list gets a search box. Off: plain lists. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-rb-group" ${rbGroupOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+        <div class="row"><span class="rlabel">${i18n('Rule sentence and check')}<br><span class="bindcaption">${i18n('The automation editor shows the rule in one sentence and a button to check it without saving or running anything. Off: neither is shown. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-rb-preview" ${rbPreviewOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+      </section>
       <section id="st-guests">
         <div class="row"><span class="rlabel">${i18n('Take entry requests')}<br><span class="bindcaption" id="st-guest-acc-note">${i18n('Off: the guest page says the house takes none, and nobody is notified.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-guest-acc"> <span>${i18n('On')}</span></label></div>
@@ -398,6 +404,10 @@ function stRenderCore(cur, box, tab, quiet){
   const vo = box.querySelector('#st-view-only');
   if(vo) vo.onchange = () => { localStorage.setItem('view.only', vo.checked ? '1' : '0'); viewUnlocked = false; applyViewMode(); renderTabs(); if(typeof render === 'function') render(); };
   const rg = box.querySelector('#st-rule-group');
+  for(const [sid, key] of [['#st-rb-group', 'rb.group'], ['#st-rb-preview', 'rb.preview']]){
+    const el = box.querySelector(sid);
+    if(el) el.onchange = () => localStorage.setItem(key, el.checked ? '1' : '0');
+  }
   if(rg) rg.onchange = () => { localStorage.setItem('rules.group', rg.checked ? '1' : '0'); if(typeof rulesRedraw === 'function') rulesRedraw(); };
   if(cur.id === 'plugins') renderHelper(box.querySelector('#st-helper'), box.querySelector('#st-update'));
   if(cur.id === 'device' && !TOKEN){                       // no token of its own, yet signed in: a proxy signs browsers in

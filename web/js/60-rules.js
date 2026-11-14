@@ -330,8 +330,56 @@ function optsHtml(pairs, sel){
   return pairs.map(([v,l])=>`<option value="${escapeHtml(String(v))}"${
     String(v)===String(sel)?' selected':''}>${escapeHtml(l)}</option>`).join('');
 }
+const rbGroupOn = () => localStorage.getItem('rb.group') !== '0';
+const rbPreviewOn = () => localStorage.getItem('rb.preview') !== '0';
+const RB_SEARCH_MIN = 8;      // a list this long gets a search box
+// devices grouped "room / type" (rooms by name, no room last), by type and name inside; pure
+function rbGroupDevices(list, roomOf, typeOf){
+  const m = new Map();
+  for(const d of list){
+    const room = roomOf(d.id) || '', type = typeOf(d) || '';
+    const key = room + '|' + type;
+    if(!m.has(key)) m.set(key, {room, type, items: []});
+    m.get(key).items.push(d);
+  }
+  const cmp = (a, b) => String(a).localeCompare(String(b));
+  const gs = [...m.values()].sort((a, b) => (a.room ? 0 : 1) - (b.room ? 0 : 1) || cmp(a.room, b.room) || cmp(a.type, b.type));
+  gs.forEach(g => g.items.sort((a, b) => cmp(a.name, b.name)));
+  return gs;
+}
+// a device matches a search when every word is part of its name, room or type; pure
+function rbMatch(name, room, type, q){
+  const hay = (name + ' ' + room + ' ' + type).toLowerCase();
+  return String(q || '').toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+}
 function devOpts(list, sel){
-  return (sel ? '' : `<option value="">${i18n('\u2014 choose \u2014')}</option>`) + optsHtml(list.map(d=>[d.id, showName(d.name)]), sel);
+  const ph = sel ? '' : `<option value="">${i18n('\u2014 choose \u2014')}</option>`;
+  if(!rbGroupOn() || list.length < 2) return ph + optsHtml(list.map(d=>[d.id, showName(d.name)]), sel);
+  return ph + rbGroupDevices(list, roomNameOf, effCat).map(g => {
+    const label = [g.room || i18n('No room'), catLabel(g.type)].filter(Boolean).join(' / ');
+    return `<optgroup label="${escapeHtml(label)}">${optsHtml(g.items.map(d=>[d.id, showName(d.name)]), sel)}</optgroup>`;
+  }).join('');
+}
+// a long device list gets a search box above it; typing narrows the list, the chosen device stays
+function rbEnhance(root){
+  if(!rbGroupOn()) return;
+  (root || document).querySelectorAll('select[id$="dev"], select#rb-atgt, select.rbc-dev').forEach(sel => {
+    if(sel.dataset.rbs) return;
+    const ids = [...sel.querySelectorAll('option')].map(o => o.value).filter(Boolean);
+    if(ids.length < RB_SEARCH_MIN || !ids.every(i => BY_ID[i])) return;
+    sel.dataset.rbs = '1';
+    const list = ids.map(i => BY_ID[i]);
+    const box = document.createElement('input');
+    box.type = 'search'; box.className = 'rb-find'; box.placeholder = i18n('Search devices');
+    box.setAttribute('aria-label', i18n('Search devices'));
+    box.oninput = () => {
+      const cur = sel.value;
+      const keep = list.filter(d => d.id === cur || rbMatch(showName(d.name), roomNameOf(d.id), catLabel(effCat(d)), box.value));
+      sel.innerHTML = devOpts(keep, cur);
+      sel.value = cur;
+    };
+    sel.parentNode.insertBefore(box, sel);
+  });
 }
 function switchTargetOpts(sel){ return devOpts(switchTargetsList(), sel); }
 function codeOptsFor(devId, kinds, sel){
@@ -399,7 +447,9 @@ function openRuleBuilder(rule, preset){
         <div id="rb-twin" style="margin-top:12px"></div>
       </div>
       <div class="rb-step"><h4>${i18n('Then')}</h4><div id="rb-afields"></div></div>
+      <div id="rb-preview" class="rb-preview"${rbPreviewOn() ? '' : ' hidden'}></div>
       <div id="rb-msg" style="color:var(--bad);min-height:18px;margin:6px 2px"></div>
+      <button class="addbtn" id="rb-check"${rbPreviewOn() ? '' : ' hidden'}>${i18n('Check without running')}</button>
       <button class="addbtn" id="rb-save">${edit?i18n('Save'):i18n('Create')}</button>
     </div>`;
   document.getElementById('bd').classList.add('show');
@@ -414,8 +464,11 @@ function openRuleBuilder(rule, preset){
   rbToggleCond(ttype);
   rbRenderConds(edit ? (rule.conditions||[]) : []);
   rbRenderTimeWindow(edit ? rule.time_window : null);
-  document.getElementById('rb-addcond').onclick = ()=> rbAddCondRow({});
+  document.getElementById('rb-addcond').onclick = ()=>{ rbAddCondRow({}); rbEnhance(md); };
   document.getElementById('rb-save').onclick = ()=> rbSave(edit ? rule : null);
+  document.getElementById('rb-check').onclick = ()=> rbSave(edit ? rule : null, true);
+  md.addEventListener('input', rbPreview); md.addEventListener('change', () => { rbEnhance(md); rbPreview(); });
+  rbEnhance(md); rbPreview();
   if(edit && rbUnshowable(rule)){
     document.getElementById('rb-msg').textContent = i18n('The editor cannot show all of this rule (a gesture, action or device it does not offer), so saving it would change it; it can be enabled, disabled or deleted.');
     document.getElementById('rb-save').disabled = true;
@@ -669,13 +722,48 @@ function rbReadTimeWindow(){
 }
 
 // one rule per trigger: a write under the id of another rule would replace that rule
+// the rule in one sentence; pure, T is the translator
+function rbSentence(p, T){
+  const then = p.type === 'deviceon' ? T('turn it off after {0} s', p.after || '') : p.tgt ? T('{0}: {1}', p.tgt, p.act || '') : '';
+  if(!then) return '';
+  if(p.type === 'time') return p.time ? T('At {0} -> {1}', p.time, then) : '';
+  if(p.type === 'deviceon') return p.src ? T('When {0} is turned on -> {1}', p.src, then) : '';
+  return p.src && p.event ? T('When {0} ({1}) -> {2}', p.src, p.event, then) : '';
+}
+function rbOptText(id){
+  const e = document.getElementById(id), o = e && e.selectedOptions && e.selectedOptions[0];
+  return o && o.value ? o.textContent.trim() : '';
+}
+function rbParts(){
+  const type = document.getElementById('rb-ttype').value;
+  const named = id => { const e = document.getElementById(id), n = rbOptText(id);
+    const r = e && e.value ? roomNameOf(e.value) : ''; return n && r ? `${n}, ${r}` : n; };
+  const tgt = rbOptText('rb-atgt'), ch = rbOptText('rb-acode');
+  const multi = document.querySelectorAll('#rb-acode option').length > 1;
+  const p = {type, tgt: tgt && ch && multi ? `${tgt} ${ch}` : tgt, act: rbOptText('rb-aact')};
+  if(type === 'time'){ const t = document.getElementById('rb-time'); p.time = t ? t.value.trim() : ''; }
+  else if(type === 'deviceon'){ p.src = named('rb-odev'); const a = document.getElementById('rb-after'); p.after = a ? a.value : ''; p.tgt = p.src; }
+  else if(type === 'sensor'){ p.src = named('rb-sdev'); p.event = [rbOptText('rb-scode'), rbOptText('rb-sedge')].filter(Boolean).join(' '); }
+  else { p.src = named('rb-bdev'); p.event = rbOptText('rb-bgest'); }
+  return p;
+}
+function rbPreview(){
+  const el = document.getElementById('rb-preview');
+  if(!el) return;
+  let t = '';
+  try { t = rbSentence(rbParts(), i18n); } catch(e){ t = ''; }
+  el.textContent = t || i18n('Fill in the fields to see the rule in one sentence.');
+}
 function rbCheckFree(newId, editRule){
   if((!editRule || editRule.id !== newId) && RULES.some(r => r.id === newId))
     throw new Error(i18n('a rule for this trigger already exists; edit that one'));
 }
 
-async function rbSave(editRule){
+// dry: only the checks of a save run; nothing is written or sent
+async function rbSave(editRule, dry){
   const msg = document.getElementById('rb-msg'); msg.textContent='';
+  const ok = () => { msg.style.color = 'var(--ok, #2a9d4a)'; msg.textContent = i18n('The rule is valid. Nothing was saved or sent.'); };
+  msg.style.color = 'var(--bad)';
   const type = document.getElementById('rb-ttype').value;
   // An edit writes the new rule FIRST and removes the old one only after that
   // succeeded (and only if it is a different rule): a rejected form loses nothing.
@@ -721,6 +809,7 @@ async function rbSave(editRule){
       if(!src||!gest) throw new Error(i18n('pick a trigger'));
       newId = `b|${src}|${scode}|${gest}`;
       rbCheckFree(newId, editRule);
+      if(dry) return ok();
       await api(`/api/bindings/${encodeURIComponent(src)}/${encodeURIComponent(scode)}/${encodeURIComponent(gest)}`,
         {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
     } else if(type==='time'){
@@ -732,6 +821,7 @@ async function rbSave(editRule){
       if(!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)) throw new Error(i18n('the time as HH:MM, 24-hour'));
       const days = [...document.querySelectorAll('#rb-tfields .rb-day.on')].map(b=>+b.dataset.d);
       if(!days.length) throw new Error(i18n('pick at least one day'));
+      if(dry){ rbCheckFree(`a|${dev}/${code}|sched|${time}|${action}`, editRule); return ok(); }
       const cur = await api(`/api/automation/${encodeURIComponent(dev)}/${encodeURIComponent(code)}`); // no fallback: posting an empty list would wipe the channel's schedule
       // editing a row of this same channel: replace it in one write instead of delete + add
       const old = editRule && editRule.id.startsWith(`a|${dev}/${code}|sched|`) ? editRule.id.split('|') : null;
@@ -749,6 +839,7 @@ async function rbSave(editRule){
       if(!dev||!code||!(after>0)) throw new Error(i18n('fill in the device and the time'));
       newId = `a|${dev}/${code}|inch`;
       rbCheckFree(newId, editRule);
+      if(dry) return ok();
       const cur = await api(`/api/automation/${encodeURIComponent(dev)}/${encodeURIComponent(code)}`); // no fallback: posting an empty list would wipe the channel's schedule
       await api(`/api/automation/${encodeURIComponent(dev)}/${encodeURIComponent(code)}`,
         {method:'POST', headers:{'Content-Type':'application/json'},

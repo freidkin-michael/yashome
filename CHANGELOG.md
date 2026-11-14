@@ -7,6 +7,9 @@
 
 - View only: Settings -> This screen switch (kept on this screen only, not a password) hides Order, Remove cards,
   Add device and the Panels, IR, Automations and Buttons tabs; a lock in the header shows them again until reload.
+- Automation editor: device lists grouped by room and type with a search box on long ones, the rule shown in one
+  sentence, and "Check without running" (validates; saves and sends nothing). Settings -> This device has a switch
+  for the grouping and search and one for the sentence and the check.
 - Automations: filter the rules by room, device or type, and rules of one device (the buttons of a remote, the on and
   off of a presence sensor) fold into one expandable block. Settings -> This device -> "Group rules by device" turns it off.
 - map: the legend and a small caption explain the blue numbered badges (a group of devices, tap to zoom in); names
