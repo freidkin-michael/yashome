@@ -397,7 +397,7 @@ SETTINGS_MENU = [                     # the menu of the shipped plug-ins: id, gr
 
 
 SCENE_STUBS = r"""
-const store = {}, localStorage = {getItem: k => k in store ? store[k] : null};
+const store = {}, localStorage = {getItem: k => k in store ? store[k] : null, setItem: (k, v) => { store[k] = String(v); }};
 const calls = [], fails = [];
 let ANSWER = {ok: true, errors: []};
 const i18n = (k, ...a) => k.replace(/\{(\d)\}/g, (_, i) => a[i]), showName = s => s, escapeHtml = s => s;
@@ -491,3 +491,66 @@ class RoomTabsServe(unittest.TestCase):
         r = subprocess.run([node, "-"], input=js, capture_output=True, text=True, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout.strip().splitlines()[-1]), [["lamp"], "Living", "Old", ""])
+
+
+WALL_SCENARIOS = r"""
+(async () => {
+  const out = {};
+  const classes = {}; const document = {body: {classList: {toggle: (c, on) => { classes[c] = on; }}}};
+  globalThis.document = document;
+  let ROOMS = [{id: 'h', name: 'Hall', devices: ['lamp']}, {id: 'k', name: 'Kitchen', devices: ['tv']}];
+  out.off = wallOn();
+  store['screen.wall'] = '1'; applyWallMode(); out.cls = classes.wallpanel;
+  SCENES = [{id: 's1', name: 'Evening', actions: []}];
+  const app = el('div'); renderWall(app);
+  const box = app.kids[0];
+  const grid = box.kids[0];
+  out.btns = grid.kids.map(k => [k.cls, k.dataset.scene || k.dataset.wallroom]);
+  out.exit = box.kids[1].dataset.wall;
+  out.settings = box.kids.concat(grid.kids).some(k => /Settings|st-/.test(k.html + (k.cls || '')));
+  store['room.alloff'] = '0';
+  const a2 = el('div'); renderWall(a2); out.nolights = a2.kids[0].kids[0].kids.map(k => k.dataset.scene);
+  SCENES = []; const a3 = el('div'); renderWall(a3); out.empty = a3.kids[0].kids[0].cls;
+  grid.kids[0].onclick(); await new Promise(r => setTimeout(r, 0)); out.run = calls.slice();
+  const rl = store; box.kids[1].onclick();
+  out.after = store['screen.wall']; out.cls2 = classes.wallpanel;
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+class WallPanel(unittest.TestCase):
+    """Wall panel mode: big scene and All lights off buttons, an exit button, no settings controls; switch kept per screen."""
+    def test_wall_markup(self):
+        node = _node()
+        if not node:
+            self.skipTest("no node")
+        funcs = "\n".join(re.search(r, PAGE, re.S | re.M).group(0) for r in (
+            r"^const sceneBarOn = .*?;$", r"^const allOffOn = .*?;$", r"^function sceneFailText\(.*?^}", r"^async function runScene\(.*?^}",
+            r"^const roomServes = .*?;$", r"^const SCENE_FAIL = .*?;$", r"^const NOT_POWER = .*?;$",
+            r"^const lightPower = .*?;$", r"^const isLightDev = .*?;$", r"^function roomHasLights\(.*?^}",
+            r"^async function roomLightsOff\(.*?^}", r"^const wallOn = .*?;$", r"^function applyWallMode\(.*?^}",
+            r"^function setWallMode\(.*?^}", r"^function wallButtons\(.*?^}", r"^function renderWall\(.*?^}"))
+        js = SCENE_STUBS + "var ROOMS = [];\n" + funcs.replace("let ROOMS", "ROOMS") + "\n" + WALL_SCENARIOS.replace("let ROOMS = ", "ROOMS = ")
+        r = subprocess.run([node, "-"], input=js, capture_output=True, text=True, timeout=40)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        o = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertFalse(o["off"])
+        self.assertTrue(o["cls"])
+        self.assertEqual(o["btns"], [["dlg-btn wall-btn", "s1"], ["dlg-btn wall-btn wall-off", "h"]])
+        self.assertEqual(o["exit"], "exit")
+        self.assertFalse(o["settings"])                       # no settings control among the wall's buttons
+        self.assertEqual(o["nolights"], ["s1"])
+        self.assertEqual(o["empty"], "fav-empty")
+        self.assertEqual(o["run"], [["/api/scenes/s1/run", "POST"]])
+        self.assertEqual(o["after"], "0")
+        self.assertFalse(o["cls2"])
+
+    def test_wall_wiring(self):
+        tabs = (ROOT / "web/js/45-tabs.js").read_text(encoding="utf-8")
+        sett = (ROOT / "web/js/35-settings.js").read_text(encoding="utf-8")
+        css = (ROOT / "web/app.css").read_text(encoding="utf-8")
+        self.assertIn("if(wallOn()){ renderWall(app); return; }", tabs)
+        self.assertIn('id="st-wall"', sett)
+        for sel in ("#gearbtn", ".navblock", "#helpbtn"):
+            self.assertIn("body.wallpanel " + sel, css)

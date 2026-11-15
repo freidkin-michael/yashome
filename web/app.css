@@ -342,6 +342,12 @@
   .fav-toolbar button.active{background:var(--on);border-color:var(--on);color:#1a1500}
   .scene-bar{display:flex;gap:8px;flex-wrap:wrap;padding:6px 18px 2px}
   .scene-btn{min-height:44px;padding:0 16px;border-radius:10px;font-size:14px}
+  body.wallpanel .navblock,body.wallpanel #gearbtn,body.wallpanel #helpbtn,body.wallpanel #viewlock,body.wallpanel #add-device-btn{display:none}
+  .wall-panel{padding:16px;display:flex;flex-direction:column;gap:16px}
+  .wall-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+  .wall-btn{min-height:120px;font-size:24px;font-weight:600;border-radius:18px;padding:12px}
+  .wall-btn small{font-size:15px;font-weight:400;opacity:.8}
+  .wall-exit{align-self:flex-end;min-height:44px;opacity:.6}
   .scene-card{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px}
   .scene-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   .scene-row .scene-chan{flex:1;min-width:160px}

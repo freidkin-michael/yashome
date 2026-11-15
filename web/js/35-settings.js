@@ -342,6 +342,8 @@ function stRenderCore(cur, box, tab, quiet){
           <label class="sw"><input type="checkbox" id="st-scene-bar" ${sceneBarOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
         <div class="row"><span class="rlabel">${i18n('All lights off in a room')}<br><span class="bindcaption">${i18n('A button in the header of a room that has lights. Kept on this screen only.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-room-alloff" ${allOffOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+        <div class="row"><span class="rlabel">${i18n('Wall panel mode')}<br><span class="bindcaption">${i18n('This screen shows only the scenes and All lights off as big buttons: no tabs, no Settings. A button on the screen brings the full dashboard back. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-wall" ${wallOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
       </section>
       <section id="st-guests">
         <div class="row"><span class="rlabel">${i18n('Take entry requests')}<br><span class="bindcaption" id="st-guest-acc-note">${i18n('Off: the guest page says the house takes none, and nobody is notified.')}</span></span>
@@ -421,6 +423,8 @@ function stRenderCore(cur, box, tab, quiet){
     const cb = box.querySelector(id);
     if(cb) cb.onchange = () => { localStorage.setItem(key, cb.checked ? '1' : '0'); if(typeof render === 'function') render(); };
   }
+  const wl = box.querySelector('#st-wall');
+  if(wl) wl.onchange = () => setWallMode(wl.checked);
   if(cur.id === 'plugins') renderHelper(box.querySelector('#st-helper'), box.querySelector('#st-update'));
   if(cur.id === 'device' && !TOKEN){                       // no token of its own, yet signed in: a proxy signs browsers in
     box.querySelector('#st-front').hidden = false;

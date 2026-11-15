@@ -23,6 +23,8 @@
   Favourites and runs through the normal device control path (a device that is gone or refuses is skipped and named).
   A room with lights has an "All lights off" button in its header (`POST /api/rooms/{id}/lights_off`). Both can be hidden
   per screen in Settings -> This screen.
+- Wall panel mode (Settings -> This screen, per screen): the screen shows only the scenes and All lights off as big
+  buttons, with no tabs, Settings gear or help; "Full dashboard" on the screen leaves the mode.
 
 - device window: "Auto-off after" for each switch channel (seconds, 0 = never, up to 7 days; the same timer as the
   Automations tab, the channel's schedule is kept). The field is greyed out while that auto-off rule is switched off

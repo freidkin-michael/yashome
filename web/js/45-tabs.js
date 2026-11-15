@@ -192,6 +192,7 @@ function renderSearch(app){
 }
 function renderPage(){
   const app=$('#app'); app.innerHTML='';
+  if(wallOn()){ renderWall(app); return; }
   if(activeTab === 'search'){ renderSearch(app); return; }
   if(activeTab.startsWith('room:')){ renderRoom(app, activeTab.slice(5)); return; }
   const ptab = activeTab.startsWith('p:') ? allTabs().find(x => x.id === activeTab) : null;

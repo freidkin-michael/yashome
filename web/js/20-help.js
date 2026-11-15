@@ -31,6 +31,8 @@ const HELP = [
    text: 'Shows a row of buttons on Favourites, one for each scene. Off: the scenes stay, only the buttons are hidden on this screen.'},
   {id: 'settings.roomalloff', screen: 'settings:device', sel: '#st-room-alloff', at: 'label', title: 'All lights off in a room',
    text: 'Shows the "All lights off" button in the header of a room that has lights. Off: the button is hidden on this screen.'},
+  {id: 'settings.wall', screen: 'settings:device', sel: '#st-wall', at: 'label', title: 'Wall panel mode',
+   text: 'Turns this screen into a wall panel: only the scenes and All lights off as big buttons, no tabs and no Settings. The button "Full dashboard" on the screen brings everything back.'},
   {id: 'tabs.order', screen: 'tabs', sel: '[data-tb="order"]', title: 'Order',
    text: 'Lets you drag the tiles into the order you want; each move is kept at once. "Done" ends it.'},
   {id: 'auto.new', screen: 'tab:auto', sel: '#rb-new', title: '+ New rule',
