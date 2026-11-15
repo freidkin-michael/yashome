@@ -24,6 +24,8 @@ actions as icon buttons with a tooltip: open in the builder, Open beside, Flash 
 under them the tablet's last heartbeat, the ESP screen's MAC confirm and its firmware state. They work for an offline panel too.
 Every card says its kind, with an icon: "Android tablet" (the launcher) or "ESP screen" (its own firmware).
 
+The builder's left column is a palette of widget types (inline icons, no font glyphs): a click adds the type at a free place, a drag drops it where released; **Add widget** still adds a Text. Resize handles show only on the selected widget, the others get a faint dotted frame on hover and in grid mode, and **Clean preview** hides the grid, the status and corner bands, the frames and the handles to see the panel as on the wall (a view toggle, not stored, not an undo step). Properties lists only the fields the selected type draws (for example no Text, Icon or font fields on Weather, AC, Camera), the Remote key list and the side panes scroll inside themselves, and a long device name is the select's tooltip. On a fixed-size panel (a tablet, an ESP screen with our firmware, the knob) Size is read-only with its reason beside it; an Android panel's header has the Touchmouse select and the palette a line about it.
+
 ## A tablet
 
 The panel launcher, Home Panel, is a small Android app in `launcher/` (a full-screen kiosk that

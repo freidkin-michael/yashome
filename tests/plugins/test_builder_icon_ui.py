@@ -25,7 +25,7 @@ READY = """(async () => {
   const el = document.querySelector('#stage [data-id="%s"]'); if(!el) return JSON.stringify({el: false});
   const b = el.getBoundingClientRect(); return JSON.stringify({el: true, at: [b.x + b.width / 2, b.y + b.height / 2]}); })()""" % (WID, WID)
 STATE = """JSON.stringify((() => { const w = layout.find(x => x.id === '%s') || {}, f = document.getElementById('picon'), s = document.getElementById('status');
-  return {icon: w.icon ?? null, bg: w.bg ?? null, field: f.value, shown: !!f.offsetParent, sel: sel, status: s.textContent,
+  return {icon: w.icon ?? null, bg: w.bg ?? null, field: f.value, shown: !!f.offsetParent, sel: sel, status: s.textContent, ok: s.classList.contains('ok'),
           err: s.style.color === 'rgb(255, 107, 107)', depth: undoStack.length}; })())""" % WID
 PICK = """(() => { const f = document.getElementById('picon'); f.value = 'thermo'; f.dispatchEvent(new Event('change', {bubbles: true}));
   return '{}'; })()"""
@@ -107,11 +107,11 @@ def test_an_esp_sensor_keeps_its_icon_and_undo_clears_a_refused_save(monkeypatch
     monkeypatch.setattr(ui_sweep, "_cdp", _run)
     r = ui_sweep.sweep()
     assert r["esp_ready"] and r["esp"]["sel"] == WID and r["esp"]["shown"] is True, r           # an ESP sensor draws an icon
-    assert r["carried"]["err"] is False and r["carried"]["status"].startswith("\u2713"), r     # one Save, the icon kept
+    assert r["carried"]["err"] is False and r["carried"]["ok"] is True, r     # one Save, the icon kept
     assert r["carried_stored"].get("icon") == "thermo", r
     assert r["refused"]["err"] is True and r["refused"]["depth"] > 0, r
     u = r["undone"]
     assert u["bg"] is None and u["depth"] == r["refused"]["depth"] - 1 and u["status"] == "", r
-    assert r["saved_again"]["err"] is False and r["saved_again"]["status"].startswith("\u2713"), r
+    assert r["saved_again"]["err"] is False and r["saved_again"]["ok"] is True, r
     assert r["android_ready"] and r["android"]["shown"] is True, r                              # an Android tile keeps it
     assert r["android_saved"]["err"] is False and r["android_stored"].get("icon") == "thermo", r

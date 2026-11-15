@@ -36,6 +36,26 @@
   .palette { display:flex; flex-direction:column; gap:8px; width:140px; flex:none; }
   .palette .ttl, .props .ttl { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); margin:4px 0; }
   .palette button { text-align:left; }
+  #typePal { display:flex; flex-direction:column; gap:2px; }
+  .palette .ptype { display:flex; align-items:center; gap:6px; height:26px; padding:2px 6px; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .palette .ptype svg { flex:none; }
+  .palette details summary { cursor:pointer; font-size:12px; color:var(--mut); }
+  button svg { vertical-align:-3px; }
+  button svg + span { margin-left:5px; }
+  h1 svg { vertical-align:-2px; margin-right:4px; }
+  #sizeWhy { display:inline-flex; align-items:center; gap:3px; }
+  #sizeWhy[hidden] { display:none; }
+  .ok::before { content:""; display:inline-block; width:4px; height:8px; margin:0 7px 2px 2px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); }
+  /* narrow layout: the palette is one scrolling strip, so the canvas and the page tabs stay near the top */
+  @media (max-width: 979px) {
+    .palette { flex-direction:row; align-items:center; width:100%; max-height:48px; overflow-x:auto; overflow-y:hidden; gap:6px; }
+    .palette > * { flex:none; }
+    .palette .ttl, .palette hr, .palette #canvasHint, .palette #tmHelp, .palette #tipsBox { display:none; }
+    #typePal { flex-direction:row; gap:4px; }
+    .palette .ptype { width:auto; }
+  }
+  /* the wide layout: the side panes scroll inside themselves, never the page */
+  @media (min-width: 980px) { .palette, .props { max-height:calc(100vh - var(--hdrH,92px) - 28px); overflow-y:auto; } }
   .stagewrap { flex:none; }
   #pageTabs { display:flex; align-items:center; gap:4px; margin-bottom:6px; }
   #pageTabs[hidden] { display:none; }
@@ -69,7 +89,16 @@
   .w.withicon { flex-direction:column; gap:3%; }
   .w .ticon { position:relative; z-index:1; flex:none; pointer-events:none; } .w .ticon svg { display:block; width:100%; height:100%; }
   .w .tcap { position:relative; z-index:1; color:#AAB4C3; white-space:nowrap; line-height:1.2; pointer-events:none; }
-  .w .handle { position:absolute; right:0; bottom:0; width:14px; height:14px; background:var(--acc2); cursor:nwse-resize; border-top-left-radius:4px; z-index:2; }
+  .w .handle { position:absolute; right:0; bottom:0; width:14px; height:14px; background:var(--acc2); cursor:nwse-resize; border-top-left-radius:4px; z-index:2; display:none; }
+  .w.sel .handle { display:block; }
+  /* a faint frame on the unselected ones: always in grid mode, on hover otherwise (equal weight, the later rule wins) */
+  #stage.gridon .w:not(.sel) { border:1px dotted rgba(255,255,255,.18); }
+  #stage .w:not(.sel):hover { border:1px dotted rgba(255,255,255,.45); }
+  /* clean preview: the panel as on the wall */
+  #stage.clean { background-image:none!important; }
+  #stage.clean #statusBand, #stage.clean #cornerBand { display:none!important; }
+  #stage.clean .w { outline:none!important; border-color:transparent!important; }
+  #stage.clean .handle { display:none!important; }
   .props { width:330px; flex:none; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
   .props.hidden { display:none; }
   .fld { display:flex; align-items:center; gap:8px; margin:5px 0; }
@@ -88,7 +117,7 @@
      pushed past the right edge of the panel */
   .grid4 { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:0 10px; }
   .grid4 .fld { min-width:0; }
-  #pkeys { display:flex; flex-direction:column; gap:2px; font-size:12px; }
+  #pkeys { display:flex; flex-direction:column; gap:2px; font-size:12px; max-height:220px; overflow-y:auto; }
   #pkeys details > summary { cursor:pointer; list-style:none; }
   #pkeys .rkk { display:flex; flex-wrap:wrap; gap:2px 10px; padding:2px 0 4px 20px; }
   .grid4 .fld label { width:auto; min-width:30px; }
@@ -129,25 +158,25 @@
 <body>
 <header>
   <div class="hrow">
-    <button id="backAll" class="ghost" hidden><span data-t>&#x2190; All panels</span></button>
-    <h1>&#x1F39B; <span data-t>Panel builder</span></h1>
+    <button id="backAll" class="ghost" hidden><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 8H3M7 4L3 8l4 4"/></svg><span data-t>All panels</span></button>
+    <h1><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 2.5v11M8 2.5v11M13 2.5v11"/><path d="M1.5 9h3M6.5 5h3M11.5 10.5h3"/></svg><span data-t>Panel builder</span></h1>
     <span class="hf"><label class="muted" data-t>Panel</label><select id="panelSel"></select></span>
     <input id="panelTitle" type="text" placeholder="name" title="The panel's name; Save keeps it" style="width:130px">
     <span class="hf"><label class="muted" data-t>Room</label><select id="panelRoom" title="Where the panel hangs; the Panels tab groups panels by room"></select></span>
     <span class="sep"></span>
-    <button id="delPanel" class="ghost danger" title="Delete the panel and everything on it">&#x1F5D1;</button>
+    <button id="delPanel" class="ghost danger" title="Delete the panel and everything on it"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9M6.7 7v4M9.3 7v4"/></svg></button>
     <span class="grow"></span>
     <div id="status"></div>
     <button id="undo" class="ghost" title="Undo (Ctrl+Z)" disabled><span data-t>Undo</span></button>
     <button id="redo" class="ghost" title="Redo (Ctrl+Shift+Z)" disabled><span data-t>Redo</span></button>
     <button id="reload" class="ghost"><span data-t>Reload</span></button>
-    <button id="flash" class="ghost" hidden title="Saves the layout, compiles the firmware and flashes the panel over the air">&#x26A1; <span data-t>Build and flash</span></button>
-    <button id="save" class="primary">&#x1F4BE; <span data-t>Save</span></button>
+    <button id="flash" class="ghost" hidden title="Saves the layout, compiles the firmware and flashes the panel over the air"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z"/></svg><span data-t>Build and flash</span></button>
+    <button id="save" class="primary"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5h9l2 2v9h-11z"/><path d="M5 2.5v3.5h5V2.5M5 13.5V9h6v4.5"/></svg><span data-t>Save</span></button>
   </div>
   <div class="hrow props2">
     <span class="hf"><label class="muted" data-t>Size</label>
       <input id="panelW" type="number" title="Display width, px" style="width:78px"><span class="muted">&times;</span>
-      <input id="panelH" type="number" title="Display height, px" style="width:78px"></span>
+      <input id="panelH" type="number" title="Display height, px" style="width:78px"><span id="sizeWhy" class="muted" hidden><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/></svg><span id="sizeWhyT"></span></span></span>
     <span class="hf"><label class="muted" title="Screen rotation; the size above is the size AFTER rotation" data-t>rotation</label><select id="panelRot" style="width:215px"><option value="" data-t>auto</option><option value="0">0&deg;</option><option value="90">90&deg;</option><option value="180">180&deg;</option><option value="270">270&deg;</option></select></span>
     <span id="barBox" class="hf" hidden title="A mouse button in the panel status bar: the tablet becomes a touchpad for the chosen receiver"><label class="muted" data-t>Touchmouse</label><select id="barTm" style="width:200px"></select></span>
     <span class="hf"><label class="muted" title="Snap widgets to the grid while dragging"><input id="gridOn" type="checkbox" checked> <span data-t>grid</span></label><input id="gridStep" type="number" value="10" min="2" max="100" style="width:58px" title="Grid step, px"></span>
@@ -160,9 +189,14 @@
 
 <div class="row">
   <div class="palette">
-    <button id="addWidget">&#x2795; <span data-t>Add widget</span></button>
+    <button id="addWidget"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span data-t>Add widget</span></button>
+    <div class="ttl" data-t>Widgets</div>
+    <div id="typePal"></div>
+    <button id="cleanPv" class="ghost" aria-pressed="false" title="Hide grid, bands, frames and handles to see the panel as on the wall"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg><span data-t>Clean preview</span></button>
     <hr>
-    <div class="muted"><span id="canvasHint"></span><br><span id="paletteTips"></span></div>
+    <div class="muted" id="canvasHint"></div>
+    <div class="muted" id="tmHelp" hidden data-t>Touchmouse (top row): a button in the panel status bar; the tablet becomes a touchpad for the chosen receiver.</div>
+    <details id="tipsBox"><summary data-t>Tips</summary><div class="muted" id="paletteTips"></div></details>
   </div>
 
   <div class="stagewrap"><div id="pageTabs" hidden></div><div id="stage"></div><div id="rowList" class="rowlist" hidden></div></div>
@@ -178,15 +212,15 @@
     <div class="fld" id="pfacingRow"><label data-t>Camera</label>
       <select id="pcam"></select></div>
     <div class="iconrow">
-      <button id="alL" title="To the left edge">&#x2B70;</button>
-      <button id="alC" title="Center horizontally">&#x2B64;</button>
-      <button id="alR" title="To the right edge">&#x2B72;</button>
+      <button id="alL" title="To the left edge"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2v12"/><rect x="5" y="4.5" width="8" height="3"/><rect x="5" y="9" width="5" height="3"/></svg></button>
+      <button id="alC" title="Center horizontally"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 2v12"/><rect x="3.5" y="4.5" width="9" height="3"/><rect x="5" y="9" width="6" height="3"/></svg></button>
+      <button id="alR" title="To the right edge"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13.5 2v12"/><rect x="3" y="4.5" width="8" height="3"/><rect x="6" y="9" width="5" height="3"/></svg></button>
       <span class="sep"></span>
-      <button id="alT" title="To the top edge">&#x2B71;</button>
-      <button id="alM" title="Center vertically">&#x2B65;</button>
-      <button id="alB" title="To the bottom edge">&#x2B73;</button>
+      <button id="alT" title="To the top edge"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 2.5h12"/><rect x="4.5" y="5" width="3" height="8"/><rect x="9" y="5" width="3" height="5"/></svg></button>
+      <button id="alM" title="Center vertically"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 8h12"/><rect x="4.5" y="3.5" width="3" height="9"/><rect x="9" y="5" width="3" height="6"/></svg></button>
+      <button id="alB" title="To the bottom edge"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 13.5h12"/><rect x="4.5" y="3" width="3" height="8"/><rect x="9" y="6" width="3" height="5"/></svg></button>
       <span class="sep"></span>
-      <button id="dup" title="Duplicate (Ctrl+D)">&#x29C9;</button>
+      <button id="dup" title="Duplicate (Ctrl+D)"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="5.5" width="8" height="8" rx="1"/><path d="M5.5 5.5v-3h8v8h-3"/></svg></button>
     </div>
     <div class="fld" id="layerRow"><label title="Which widget is drawn over which on this page" data-t>Layer</label>
       <span class="iconrow" style="margin:0">
@@ -207,7 +241,7 @@
     <div class="fld"><label data-t>Word for "on"</label><input id="pton" type="text" placeholder="yes"></div>
     <div class="fld"><label data-t>Word for "off"</label><input id="ptoff" type="text" placeholder="no"></div>
     <div class="fld"><label data-t>Auto size</label><input id="pfit" type="checkbox" title="Pick the font size so the text fits the widget"><span class="muted" data-t>fit</span></div>
-    <div class="grid4">
+    <div class="grid4" id="pfontGrid">
       <div class="fld"><label data-t>Size</label><input id="psize" type="number" placeholder="px"></div>
       <div class="fld"><label data-t>Padding</label><input id="ppad" type="number"></div>
     </div>
@@ -218,7 +252,7 @@
       <span class="cpair"><span class="muted" data-t>text</span><input id="pfg" type="color"></span>
       <span class="cpair"><span class="muted" data-t>on</span><input id="paccent" type="color" title="Colour of the on state and of the dimmer fill"></span>
     </div>
-    <div class="ttl sub" data-t>Device binding</div>
+    <div class="ttl sub" id="bindTtl" data-t>Device binding</div>
     <div class="muted" id="bindHint" style="margin:2px 0 5px"></div>
     <div class="fld"><label data-t>Device</label><select id="pdev"></select></div>
     <div class="fld"><label data-t>Channel</label><select id="pcode"></select></div>
@@ -232,7 +266,7 @@
       <div class="fld"><label>dim_topic</label><input id="pdim" type="text"></div>
     </details>
     </div>
-    <button id="del" class="ghost" style="color:#ff6b6b">&#x1F5D1; <span data-t>Delete widget</span></button>
+    <button id="del" class="ghost" style="color:#ff6b6b"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9M6.7 7v4M9.3 7v4"/></svg><span data-t>Delete widget</span></button>
   </div>
 </div>
 
@@ -278,6 +312,8 @@ let curW = 800, curH = 480, SCALE = 1;
 // the canvas takes the room beside the palette and the properties (a wide window: one row), or the window's width
 // (a narrow one: the panes wrap); the layout itself stays in panel pixels, SCALE only draws it
 function fitStage(){
+  const hdr = document.querySelector('header'), am = document.getElementById('authMsg'), ln = document.getElementById('limitNote');
+  document.documentElement.style.setProperty('--hdrH', ((hdr ? hdr.offsetHeight : 92) + (am ? am.offsetHeight : 0) + (ln ? ln.offsetHeight : 0)) + 'px');
   const pal = document.querySelector('.palette'), props = document.querySelector('.props'), head = document.querySelector('header');
   const side = (pal ? pal.offsetWidth : 140) + (props && props.offsetWidth ? props.offsetWidth : 330) + 2 * 18;
   let availW = innerWidth - 28 - 4 - side - 24;                       // 24: a scrollbar and rounding: never a sideways scroll
@@ -320,6 +356,7 @@ function paintBand(){
 function gridStep(){ return Math.max(2, Math.min(100, +document.getElementById('gridStep').value||10)); }
 function paintGrid(){
   const on = document.getElementById('gridOn').checked;
+  stage.classList.toggle('gridon', on);
   const st = gridStep()*SCALE, mj = st*5;   // every 5th line is a brighter "major"
   stage.style.backgroundImage = on
     ? 'linear-gradient(to right, rgba(255,255,255,.28) 1px, transparent 1px),' +
@@ -340,13 +377,47 @@ function applySize(){
 document.getElementById('panelW').onchange = applySize;
 document.getElementById('panelH').onchange = applySize;
 
-// widget types for the Type select: [value, icon, English label]
+// inline icons: 16x16, stroked like the Layer buttons; svgIcon() gives the whole element
+const ICONS = {
+  panel: '<path d="M3 2.5v11M8 2.5v11M13 2.5v11"/><path d="M1.5 9h3M6.5 5h3M11.5 10.5h3"/>',
+  arrowLeft: '<path d="M13 8H3M7 4L3 8l4 4"/>',
+  bin: '<path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9M6.7 7v4M9.3 7v4"/>',
+  bolt: '<path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z"/>',
+  save: '<path d="M2.5 2.5h9l2 2v9h-11z"/><path d="M5 2.5v3.5h5V2.5M5 13.5V9h6v4.5"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  alL: '<path d="M2.5 2v12"/><rect x="5" y="4.5" width="8" height="3"/><rect x="5" y="9" width="5" height="3"/>',
+  alC: '<path d="M8 2v12"/><rect x="3.5" y="4.5" width="9" height="3"/><rect x="5" y="9" width="6" height="3"/>',
+  alR: '<path d="M13.5 2v12"/><rect x="3" y="4.5" width="8" height="3"/><rect x="6" y="9" width="5" height="3"/>',
+  alT: '<path d="M2 2.5h12"/><rect x="4.5" y="5" width="3" height="8"/><rect x="9" y="5" width="3" height="5"/>',
+  alM: '<path d="M2 8h12"/><rect x="4.5" y="3.5" width="3" height="9"/><rect x="9" y="5" width="3" height="6"/>',
+  alB: '<path d="M2 13.5h12"/><rect x="4.5" y="3" width="3" height="8"/><rect x="9" y="6" width="3" height="5"/>',
+  dup: '<rect x="2.5" y="5.5" width="8" height="8" rx="1"/><path d="M5.5 5.5v-3h8v8h-3"/>',
+  chevUp: '<path d="M4 10l4-4 4 4"/>',
+  chevDown: '<path d="M4 6l4 4 4-4"/>',
+  eye: '<path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>',
+  lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>',
+  clock: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>',
+  date: '<rect x="2.5" y="3.5" width="11" height="10" rx="1"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
+  thermo: '<path d="M6.5 9.5V3a1.5 1.5 0 013 0v6.5a3 3 0 11-3 0z"/>',
+  text: '<path d="M3 4.5v-1.5h10v1.5M8 3v10M6 13h4"/>',
+  bulb: '<path d="M5.5 11.5c0-1.2-2-2-2-4.5a4.5 4.5 0 019 0c0 2.5-2 3.3-2 4.5zM6 14h4"/>',
+  dimmer: '<path d="M2.5 5h11M2.5 11h11"/><circle cx="10" cy="5" r="1.7"/><circle cx="6" cy="11" r="1.7"/>',
+  snow: '<path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5"/>',
+  remote: '<rect x="4.5" y="1.5" width="7" height="13" rx="2"/><circle cx="8" cy="5" r="1"/><path d="M6.5 9h3M6.5 11.5h3"/>',
+  mouse: '<rect x="4.5" y="1.5" width="7" height="13" rx="3.5"/><path d="M8 1.5v5"/>',
+  scene: '<path d="M5 3l8 5-8 5z"/>',
+  camera: '<path d="M1.5 5h3l1-2h5l1 2h3v8h-13z"/><circle cx="8" cy="8.5" r="2.5"/>',
+  mic: '<rect x="6" y="1.5" width="4" height="8" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 009 0M8 12v2.5"/>',
+  cloud: '<path d="M4.5 12.5a3 3 0 010-6 4 4 0 017.7 1 2.5 2.5 0 01-.7 5z"/>',
+};
+const svgIcon = n => '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">' + (ICONS[n] || '') + '</svg>';
+// widget types: [value, ICONS key, English label]
 const TYPES = [
-  ['clock', '\u{1F551}', 'Clock'], ['date', '\u{1F4C5}', 'Date'], ['sensor', '\u{1F321}', 'Value'],
-  ['label', '\u{1F524}', 'Text'], ['toggle', '\u{1F4A1}', 'Switch'], ['dimmer', '\u{1F39A}', 'Dimmer'],
-  ['climate', '\u2744', 'Air conditioner (row)'], ['ac', '\u2744', 'Air conditioner'], ['remote', '\u{1F39B}', 'Remote'], ['touchmouse', '\u{1F5B1}', 'Touchmouse'],
-  ['button', '\u{1F3AC}', 'Scene'], ['camera', '\u{1F4F7}', 'Camera'], ['voice', '\u{1F3A4}', 'Voice'],
-  ['weather', '\u{1F324}', 'Weather'],
+  ['clock', 'clock', 'Clock'], ['date', 'date', 'Date'], ['sensor', 'thermo', 'Value'],
+  ['label', 'text', 'Text'], ['toggle', 'bulb', 'Switch'], ['dimmer', 'dimmer', 'Dimmer'],
+  ['climate', 'snow', 'Air conditioner (row)'], ['ac', 'snow', 'Air conditioner'], ['remote', 'remote', 'Remote'], ['touchmouse', 'mouse', 'Touchmouse'],
+  ['button', 'scene', 'Scene'], ['camera', 'camera', 'Camera'], ['voice', 'mic', 'Voice'],
+  ['weather', 'cloud', 'Weather'],
 ];
 // a function, so default texts are taken in the current language
 const DEFAULTS = () => ({
@@ -539,15 +610,15 @@ function renderTabs(){
       }
     }
     if(pages.length){
-      const d = document.createElement('button'), p = pages.find(o=>o.id===curPage), idle = '\u{1F5D1}';
-      d.id = 'pageDel'; d.className = 'ghost danger'; d.textContent = idle; d.title = T('Delete this page and its widgets');
+      const d = document.createElement('button'), p = pages.find(o=>o.id===curPage), idle = svgIcon('bin');
+      d.id = 'pageDel'; d.className = 'ghost danger'; d.innerHTML = idle; d.title = T('Delete this page and its widgets');
       pageDelArm = 0;
       d.onclick = ()=>{                          // two clicks in 5 s, as a panel's delete
         if(Date.now() > pageDelArm){
           pageDelArm = Date.now() + 5000;
           d.textContent = T('Delete?');           // the whole question is in the status line: a phone has no room for it here
           setStatus(T('Really delete "{0}" and its {1} widgets?', p.name, shown().length), true);
-          setTimeout(()=>{ if(pageDelArm && Date.now() >= pageDelArm){ d.textContent = idle; setStatus(''); } }, 5100);
+          setTimeout(()=>{ if(pageDelArm && Date.now() >= pageDelArm){ d.innerHTML = idle; setStatus(''); } }, 5100);
           return;
         }
         deletePage();
@@ -661,7 +732,10 @@ function showSignIn(){
     .replace('{0}', '<a href="/">'+escapeHtml(T('dashboard'))+'</a>');
   el.hidden=false;
 }
-function setStatus(t,err){ const s=document.getElementById('status'); s.textContent=t; s.title=t; s.style.color=err?'#ff6b6b':'var(--mut)'; }
+// ok draws a check mark from CSS (no font glyph); only a Save without warnings sets it
+function setStatus(t,err,ok){ const s=document.getElementById('status'); s.textContent=t; s.title=t; s.style.color=err?'#ff6b6b':'var(--mut)'; s.classList.toggle('ok', !!ok); }
+// the line under the Device field; ok draws the check mark the same way
+function bindSay(t, ok){ const e=document.getElementById('topicPreview'); e.textContent=t; e.classList.toggle('ok', !!ok); }
 // a refused Save speaks of the layout as it was: the next change or Undo takes the message away
 function clearSaveError(){ if(saveError && document.getElementById('status').textContent===saveError) setStatus(''); saveError=''; }
 
@@ -716,11 +790,11 @@ function hwEntry(hw){ return HW_LIST.find(h => h.hw === hw); }
 const ESP_ICON_TYPES = ['toggle','dimmer','button','sensor','temp'];
 function iconHere(w, hw){ return hw==='android' || (!isKnob() && ESP_ICON_TYPES.includes(w.type)); }
 function isKnob(){ const e = hwEntry(panelHw[curPanel]); return e ? e.kind === 'list' : panelHw[curPanel] === KNOB_HW; }
-const TIPS_CANVAS = () => T('New widget is "Text"; pick the type on the right.') + '<hr>'
+const TIPS_CANVAS = () => T('Click a type on the left to add it, or drag it onto the canvas. Add widget adds a Text.') + '<hr>'
   + [T('Drag to move, corner to resize'), T('Click a selected widget again: the one under it'), T('Arrows: 1 px, with Shift: one grid step'), T('Ctrl+D: duplicate'),
      T('Ctrl+Z: undo'), T('Del: delete, Esc: clear selection')].map(escapeHtml).join('<br>');
-const TIPS_KNOB = () => T('New row is "Dimmer"; pick the type on the right.') + '<hr>'
-  + ['\u25B2\u25BC ' + T('or arrows: row order'), T('Ctrl+Z: undo'), T('Del: delete, Esc: clear selection')].map(escapeHtml).join('<br>');
+const TIPS_KNOB = () => T('Click a row type on the left to add it. Add widget adds a Dimmer.') + '<hr>'
+  + [T('Up/down buttons or arrows: row order'), T('Ctrl+Z: undo'), T('Del: delete, Esc: clear selection')].map(escapeHtml).join('<br>');
 // Camera and microphone exist only on an Android panel (they cannot go into ESP
 // firmware), and only when the panel reports them in its "can" list
 const ANDROID_ONLY = ['camera', 'voice'];
@@ -737,8 +811,36 @@ function typeAllowed(t){
 }
 function fillTypes(){
   document.getElementById('ptype').innerHTML = TYPES.filter(([v])=>typeAllowed(v))
-    .map(([v, ic, l])=>`<option value="${v}">${ic} ${escapeHtml(T(l))}</option>`).join('');
+    .map(([v, ic, l])=>`<option value="${v}">${escapeHtml(T(l))}</option>`).join('');
+  renderPalette();
 }
+// the left palette: one button per type the panel allows; a click adds it, a drag drops it where released
+function renderPalette(){
+  const box = document.getElementById('typePal'); if(!box) return;
+  box.innerHTML = '';
+  for(const [v, ic, l] of TYPES.filter(([t])=>typeAllowed(t))){
+    const b = document.createElement('button');
+    b.className = 'ptype'; b.dataset.type = v; b.draggable = true; b.title = T(l);
+    b.innerHTML = svgIcon(ic) + '<span>' + escapeHtml(T(l)) + '</span>';
+    b.onclick = () => addWidget(v);
+    b.ondragstart = e => { e.dataTransfer.setData('text/plain', v); e.dataTransfer.effectAllowed = 'copy'; };
+    box.appendChild(b);
+  }
+}
+// the canvas takes a dropped type; the knob has a list, not a canvas
+stage.addEventListener('dragover', e => { if(!isKnob()) e.preventDefault(); });
+stage.addEventListener('drop', e => {
+  if(isKnob()) return;
+  e.preventDefault();
+  const t = e.dataTransfer.getData('text/plain');
+  if(!TYPES.some(([v]) => v === t) || !typeAllowed(t)) return;
+  const r = stage.getBoundingClientRect();
+  addWidget(t, {x: (e.clientX - r.left) / SCALE, y: (e.clientY - r.top) / SCALE});
+});
+document.getElementById('cleanPv').onclick = () => {
+  const on = stage.classList.toggle('clean');
+  document.getElementById('cleanPv').setAttribute('aria-pressed', String(on));
+};
 // The angle counts from the NATIVE screen position, which differs per board: ONX 3.5"
 // is native portrait (90 = landscape), Waveshare 7" native landscape. Labels say it in
 // words, so nobody has to guess what 90 gives.
@@ -803,13 +905,16 @@ async function loadTmReceivers(){
 }
 // a receiver missing from the list stays selected: saving must not drop it silently
 function fillBarTm(want){
-  const opts = tmReceivers.map(t=>'<option value="'+escapeHtml(t.id)+'">'+escapeHtml(t.name)
-    +(t.os ? ' \u00B7 '+escapeHtml(t.os==='linux' ? 'Linux' : t.os==='android' ? 'Android' : t.os) : '')+'</option>');
+  const opts = tmReceivers.map(t=>{
+    const txt = t.name + (t.os ? ' \u00B7 ' + (t.os==='linux' ? 'Linux' : t.os==='android' ? 'Android' : t.os) : '');
+    return '<option value="'+escapeHtml(t.id)+'" title="'+escapeHtml(txt)+'">'+escapeHtml(txt)+'</option>';
+  });
   if(want && !tmReceivers.some(t=>t.id===want))
     opts.push('<option value="'+escapeHtml(want)+'">'+escapeHtml(T('receiver not found'))+'</option>');
   const el = document.getElementById('barTm');
   el.innerHTML = '<option value="">'+escapeHtml(T('none'))+'</option>' + opts.join('');
   el.value = want || '';
+  selTip(el);
 }
 async function loadPanels(){
   const panels = (await api('GET','/api/panels')).filter(p => !LIMITS.only || p.name === LIMITS.only);
@@ -867,7 +972,13 @@ function applyHwProfile(){
   const rot = document.getElementById('panelRot');
   rot.disabled = knob;
   rot.previousElementSibling.style.opacity = knob ? .35 : 1;
-  for(const id of ['panelW','panelH']) document.getElementById(id).readOnly = android || knob;
+  // the size is the hardware's on a tablet, a knob and any board that carries our firmware
+  const he = hwEntry(panelHw[curPanel]), fixed = android || knob || !!(he && he.firmware);
+  for(const id of ['panelW','panelH']) document.getElementById(id).readOnly = fixed;
+  document.getElementById('sizeWhy').hidden = !fixed;
+  document.getElementById('sizeWhyT').textContent = T('fixed');
+  document.getElementById('sizeWhy').title = android ? T('Set by the tablet screen') : T('Set by the screen hardware');
+  document.getElementById('tmHelp').hidden = !android;
   fillTypes();
   // A list instead of the canvas: a row needs no geometry, grid, alignment or font size
   stage.hidden = knob;
@@ -879,7 +990,7 @@ function applyHwProfile(){
   for(const id of ['pbg','pfg']) document.getElementById(id).parentElement.hidden = knob;
   if(knob){
     chip.hidden = false;
-    chip.textContent = '\u{1F39B} ' + [T('knob'), T('a list of up to {0} rows', KNOB_MAX_ROWS),
+    chip.textContent = [T('knob'), T('a list of up to {0} rows', KNOB_MAX_ROWS),
       T('turn: level or temperature, short push: next row, long push: on/off')].join(' \u00B7 ');
     chip.title = T('The order of the rows is the order on the screen');
     return;
@@ -890,7 +1001,7 @@ function applyHwProfile(){
   if(c.mic) parts.push(T('microphone'));
   if(c.battery != null) parts.push(T('battery {0}%', c.battery));
   chip.hidden = false;
-  chip.textContent = parts.length ? '\u{1F4DF} ' + parts.join(' \u00B7 ') : '';
+  chip.textContent = parts.join(' \u00B7 ');
   chip.title = T('The tablet takes the changes by itself within a minute');
 }
 
@@ -913,10 +1024,10 @@ document.getElementById('delPanel').onclick = async ()=>{
   if(Date.now() > delArmUntil){
     delArmUntil = Date.now()+5000; const armed=curPanel;
     b.textContent=T('Really delete "{0}"?', panelTitles[armed] || armed);
-    setTimeout(()=>{ if(Date.now()>=delArmUntil){ b.textContent='\u{1F5D1} '+T('panel'); } }, 5100);
+    setTimeout(()=>{ if(Date.now()>=delArmUntil){ b.innerHTML=svgIcon('bin')+' '+escapeHtml(T('panel')); } }, 5100);
     return;
   }
-  delArmUntil = 0; b.textContent='\u{1F5D1} '+T('panel');
+  delArmUntil = 0; b.innerHTML=svgIcon('bin')+' '+escapeHtml(T('panel'));
   const name=curPanel, unsaved=!!pendingHw[name];
   try{
     const title=panelTitles[name] || name;
@@ -930,7 +1041,7 @@ document.getElementById('delPanel').onclick = async ()=>{
 };
 
 document.getElementById('addWidget').onclick = ()=> addWidget();
-function addWidget(type){
+function addWidget(type, at){
   if(isKnob()){
     if(layout.length >= KNOB_MAX_ROWS){ setStatus(T('A knob has at most {0} rows', KNOB_MAX_ROWS), true); return; }
     const w={id:uid('row'), type:type||'dimmer', x:0, y:0, w:240, h:40, text:''};
@@ -939,8 +1050,13 @@ function addWidget(type){
   type = type||'label';
   const d = JSON.parse(JSON.stringify(DEFAULTS()[type]||{w:150,h:80}));
   d.w = Math.min(d.w, curW); d.h = Math.min(d.h, curH - statusTop());
-  const [x, y] = freeSpot(d.w, d.h);
+  let [x, y] = freeSpot(d.w, d.h);
+  if(at){                                    // dropped: centred on the release point, on the grid if it is on, inside the canvas
+    const g = document.getElementById('gridOn').checked ? gridStep() : 1, snap = v => Math.round(v/g)*g;
+    x = Math.max(0, Math.min(curW-d.w, snap(at.x - d.w/2))); y = Math.max(0, Math.min(curH-d.h, snap(at.y - d.h/2)));
+  }
   const w = Object.assign({id:uid(type),type,x,y}, d);
+  if(at) belowStatus(w);
   if(curPage) w.page = curPage;
   layout.push(w); render(); selectWidget(w.id); commit();
 }
@@ -1028,9 +1144,9 @@ function renderRows(){
   if(!layout.length){ box.innerHTML='<div class="muted">'+escapeHtml(T('No rows yet: "Add widget"'))+'</div>'; return; }
   layout.forEach((w,i)=>{
     const el=document.createElement('div'); el.className='rowitem'+(w.id===sel?' sel':''); el.dataset.id=w.id;
-    el.innerHTML = '<div class="ord"><button title="'+escapeHtml(T('up'))+'"'+(i===0?' disabled':'')+'>\u25B2</button>'
-      + '<button title="'+escapeHtml(T('down'))+'"'+(i===layout.length-1?' disabled':'')+'>\u25BC</button></div>'
-      + '<span>'+(w.type==='dimmer'?'\u{1F39A}':(w.type==='climate'?'\u2744':'\u{1F4A1}'))+'</span>'
+    el.innerHTML = '<div class="ord"><button title="'+escapeHtml(T('up'))+'"'+(i===0?' disabled':'')+'>'+svgIcon('chevUp')+'</button>'
+      + '<button title="'+escapeHtml(T('down'))+'"'+(i===layout.length-1?' disabled':'')+'>'+svgIcon('chevDown')+'</button></div>'
+      + '<span>'+svgIcon((TYPES.find(t=>t[0]===w.type)||[])[1])+'</span>'
       + '<span class="rtext">'+escapeHtml(w.text||T('row {0}', i+1))+'<br><span class="rbind">'+escapeHtml(rowBindLabel(w))+'</span></span>'
       + '<span class="rlive">'+escapeHtml(rowLive(w))+'</span>';
     const [up,down]=el.querySelectorAll('.ord button');
@@ -1278,7 +1394,7 @@ function syncProps(){
   applyBindVisibility(w);
   syncLayer(w);
   rmKeysField(w);
-  document.getElementById('topicPreview').textContent='';
+  bindSay('');
   fillCams(w);
 }
 // Camera widget: the panel's own camera or any camera of the home from /api/cameras.
@@ -1286,9 +1402,10 @@ function syncProps(){
 function fillCams(w){
   const sel=document.getElementById('pcam');
   const own=`<option value="own-front">${escapeHtml(T('this panel, front'))}</option><option value="own-back">${escapeHtml(T('this panel, back'))}</option>`;
-  sel.innerHTML = own + CAMS.map(c=>`<option value="${escapeHtml(c.id)}">${escapeHtml(c.name||c.id)}</option>`).join('');
+  sel.innerHTML = own + CAMS.map(c=>`<option value="${escapeHtml(c.id)}" title="${escapeHtml(c.name||c.id)}">${escapeHtml(c.name||c.id)}</option>`).join('');
   sel.value = w.cam_id ? w.cam_id : ('own-'+(w.facing==='back'?'back':'front'));
   if(sel.selectedIndex<0){ sel.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(w.cam_id)}">${escapeHtml(T('camera not found'))}</option>`); sel.value=w.cam_id; }
+  selTip(sel);
 }
 function camLabel(w){
   if(w.cam_id){ const c=CAMS.find(x=>x.id===w.cam_id); return '\u{1F4F7} '+(c && c.name ? T('Camera: {0}', c.name) : T('camera not found')); }
@@ -1401,9 +1518,10 @@ function applyBindVisibility(w){
     if(w.type==='touchmouse'){
       if(!w.receiver && tmReceivers.length){ w.receiver = tmReceivers[0].id; commit(); }
       const sel = document.getElementById('prcv');
-      sel.innerHTML = tmReceivers.map(t=>'<option value="'+escapeHtml(t.id)+'">'+escapeHtml(t.name)+'</option>').join('')
+      sel.innerHTML = tmReceivers.map(t=>'<option value="'+escapeHtml(t.id)+'" title="'+escapeHtml(t.name)+'">'+escapeHtml(t.name)+'</option>').join('')
         + (w.receiver && !tmReceivers.some(t=>t.id===w.receiver) ? '<option value="'+escapeHtml(w.receiver)+'">'+escapeHtml(T('receiver not found'))+'</option>' : '');
       sel.value = w.receiver || '';
+      selTip(sel);
     }
   }
   const wr = document.getElementById('pwmodeRow');
@@ -1433,6 +1551,31 @@ function applyBindVisibility(w){
   }
   const hint = document.getElementById('bindHint');
   if(hint) hint.textContent = BIND_HINT[w.type] ? T(BIND_HINT[w.type]) : '';
+  applyPropVisibility(w);
+}
+// What the panel draws for each type decides which fields mean anything (render() and previewText here, view.html and
+// gen.py there): a field that changes nothing on the panel is hidden, never one that is drawn.
+// Never draw w.text: the clock and date draw the time, weather and camera their own tile or label, touchmouse its receiver.
+const TEXT_OFF = ['clock', 'date', 'weather', 'camera', 'touchmouse'];
+// The label path (fit, size, padding, align): the other types are tiles with their own fonts.
+const FONT_ON = ['clock', 'date', 'label', 'toggle', 'dimmer', 'button', 'sensor', 'temp', 'voice'];
+// Drawn as a tile or a label without the icon branch.
+const ICON_OFF = ['weather', 'ac', 'remote', 'touchmouse', 'camera'];
+function applyPropVisibility(w){
+  const el = id => document.getElementById(id);
+  const show = (e, on) => { if(e) e.style.display = on ? '' : 'none'; };
+  show(el('ptext').parentElement, !TEXT_OFF.includes(w.type));
+  if(w.type==='ac' || w.type==='remote') el('ptextLbl').textContent = T('Title');   // their name line
+  const font = FONT_ON.includes(w.type);
+  show(el('pfit').parentElement, font); show(el('pfontGrid'), font); show(el('palign').parentElement, font);
+  show(el('piconRow'), iconHere(w, panelHw[curPanel]) && !ICON_OFF.includes(w.type));
+  show(el('bindTtl'), (BIND_FIELDS[w.type] || []).length > 0);
+}
+// a long device or channel name is cut in a narrow select: the full text is the select's own tooltip and each option's
+function selTip(sel){
+  const tip = () => { const o = sel.selectedOptions[0]; sel.title = o ? o.textContent : ''; };
+  if(!sel._tip){ sel._tip = true; sel.addEventListener('change', tip); }
+  tip();
 }
 
 // The control code a widget is currently bound to, read back out of its topics.
@@ -1467,8 +1610,9 @@ function fillDevices(keep){
     if(d0) list = [d0].concat(list);
   }
   dsel.innerHTML = '<option value="">\u2014 '+escapeHtml(T('none'))+' \u2014</option>'
-    + list.map(d=>`<option value="${escapeHtml(d.id)}">${escapeHtml(d.name)}</option>`).join('');
+    + list.map(d=>`<option value="${escapeHtml(d.id)}" title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</option>`).join('');
   dsel.value = keep || '';
+  selTip(dsel);
 }
 
 // Gang suffix of a control code: 'state_l2' -> 'l2', 'brightness' -> ''.
@@ -1498,14 +1642,15 @@ function ctlForCode(d, code, kind){
 function fillCodes(keep){
   const w=cur(); const d=deviceById(pdev.value);
   const cs=document.getElementById('pcode');
-  if(!d || !w){ cs.innerHTML='<option value="">\u2014</option>'; return; }
+  if(!d || !w){ cs.innerHTML='<option value="">\u2014</option>'; selTip(cs); return; }
   const list=codesFor(d, w.type);
-  if(!list.length){ cs.innerHTML='<option value="">\u2014 '+escapeHtml(T('nothing to bind'))+' \u2014</option>'; return; }
+  if(!list.length){ cs.innerHTML='<option value="">\u2014 '+escapeHtml(T('nothing to bind'))+' \u2014</option>'; selTip(cs); return; }
   // a dimmer tile is bound per channel, so name the option "channel", not "switch"
   const kindName=c=>(w.type==='dimmer' && c.kind==='switch') ? T('channel') : c.kind;
   cs.innerHTML=list.map(c=>
-    `<option value="${escapeHtml(c.code)}">${escapeHtml(c.label||c.code)} (${escapeHtml(kindName(c))})</option>`).join('');
+    `<option value="${escapeHtml(c.code)}" title="${escapeHtml((c.label||c.code)+' ('+kindName(c)+')')}">${escapeHtml(c.label||c.code)} (${escapeHtml(kindName(c))})</option>`).join('');
   if(keep && list.some(c=>c.code===keep)) cs.value=keep;
+  selTip(cs);
 }
 // Changing the type must rewire the widget, not leave it half-converted: a toggle
 // turned into a dimmer kept its cmd_payload:"toggle" and its plain state topic, so
@@ -1575,7 +1720,7 @@ function rmApply(w, cat, pick){
   rmGrow(w);
 }
 async function rmBind(w, d){
-  const say=t=>{ document.getElementById('topicPreview').textContent=t; };
+  const say=bindSay;
   let cat;
   try { cat=await rmCatalog(d.id); } catch(e){ say('\u00D7 '+e.message); return; }
   if(cur()!==w || pdev.value!==d.id) return;          // another widget or device was picked meanwhile
@@ -1584,7 +1729,7 @@ async function rmBind(w, d){
   rmApply(w, cat, rmPicked(w, cat));
   if(!w.text) w.text=d.name;
   syncProps(); render(); commit();
-  say('\u2713 '+T('Bound to {0}', d.name));
+  say(T('Bound to {0}', d.name), true);
 }
 // the Keys field: a box per group (all its keys), each group opens to its keys
 async function rmKeysField(w){
@@ -1612,7 +1757,7 @@ async function rmKeysField(w){
     const t=e.target, now=new Set((w.buttons||[]).map(b=>b.id));     // the widget now, not this drawing's pick
     if(t.dataset.g) for(const k of cat.filter(k=>k.group===t.dataset.g)) t.checked ? now.add(k.id) : now.delete(k.id);
     else if(t.dataset.k) t.checked ? now.add(t.dataset.k) : now.delete(t.dataset.k);
-    if(!now.size){ t.checked=true; document.getElementById('topicPreview').textContent='\u00D7 '+T('A remote needs at least one key'); return; }
+    if(!now.size){ t.checked=true; bindSay('\u00D7 '+T('A remote needs at least one key')); return; }
     rmApply(w, cat, now); syncProps(); render();    // #props commits the change
   };
   row.style.display='';
@@ -1631,7 +1776,7 @@ function applyBinding(){
     const picked=(d.controls||[]).find(c=>c.code===code);
     const br=(picked && picked.kind==='bright') ? picked : ctlForCode(d, code, 'bright');
     if(!br){
-      document.getElementById('topicPreview').textContent='\u00D7 '+T('This device has no brightness channel');
+      bindSay('\u00D7 '+T('This device has no brightness channel'));
       return;
     }
     const sw=(picked && picked.kind==='switch') ? picked : ctlForCode(d, br.code, 'switch');
@@ -1665,7 +1810,7 @@ function applyBinding(){
     // mirrors it for this tile)
     const sw=(d.controls||[]).find(c=>c.code===code) || (d.controls||[]).find(c=>c.kind==='switch');
     const tp=(d.controls||[]).find(c=>c.code==='temp' && c.command_topic);
-    if(!sw || !tp){ document.getElementById('topicPreview').textContent='\u00D7 '+T('This device has no power or temperature'); return; }
+    if(!sw || !tp){ bindSay('\u00D7 '+T('This device has no power or temperature')); return; }
     w.device=d.id; w.state_topic=sw.state_topic; w.cmd_topic=sw.command_topic;
     w.power_state=sw.state_topic; w.power_cmd=sw.command_topic; w.power_on=sw.payload_on||'ON'; w.power_off=sw.payload_off||'OFF';
     w.temp_state=tp.state_topic; w.temp_cmd=tp.command_topic;
@@ -1684,7 +1829,7 @@ function applyBinding(){
     // the range comes from the setting's enumerated values
     const sw=(d.controls||[]).find(c=>c.code===code) || (d.controls||[]).find(c=>c.kind==='switch');
     const tp=(d.controls||[]).find(c=>c.code==='temp' && c.command_topic);
-    if(!sw || !tp){ document.getElementById('topicPreview').textContent='\u00D7 '+T('This device has no power or temperature'); return; }
+    if(!sw || !tp){ bindSay('\u00D7 '+T('This device has no power or temperature')); return; }
     w.onoff_topic=sw.state_topic; w.cmd_topic=sw.command_topic;
     w.cmd_on=sw.payload_on||'ON'; w.cmd_off=sw.payload_off||'OFF'; w.state_on=w.cmd_on;
     w.state_topic=tp.state_topic; w.dim_topic=tp.command_topic;
@@ -1720,7 +1865,7 @@ function applyBinding(){
   }
   if(!w.text && (w.type==='toggle' || w.type==='climate' || w.type==='ac' || w.type==='remote')) w.text=d.name;
   syncProps(); render();
-  document.getElementById('topicPreview').textContent='\u2713 '+T('Bound to {0}', d.name);
+  bindSay(T('Bound to {0}', d.name), true);
 }
 
 document.getElementById('del').onclick=()=>{ if(!sel) return; layout=layout.filter(w=>w.id!==sel); selectWidget(null); render(); commit(); };
@@ -1782,10 +1927,10 @@ document.getElementById('save').onclick=async()=>{
     const under=layout.filter(w=>w.y<statusTop()).length;   // the status row, and with pages the names, lie over them
     const corner=inCorner();
     const cut=(r.names_cut||[]).length;                     // the server counts them: it knows the screen's room
-    setStatus('\u2713 '+T('Saved: {0} widgets, {1}', r.widgets, r.w+'\u00D7'+r.h)
+    setStatus(T('Saved: {0} widgets, {1}', r.widgets, r.w+'\u00D7'+r.h)
       +(under?' \u00B7 '+T('{0} under the status row: move them down', under):'')
       +(cut?' \u00B7 '+T('Page names that will end in dots on this screen: {0}', cut):'')
-      +(corner?' \u00B7 '+T('Widgets in the launcher\'s corner, taps there may not reach them: {0}', corner):''), !!(under||cut||corner));
+      +(corner?' \u00B7 '+T('Widgets in the launcher\'s corner, taps there may not reach them: {0}', corner):''), !!(under||cut||corner), !(under||cut||corner));
     setDirty(false); delete pendingHw[curPanel];
     panelTitles[curPanel]=curTitle();
     const o=[...document.getElementById('panelSel').options].find(o=>o.value===curPanel); if(o) o.textContent=panelOptText(curPanel);

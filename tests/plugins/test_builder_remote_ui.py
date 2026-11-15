@@ -40,6 +40,7 @@ STATE = """JSON.stringify((() => { const w = layout.find(x => x.id === '%s') || 
   return {text: w.text, device: w.device, ids: (w.buttons || []).map(b => b.id), keys: w.keys ?? null, w: w.w, h: w.h,
           min: PW.rmMin(w), drawn: el ? el.querySelectorAll('button[data-code]').length : -1, status: document.getElementById('status').textContent,
           shown: document.getElementById('pkeysRow').style.display !== 'none',
+          ok: document.getElementById('status').classList.contains('ok'),
           chan: document.getElementById('pcode').parentElement.style.display !== 'none',
           groups: [...document.querySelectorAll('#pkeys input[data-g]')].map(i => i.dataset.g), sel: sel}; })())""" % (WID, WID)
 WAIT = """(async () => { const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -153,7 +154,7 @@ def test_a_remote_follows_its_tv_and_draws_only_the_picked_keys(monkeypatch, tmp
     assert only["ids"] == ["power", "vol_up", "vol_down"] and only["keys"] == ["power", "vol_up", "vol_down"], only
     assert only["drawn"] == 3 and only["groups"] == ["power", "nav", "volume", "channels", "menu", "inputs", "player"], only
     assert shrunk["h"] == shrunk["min"]["h"] < 150 and shrunk["w"] == 270, shrunk     # as small as its keys need, not less
-    assert r["saved"]["status"].startswith("\u2713"), r["saved"]
+    assert r["saved"]["ok"] is True, r["saved"]            # the success mark is a CSS class now
     st = r["stored"]
     assert st["keys"] == only["keys"] and [b2.get("code") for b2 in st["buttons"]] == ["power", "key_vol_up", "key_vol_down"], st
     assert st["buttons"][0]["value"] == "toggle" and "group" not in st["buttons"][0], st
