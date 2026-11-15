@@ -71,6 +71,15 @@ if(SHEETSTAY){
   Home.devices = () => [{id: 'sw1', name: 'Switch 1', category: 'switch', controls: [{code: 'state_left', kind: 'switch'}, {code: 'state_right', kind: 'switch'}]}];
   Home.sendControl = (dev, code, v) => { window.STATE[dev].values[code] = v; return Promise.resolve(); };
 }
+const DEVRULES = location.search.includes('devrules');        // a device card: its automations come from the core's block, Esc belongs to a window over the map
+if(DEVRULES){
+  mapData.items = [{id: 's1', kind: 'device', dev: 'sw1', name: '', type: '', x: 0.3, y: 0.6, room: ''}];
+  window.STATE.sw1 = {online: true, values: {state_left: false, state_right: true}};
+  Home.devices = () => [{id: 'sw1', name: 'Switch 1', category: 'switch', controls: [{code: 'state_left', kind: 'switch'}, {code: 'state_right', kind: 'switch'}]}];
+  window.__drCalls = [];
+  Home.deviceRules = (box, id, opts) => { window.__drCalls.push({id, back: typeof opts.back, compact: !!opts.compact, gone: typeof opts.gone}); box.innerHTML = '<div data-dr="1">Button 1: Lamp</div>'; };
+  Home.modalId = () => window.__modal || null;
+}
 const NOSCHEME = location.search.includes('noscheme');            // a new house: no drawing, zones on a grid
 if(NOSCHEME) mapData.scheme_img = false;
 const UL = location.search.includes('underlay');                  // the plan of the flat is an SVG underlay, shown, half see-through
@@ -150,6 +159,20 @@ function press(el){
     const on = badges(), live = $(box, 'input[data-m="live"]');
     live.checked = false; live.dispatchEvent(new Event('change')); await sleep(50);
     log('phones: ' + JSON.stringify([on, badges()]));
+    log('DONE'); document.getElementById('out').textContent = out.join('\n'); return;
+  }
+  if(DEVRULES){
+    const view = $(box, '[data-m="view"]'), sheet = $(box, '[data-m="sheet"]'), ic = box.querySelector('[data-id="s1"]').getBoundingClientRect();
+    const esc = () => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
+    ptr(view, ic.left + ic.width / 2, ic.top + ic.height / 2); await sleep(100);
+    log('dr: ' + JSON.stringify(window.__drCalls[0]) + ' row ' + !!sheet.querySelector('[data-dr]') + ' old ' + /What it does|Do it now/.test(sheet.textContent) + ' editor ' + /rb-/.test(sheet.innerHTML));
+    document.addEventListener('keydown', () => { window.__modal = null; });      // the core: a bubble-phase listener that closes the window
+    window.__modal = 'builder'; esc(); await sleep(50);
+    log('esc over a window: sheet ' + sheet.style.display + ' window ' + window.__modal);
+    sheet.querySelector('[data-dr]').textContent = 'refreshed'; await sleep(50);   // a list refresh does not close the sheet
+    log('after refresh: sheet ' + sheet.style.display + ' ' + sheet.querySelector('[data-dr]').textContent);
+    esc(); await sleep(50);
+    log('esc without a window: sheet ' + sheet.style.display);
     log('DONE'); document.getElementById('out').textContent = out.join('\n'); return;
   }
   if(SHEETSTAY){

@@ -327,11 +327,17 @@ function buildModal(){
 }
 let _modalSects = [];   // plug-in sections of the open device modal: [{s, box}]
 let _modalPending = [];
+let _flushing = null;      // one run at a time: a double tap must not save an edit twice or drop the next one
+function flushModalPending(){
+  return _flushing || (_flushing = (async () => {
+    while(_modalPending.length){ await _modalPending[0](); _modalPending.shift(); }   // a failed save stays queued
+  })().finally(() => { _flushing = null; }));
+}
 async function modalOk(){
   const btn = document.getElementById('m_modal_ok');
   if(btn) btn.disabled = true;
   try{
-    while(_modalPending.length){ await _modalPending[0](); _modalPending.shift(); }   // a failed save stays queued
+    await flushModalPending();
     closeModal();
   }catch(e){
     if(btn) btn.disabled = false;
@@ -405,42 +411,19 @@ const ROLE_LABELS = {trigger:i18n('trigger'), condition:i18n('condition'), actio
 async function loadDeviceRules(devId){
   const box = document.getElementById('m_rules');
   if(!box) return;
-  let rules = [];
   // the answer may come after the modal was closed or shows another device: drop it then
   const gone = () => !box.isConnected || openModalId !== devId;
-  try { rules = await api(`/api/devices/${encodeURIComponent(devId)}/rules`); }
-  catch(e){ if(!gone()) box.textContent = i18n('\u2014 failed to load \u2014'); return; }
-  if(gone()) return;
-  const wr = document.getElementById('m_what_rule');
-  if(wr && rules.length) wr.textContent = i18n('In this house: {0}', ruleTitle(rules[0])) + (rules.length > 1 ? ' ' + i18n('(and {0} more)', rules.length - 1) : '');
-  if(!rules.length){ box.textContent = i18n('\u2014 in none \u2014'); return; }
-  box.innerHTML = '';
-  for(const r of rules){
-    const row = el('div');
-    row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:7px 0;'+
-      'border-top:1px dashed var(--line)';
-    const badges = r.roles.map(role=>
-      `<span class="role-badge ${escapeHtml(role)}">${escapeHtml(ROLE_LABELS[role]||role)}</span>`).join('');
-    row.innerHTML = `
-      <div style="flex:1;min-width:0;cursor:pointer${r.enabled?'':';opacity:.5'}">
-        <span style="color:var(--txt)">${escapeHtml(ruleTitle(r))}</span>${badges}</div>
-      <div class="toggle setting ${r.enabled?'on':''}" style="flex:none"></div>`;
-    row.querySelector('div').onclick = ()=>{
-      closeModal(); activeTab='auto'; rememberTab('auto');
-      renderTabs(); render();
-    };
-    row.querySelector('.toggle').onclick = async (e)=>{
-      e.stopPropagation();
-      const on = !row.querySelector('.toggle').classList.contains('on');
-      try{
-        await api('/api/rules/enable', {method:'POST',
-          headers:{'Content-Type':'application/json'},
-          body: JSON.stringify({id:r.id, enabled:on})});
-        loadDeviceRules(devId);
-      }catch(err){ alert(i18n('Error: ')+err.message); }
-    };
-    box.append(row);
-  }
+  const onRules = rules => {
+    const wr = document.getElementById('m_what_rule');
+    if(wr) wr.textContent = rules.length ? i18n('In this house: {0}', ruleTitle(rules[0])) + (rules.length > 1 ? ' ' + i18n('(and {0} more)', rules.length - 1) : '') : '';
+  };
+  await deviceRulesBlock(box, devId, {gone, onRules, back: () => reopenCardAtRules(devId), beforeEdit: flushModalPending});
+}
+// the card again after the rule editor, with its automations section open
+function reopenCardAtRules(id){
+  openModal(id);
+  const s = document.querySelector('#m_rules'), d = s && s.closest('details');
+  if(d) d.open = true;
 }
 
 // ---------- Bindings UI ----------

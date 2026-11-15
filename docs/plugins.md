@@ -415,6 +415,7 @@ favourites and tabs again), `Home.tabForCategory(cat)` (the label of the tab a c
 `Home.ruleCard(rule)` (its card: edit, run, switch, delete), `Home.newRule(preset)` (the rule window; `{trigger, gesture}`
 starts it on that gesture of a `ruleTriggers` type, `{trigger: 'nfc', gesture: '<tag>'}` on a tap of that tag),
 `Home.watchRules(fn)` (fn() after a rule changed; returns the unwatch),
+`Home.deviceRules(box, id, {back, gone, compact})` (draws into box the automations block of device id, as the device window has it: every rule where it is the trigger, target or condition, one row per single-press button of a remote, Run, on/off, Edit and + New rule; Edit and + open the core's rule editor and a save refreshes every rule list and this block; `back` runs when the editor closes, a true `gone()` drops a late answer; Edit and + show only while Settings -> This screen -> Edit automations from a device is on and the screen is not view-only),
 `Home.btnEdit(title?, attrs?)` / `Home.btnDelete(title?, attrs?)` (the HTML of the one edit and delete control: a pen or a
 trash icon button, `title` its tooltip, "Edit" / "Delete" when left out; `attrs` are its attributes, escaped here, `class`
 adds to its own; use them for every edit, rename, remove and delete button),

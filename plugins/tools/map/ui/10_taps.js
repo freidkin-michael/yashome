@@ -63,9 +63,10 @@
     const closeSheet = () => { sheet.style.display = 'none'; sheet.innerHTML = ''; tapMark.style.display = 'none'; if(S.opSel){ S.opSel = null; draw(); } };
     document.addEventListener('keydown', e => {                    // Esc closes the open card (a field in it first loses its focus)
       if(e.key !== 'Escape' || sheet.style.display === 'none' || !sheet.isConnected) return;
+      if(Home.modalId && Home.modalId()) return;                   // a window over the map takes Escape alone
       if(sheet.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)){ document.activeElement.blur(); return; }
       closeSheet();
-    });
+    }, true);
     const finishPath = () => {                                                   // a strip drawn (or re-drawn) with its points: saved, its handle is the middle
       const P = S.pathItem;
       if(!P || P.points.length < 2) return;

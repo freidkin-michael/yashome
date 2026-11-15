@@ -330,6 +330,8 @@ function stRenderCore(cur, box, tab, quiet){
           <label class="sw"><input type="checkbox" id="st-modal-cross" ${modalCrossOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
         <div class="row"><span class="rlabel">${i18n('Fold rare sections')}<br><span class="bindcaption">${i18n('In a device window the press log and the automations list start folded. Kept on this screen only.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-modal-fold" ${modalFoldOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+        <div class="row"><span class="rlabel">${i18n('Edit automations from a device')}<br><span class="bindcaption">${i18n('In a device window and on the map every rule gets an edit button and a + New rule button that open the automation editor. Off: the list there only shows, runs and switches rules. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-dev-rules-edit" ${devRulesEditOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
         <div class="row"><span class="rlabel">${i18n('State shapes on the map')}<br><span class="bindcaption">${i18n('A thing that is on gets a small filled dot by its coloured ring on the map, so on and off differ not only by colour. Kept on this screen only.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-state-marks" ${stateMarksOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
       </section>
@@ -438,7 +440,7 @@ function stRenderCore(cur, box, tab, quiet){
   const vo = box.querySelector('#st-view-only');
   if(vo) vo.onchange = () => { localStorage.setItem('view.only', vo.checked ? '1' : '0'); viewUnlocked = false; applyViewMode(); renderTabs(); if(typeof render === 'function') render(); };
   const rg = box.querySelector('#st-rule-group');
-  for(const [sid, key] of [['#st-rb-group', 'rb.group'], ['#st-rb-preview', 'rb.preview']]){
+  for(const [sid, key] of [['#st-rb-group', 'rb.group'], ['#st-rb-preview', 'rb.preview'], ['#st-dev-rules-edit', 'dev.rules.edit']]){
     const el = box.querySelector(sid);
     if(el) el.onchange = () => localStorage.setItem(key, el.checked ? '1' : '0');
   }

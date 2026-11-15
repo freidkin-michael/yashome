@@ -208,3 +208,18 @@ def test_a_phone_is_drawn_in_its_room_only_with_state_on_and_never_restricted(qu
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
     assert "DONE" in log and "ERROR" not in log and "REJECTED" not in log, log
     assert f"phones: {want}" in log, log                      # one badge a room with its owners; State off: none; the public demo: none
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here")
+def test_a_device_card_takes_its_automations_from_the_core_and_esc_goes_to_a_window_over_it_first():
+    with tempfile.TemporaryDirectory() as d:
+        shutil.copy(HERE / "map_ui" / "harness.html", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
+        page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
+                               f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html?devrules=1"], capture_output=True, text=True, timeout=90).stdout
+    log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
+    assert "DONE" in log and "ERROR" not in log and "REJECTED" not in log, log
+    assert 'dr: {"id":"sw1","back":"undefined","compact":true,"gone":"function"} row true old false editor false' in log, log   # the core draws it, no back, no editor of its own here
+    assert "esc over a window: sheet block window null" in log, log          # the window closes alone, the card stays
+    assert "after refresh: sheet block refreshed" in log, log
+    assert "esc without a window: sheet none" in log, log                    # as before

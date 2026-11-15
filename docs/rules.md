@@ -77,3 +77,11 @@ no new event.
 A rule's condition may name any device channel, also one a plug-in computes (a virtual device of the plug-in): the
 light's rule "radar presence=false -> light off" may carry the condition "humidity below 70", so the light stays on while
 the bath is steamy and the radar cannot see behind the curtain.
+
+## Editing from a device
+
+The device window (section "Used in automations") and the map popup of a device list every rule where it is the
+trigger, the target or a condition, one row per rule, with Run, on/off, Edit and + New rule; a button remote has one
+row per single press, an unused one as "Button N: nothing yet" with +. Edit and + open the same editor as the
+Automations tab; after a save the user stays on the device and every rule list is fresh. Settings -> This screen ->
+Edit automations from a device turns Edit and + off on that screen (rows, Run and on/off stay).

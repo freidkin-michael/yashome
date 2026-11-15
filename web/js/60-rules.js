@@ -12,6 +12,7 @@ const GESTURE_WORDS = {single: 'press', true: 'triggered', false: 'cleared', bel
                        below_end: 'back above threshold', above_end: 'back below threshold'};
 // the end edge of a yes/no trigger: the slot another rule may not take while this rule has an end
 const END_SLOT = {true: 'false', false: 'true'};
+let RB_FROM = false, RB_BACK = null;   // the editor was opened from a device: stay there, and where to return
 let RB_END_DELAY = null;     // the house's default delay of a new rule's end, seconds (read once)
 // a lock is closed and opened, not switched on and off (wording only: the rule still stores on / off)
 // a lock is a device of category lock, or the very channel whose code is lock (not child_lock)
@@ -373,6 +374,159 @@ function ruleCard(r){
   return c;
 }
 
+// ---------- Automations of one device (device window and map popup) ----------
+const devRulesEditOn = () => localStorage.getItem('dev.rules.edit') !== '0';
+// every list that shows rules is fresh again, no page reload
+async function rulesChanged(){
+  try { RULES = await api('/api/rules'); } catch(e){}
+  renderTabs(); rulesRedraw();
+}
+const runRuleNow = id => api('/api/rules/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})});
+const devGestureNo = g => { const m = String(g || '').match(/^(\d+)_/); return m ? +m[1] : 0; };
+const devSingle = v => v === 'single' || /_single$/.test(v);
+// the rules of one device as rows: trigger rows, then target rows, then condition-only ones; a button
+// remote also gets an empty row for each single press no rule uses
+function devRuleRows(rules, devId, dev){
+  const sent = r => {
+    const t = ruleTitle(r), who = showName(((r.when || [])[0] || {}).device_name || '') + ': ';
+    const x = t.startsWith(who) ? t.slice(who.length) : t;
+    return x.charAt(0).toUpperCase() + x.slice(1);
+  };
+  const has = (r, role) => (r.roles || []).includes(role);
+  const trig = [], used = new Set();
+  for(const r of rules){
+    if(!has(r, 'trigger')) continue;
+    const w = (r.when || [])[0] || {};
+    used.add(`${w.code}|${w.gesture}`);
+    trig.push({id: r.id, text: sent(r), roles: r.roles || [], enabled: r.enabled !== false, rule: r, key: devGestureNo(w.gesture)});
+  }
+  if(dev){
+    for(const t of (controlsOf(dev).trig_txt || [])){
+      for(const g of (t.values || []).filter(devSingle)){
+        if(used.has(`${t.code}|${g}`)) continue;
+        trig.push({id: '', text: i18n('{0}: nothing yet', gestureLabel(g)), roles: [], enabled: true, rule: null,
+                   slot: {code: t.code, gesture: g}, key: devGestureNo(g)});
+      }
+    }
+  }
+  trig.sort((a, b) => a.key - b.key);     // stable: a button keeps its rule order
+  const rest = (role, skip) => rules.filter(r => has(r, role) && !skip(r)).map(r =>
+    ({id: r.id, text: ruleTitle(r), roles: r.roles || [], enabled: r.enabled !== false, rule: r}));
+  const tgt = rest('action', r => has(r, 'trigger'));
+  const cond = rest('condition', r => has(r, 'trigger') || has(r, 'action'));
+  return trig.concat(tgt, cond).map(x => { delete x.key; return x; });
+}
+// the preset the rule editor opens with for a device (null: nothing to add from this device)
+function devRulePreset(devId, slot, rules){
+  const d = BY_ID[devId];
+  if(slot) return {type: 'button', as: 'trigger', device: devId, code: slot.code, gesture: slot.gesture};
+  if(!d) return null;
+  const pt = triggerOf(devId);
+  if(pt) return {trigger: pt.type, device: devId};
+  if(buttonSources().some(x => x.id === devId)){
+    const used = new Set();
+    for(const r of (rules || [])){
+      const w = (r.when || [])[0];
+      if(w && w.device === devId && (r.roles || []).includes('trigger')) used.add(`${w.code}|${w.gesture}`);
+    }
+    let first = null, free = null;
+    for(const t of controlsOf(d).trig_txt){
+      const vals = t.values || [], single = vals.filter(devSingle), gs = single.length ? single : vals;
+      for(const g of gs){
+        if(!first) first = {code: t.code, gesture: g};
+        if(!free && !used.has(`${t.code}|${g}`)) free = {code: t.code, gesture: g};
+      }
+    }
+    const pick = free || first || {};
+    return {type: 'button', as: 'trigger', device: devId, code: pick.code, gesture: pick.gesture};
+  }
+  if(sensorSources().some(x => x.id === devId)) return {type: 'sensor', as: 'trigger', device: devId};
+  if(switchTargetsList().some(x => x.id === devId)) return {type: 'button', as: 'target', device: devId};
+  return null;
+}
+// the markup of the rows; o: {edit: bool (Edit and + drawn), add: bool (+ New rule drawn), compact: bool}
+function devRulesHtml(rows, o){
+  const b = (cls, title, inner) => `<button type="button" class="dlg-btn ${cls}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}" style="padding:2px 10px;flex:none">${inner}</button>`;
+  let h = rows.length ? '' : `<div class="bindcaption" style="margin:6px 0">${escapeHtml(i18n('No automations with this device yet.'))}</div>`;
+  rows.forEach((x, i) => {
+    if(x.slot && !o.edit) return;
+    const pad = o.compact ? '3px 0' : '7px 0';
+    h += `<div class="devrule" data-i="${i}" style="display:flex;align-items:center;gap:8px;padding:${pad};border-top:1px dashed var(--line)">`;
+    if(x.slot){
+      h += `<div style="flex:1;min-width:0;opacity:.6">${escapeHtml(x.text)}</div>` +
+           b('devrule-add', i18n('Add a rule for {0}', gestureLabel(x.slot.gesture)), '+');
+    } else {
+      const badges = o.compact ? '' : x.roles.map(role => `<span class="role-badge ${escapeHtml(role)}">${escapeHtml(ROLE_LABELS[role] || role)}</span>`).join('');
+      h += `<div style="flex:1;min-width:0${x.enabled ? '' : ';opacity:.5'}"><span style="color:var(--txt)">${escapeHtml(x.text)}</span>${badges}</div>` +
+           b('devrule-run', i18n('Run the action now'), icon('play', 14)) +
+           `<div class="toggle setting devrule-on${x.enabled ? ' on' : ''}" style="flex:none"></div>` +
+           (o.edit ? iconBtn('pen', i18n('Edit the rule'), {class: 'devrule-edit'}) : '');
+    }
+    h += '</div>';
+  });
+  h += `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px">` +
+       (o.add ? `<button type="button" class="dlg-btn devrule-new">${escapeHtml(i18n('+ New rule'))}</button>` : '') +
+       (rows.some(x => !x.slot) ? `<a href="#" class="devrule-all bindcaption">${escapeHtml(i18n('All its rules on Automations'))}</a>` : '') + '</div>';
+  return h;
+}
+// draws the automations block of device devId into box and keeps it fresh; opts: {back, gone, compact, beforeEdit}
+async function deviceRulesBlock(box, devId, opts){
+  opts = opts || {};
+  let rules = [], rows = [];
+  const dead = () => !box.isConnected || !!(opts.gone && opts.gone());
+  const watcher = () => { if(dead()) RULE_WATCH.delete(watcher); else load(); };
+  const open = async (rule, preset) => {
+    if(opts.beforeEdit){
+      try { await opts.beforeEdit(); }
+      catch(e){ alert(i18n('Not saved: ') + ((e && e.message) || e)); return; }
+    }
+    openRuleBuilder(rule, preset, {fromDevice: true, back: opts.back});
+  };
+  const paint = () => {
+    const edit = devRulesEditOn() && !viewLocked();
+    box.innerHTML = devRulesHtml(rows, {edit, add: edit && !!devRulePreset(devId, null, rules), compact: !!opts.compact});
+    box.querySelectorAll('.devrule').forEach(row => {
+      const x = rows[+row.dataset.i];
+      const on = (sel, f) => { const n = row.querySelector(sel); if(n) n.onclick = f; };
+      on('.devrule-add', () => open(null, devRulePreset(devId, x.slot, rules)));
+      on('.devrule-edit', () => open(x.rule, null));
+      on('.devrule-run', async e => {
+        const btn = e.currentTarget; btn.disabled = true;
+        try { await runRuleNow(x.id); btn.innerHTML = icon('check', 14); }
+        catch(err){ btn.textContent = '!'; btn.title = err.message || String(err); }
+        setTimeout(() => { btn.innerHTML = icon('play', 14); btn.disabled = false; }, 1200);
+      });
+      on('.devrule-on', async () => {
+        try {
+          await api('/api/rules/enable', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id: x.id, enabled: !x.enabled})});
+          await rulesChanged();
+        } catch(err){ alert(i18n('Error: ') + err.message); }
+      });
+    });
+    const nw = box.querySelector('.devrule-new');
+    if(nw) nw.onclick = () => open(null, devRulePreset(devId, null, rules));
+    const all = box.querySelector('.devrule-all');
+    if(all) all.onclick = e => {
+      e.preventDefault();
+      RULE_FILTER.device = devId;
+      if(openModalId) closeModal();
+      activeTab = 'auto'; rememberTab('auto'); renderTabs(); render();
+    };
+  };
+  const load = async () => {
+    let got;
+    try { got = await api(`/api/devices/${encodeURIComponent(devId)}/rules`); }
+    catch(e){ if(!dead()) box.textContent = i18n('\u2014 failed to load \u2014'); return; }
+    if(dead()) return;
+    rules = got; rows = devRuleRows(rules, devId, BY_ID[devId]);
+    if(opts.onRules) opts.onRules(rules);
+    paint();
+  };
+  RULE_WATCH.add(watcher);
+  await load();
+}
+
 // ---------- Rule builder (WHEN -> IF -> THEN) ----------
 function optsHtml(pairs, sel){
   return pairs.map(([v,l])=>`<option value="${escapeHtml(String(v))}"${
@@ -447,7 +601,8 @@ function daysPickerHtml(sel){
 const triggerOf = id => HomePlugins.triggerOf(id);
 const triggerSources = t => (t && HomePlugins.safe(t.sources) || []).filter(Boolean);
 const isButtonLike = type => type === 'button' || !!HomePlugins.ruleTrigger(type);
-function openRuleBuilder(rule, preset){
+function openRuleBuilder(rule, preset, opts){
+  RB_FROM = !!(opts && opts.fromDevice); RB_BACK = opts && typeof opts.back === 'function' ? opts.back : null;
   const t0 = rule && rule.then && rule.then[0];
   const pa0 = t0 && HomePlugins.ruleAction(t0.type);
   if(t0 && t0.type && t0.type !== 'device' && (!pa0 || (pa0.visible && !HomePlugins.safe(pa0.visible)))){
@@ -458,6 +613,10 @@ function openRuleBuilder(rule, preset){
   }
   releaseModal();
   openModalId = '__rule_builder__';
+  if(RB_BACK){
+    const b = RB_BACK;
+    _modalOnClose = () => setTimeout(() => { if(!openModalId) b(); }, 0);
+  }
   const edit = !!rule;
   // derive initial trigger type from an existing rule
   let ttype = 'button';
@@ -468,8 +627,16 @@ function openRuleBuilder(rule, preset){
     ttype = pt ? pt.type : w.type === 'sensor' ? 'sensor' : w.type === 'time' ? 'time'
           : w.type === 'state' ? 'deviceon' : 'button';
   }
-  const pre = !edit && preset && HomePlugins.ruleTrigger(preset.trigger), preSrc = triggerSources(pre)[0];
+  const pre = !edit && preset && HomePlugins.ruleTrigger(preset.trigger), srcs = triggerSources(pre);
+  const preSrc = (preset && preset.device && srcs.find(d => d.id === preset.device)) || srcs[0];
   if(pre && preSrc) ttype = pre.type;
+  // a device preset (from a device window): that device as the trigger or as the target
+  let devSeed = null, devAct = null;
+  if(!edit && preset && preset.device && !pre){
+    if(preset.type === 'button' || preset.type === 'sensor') ttype = preset.type;
+    if(preset.as === 'target') devAct = {then: [{device: preset.device}]};
+    else devSeed = {when: [{device: preset.device, code: preset.code, gesture: preset.gesture}]};
+  }
   const md = document.getElementById('md');
   md.innerHTML = `
     <div class="head">
@@ -516,8 +683,8 @@ function openRuleBuilder(rule, preset){
   tsel.value = ttype;
   tsel.onchange = ()=>{ rbTriggerFields(tsel.value, null); rbActionFields(tsel.value, null);
                         rbToggleCond(tsel.value); rbEndSync(); };
-  rbTriggerFields(ttype, edit ? rule : (pre && preSrc ? {when: [{device: preSrc.id, code: pre.code, gesture: preset.gesture}]} : null));
-  rbActionFields(ttype, edit?rule:null);
+  rbTriggerFields(ttype, edit ? rule : (pre && preSrc ? {when: [{device: preSrc.id, code: pre.code, gesture: preset.gesture}]} : devSeed));
+  rbActionFields(ttype, edit ? rule : devAct);
   rbToggleCond(ttype);
   rbRenderConds(edit ? (rule.conditions||[]) : []);
   rbRenderTimeWindow(edit ? rule.time_window : null);
@@ -978,6 +1145,7 @@ async function rbSave(editRule, dry){
         headers:{'Content-Type':'application/json'}, body: JSON.stringify({id:editRule.id})});
     }
     closeModal();
+    if(RB_FROM){ rulesChanged(); return; }        // from a device: stay there, refresh the lists only
     activeTab = 'auto'; rememberTab('auto');
     renderTabs(); render();
   }catch(e){ msg.textContent = i18n('Error: ')+e.message; }
