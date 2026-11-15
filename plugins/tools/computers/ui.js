@@ -49,7 +49,20 @@
   const page = box => {
     let alive = true, timer = null, renaming = null, adding = false, busy = '', open = null, enrolled = null, prefill = '';
     const gone = () => !box.isConnected;
-    const stop = () => { alive = false; clearInterval(timer); };
+    const stop = () => { alive = false; clearTimeout(timer); };
+    let tick = 0, settle = 0, polling = false, last = null, mark = {};
+    // a run that ended since the last draw: a toast as an extra, and a few more asks (the computer is checked again)
+    const seen = v => {
+      last = v;
+      for(const c of v.computers){
+        const was = mark[c.id], now = c.run ? c.run.state : '';
+        if(was === 'running' && now !== 'running'){
+          settle = 3;
+          if(now) Home.toast(i18n(now === 'failed' ? 'did not work' : 'Done') + ': ' + i18n((v.roles[c.run.role] || {}).title || c.run.role));
+        }
+        mark[c.id] = now;
+      }
+    };
     const draw = async v => {
       if(gone()){ stop(); return; }
       try { v = v || await api('/api/computers'); }
@@ -79,9 +92,11 @@
           + (k === 'build' && (v.roles.apk || {}).on && (r.build || {}).installed ? row('apk', v.roles.apk.title, true) : '')).join('');
         const state = going ? `<div class="bindcaption" style="margin-top:6px">${esc(i18n(run.action === 'remove' ? 'removing...' : 'installing...'))} ${
             esc(i18n((v.roles[run.role] || {}).title || run.role))}</div>`
-          : run && run.state === 'failed' ? `<div class="bindcaption" style="margin-top:6px;color:var(--bad)">${esc(i18n('did not work'))}</div>` : '';
-        const log = run && (going || run.state === 'failed') ? `<pre style="white-space:pre-wrap;max-height:140px;overflow:auto;font-size:12px;margin:4px 0 0">${
-          esc((run.log || []).slice(-12).join('\n') || '...')}</pre>` : '';
+          : run && run.state === 'failed' ? `<div class="row" data-failed style="margin-top:6px"><span class="bindcaption" style="color:var(--bad)">${
+            esc(i18n('did not work'))}: ${esc(i18n((v.roles[run.role] || {}).title || run.role))}</span>
+            <span class="rval"><button class="dlg-btn" data-run-off="${esc(c.id)}">${esc(i18n('Close'))}</button></span></div>` : '';
+        const log = run && (going || run.state === 'failed') ? `<pre data-runlog style="white-space:pre-wrap;max-height:${going ? 140 : 260}px;overflow:auto;font-size:12px;margin:4px 0 0;user-select:text">${
+          esc((run.log || []).slice(going ? -12 : -40).join('\n') || '...')}</pre>` : '';
         return `<div class="bindcaption" style="margin-top:10px"><b>${esc(i18n('Servers'))}</b></div>${rows}${state}${log}`;
       };
       // a short card: name, address, its TV and the servers on it (green: the house uses it there); a click opens it
@@ -95,7 +110,9 @@
           <div>${dot} <b>${esc(c.name)}</b>${c.self ? ` <span class="bindcaption">(${esc(i18n('the house runs here'))})</span>` : ''}</div>
           ${ok || !st.ts ? '' : `<div class="bindcaption" style="color:var(--bad)">${esc(why(st.error))}</div>`}
           ${c.tv ? `<div class="bindcaption">${esc(tvName(c.tv) + (c.input ? ' \u00b7 ' + c.input : ''))}</div>` : ''}
-          <div class="bindcaption" style="margin-top:4px">${going ? esc(i18n(c.run.action === 'remove' ? 'removing...' : 'installing...')) : srv || esc(i18n('no servers'))}</div></section>`;
+          <div class="bindcaption" style="margin-top:4px">${going ? esc(i18n(c.run.action === 'remove' ? 'removing...' : 'installing...')) + ' ' + esc((c.run.log || []).slice(-1)[0] || '')
+            : c.run && c.run.state === 'failed' ? `<span data-failed style="color:var(--bad)">${esc(i18n('did not work'))}: ${esc(i18n((v.roles[c.run.role] || {}).title || c.run.role))}</span>`
+            : srv || esc(i18n('no servers'))}</div></section>`;
       };
       const card = c => {
         if(open !== c.id) return short(c);
@@ -151,7 +168,10 @@
         <details style="margin-top:14px"><summary class="bindcaption">${esc(i18n('Advanced'))}</summary><div class="bindcaption">${
           esc(i18n('A computer of the house: the house logs in to it with its key as {0} and sudo asks no password.', v.user || '?'))}${
           v.user ? '' : ' ' + esc(i18n('COMPUTERS_SSH_USER is not set: the user the house logs in to its computers as.'))}${
-          v.scan.net || v.net ? ' \u00b7 ' + esc(i18n('network {0}', v.scan.net || v.net)) : ''}</div></details>`;
+          v.scan.net || v.net ? ' \u00b7 ' + esc(i18n('network {0}', v.scan.net || v.net)) : ''}</div>
+          <div class="row" style="margin-top:6px"><span class="rlabel">${esc(i18n('Refresh while installing, seconds'))}</span>
+            <span class="rval"><select data-poll>${[2, 3, 4, 5, 6, 8, 10].map(n => `<option${n === v.poll_s ? ' selected' : ''}>${n}</option>`).join('')}</select></span></div></details>`;
+      seen(v);
       const act = (sel, fn) => box.querySelectorAll(sel).forEach(b => b.onclick = async () => {
         b.disabled = true;
         let nv;
@@ -200,6 +220,10 @@
       act('[data-rename-ok]', async b => {
         const r = await send('PATCH', '/api/computers/' + encodeURIComponent(b.dataset.renameOk), {name: box.querySelector('.pc-name').value});
         renaming = null; return r;
+      });
+      act('[data-run-off]', async b => send('DELETE', '/api/computers/' + encodeURIComponent(b.dataset.runOff) + '/run'));
+      box.querySelectorAll('[data-poll]').forEach(s => s.onchange = async () => {
+        try { draw(await send('PATCH', '/api/computers-settings', {poll_s: +s.value})); } catch(e){ Home.toast(e.message || String(e)); draw(); }
       });
       act('[data-forget]', async b => send('POST', '/api/computers/' + encodeURIComponent(b.dataset.forget) + '/forget-key'));
       act('[data-take]', async b => {
@@ -255,16 +279,25 @@
       const f = box.querySelector('.pc-name') || box.querySelector('.pc-host');
       if(f && document.activeElement === document.body){ f.focus(); if(f.select) f.select(); }
     };
-    let tick = 0;
-    timer = setInterval(() => {                                       // the house checks them every 5 minutes: the page follows; a run: every 3 s
-      if(gone()){ stop(); return; }
+    // the house checks them every 5 minutes: the page follows. While a run goes (and a little after it) it asks every
+    // poll_s seconds, one ask at a time; it stops when the page is left.
+    const blocked = running => {
+      const a = document.activeElement, on = a && box.contains(a);
+      return [...box.querySelectorAll('.pc-pass')].some(f => f.value) || busy || renaming || adding
+        || on && (running ? /INPUT/ : /INPUT|SELECT/).test(a.tagName);
+    };
+    const wait = () => ((last || {}).poll_s || 3) * 1000;
+    const loop = async () => {
+      if(gone() || !alive){ stop(); return; }
       const running = !!box.querySelector('[data-running]');
-      if(!running && ++tick % 10) return;
-      if([...box.querySelectorAll('.pc-pass')].some(f => f.value)) return;     // a password being typed: not wiped by a redraw
-      if(!alive || busy || renaming || adding || box.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;
-      draw();
-    }, 3000);
-    draw();
+      if((running || settle > 0 || ++tick % 10 === 0) && !polling && !blocked(running)){
+        polling = true;
+        try { await draw(); } finally { polling = false; }
+        if(settle > 0) settle--;
+      }
+      if(alive) timer = setTimeout(loop, wait());
+    };
+    draw().then(() => { if(alive) timer = setTimeout(loop, wait()); });
   };
 
   // Servers tab: each server and the computer it runs on, picked among those it is installed on (Computers tab: a card)
@@ -314,6 +347,8 @@
     {id: 'computers.show', screen: 'settings:computers', sel: '[data-show]', title: 'Show', text: 'Shows the typed password as plain text to check it; Hide masks it again. It is masked again after each try, and this choice is kept nowhere.'},
     {id: 'computers.enroll', screen: 'settings:computers', sel: '[data-enroll]', title: 'Connect and set up access', text: 'For a computer the house cannot log in to (reinstalled): it takes its new host key, puts the house\'s key and sudo without a password there for this user, checks them and adds the computer. Each step shows here; a failed one takes back what it added.'},
     {id: 'computers.addrow', screen: 'settings:computers', sel: '[data-add]', title: 'Add', text: 'With the user and the password filled in, the house logs in once, sets up its key, sudo without a password, the new host key and the hello responder there, then adds the computer; each step shows below. Without a password it only adds a computer the house can log in to already.'},
+    {id: 'computers.poll', screen: 'settings:computers', sel: '[data-poll]', title: 'Refresh while installing, seconds', text: 'How often the card asks the house for the steps of an install or a remove that is going on, 2 to 10 seconds. The card follows it by itself and stops when it ends.'},
+    {id: 'computers.runoff', screen: 'settings:computers', sel: '[data-run-off]', title: 'Close', text: 'Closes the text of a failed install or remove on the card. It stays there until you close it; the text can be selected and copied.'},
     {id: 'computers.setup', screen: 'settings:computers', sel: '[data-setup]', title: 'Set up access', text: 'The address of a computer the scan found that the house cannot log in to yet: opens Add by address with it, where its user and password set up the house\'s access.'},
   ],
   });

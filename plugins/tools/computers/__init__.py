@@ -161,7 +161,7 @@ def _view() -> dict:
             st = _status.get(cid) or {}
             out.append({"id": cid, **c, "self": c.get("host") == SELF, "status": st, "guess": _guess(st.get("screens")), "radios": radios(st.get("serials")),
                         "tv_name": (tvs.get(c.get("tv")) or {}).get("name"), "roles": _roles(c, st), "run": _runs.get(c["host"])})
-        return {"user": USER, "computers": out, "found": list(_found), "scan": dict(_scan), "tvs": list(tvs.values()), "tunnels": dict(_tunnels),
+        return {"user": USER, "poll_s": _cfg["poll_s"], "computers": out, "found": list(_found), "scan": dict(_scan), "tvs": list(tvs.values()), "tunnels": dict(_tunnels),
                 "net": _net(), "roles": {k: {"title": v["title"], "on": _mod(v["plugin"]) is not None} for k, v in ROLES.items()}}
 
 
@@ -254,6 +254,19 @@ def _use_yashgen(c: dict | None) -> None:
 
 
 _runs: dict = {}                   # host -> the helper's last run there (a role installed or removed)
+_dismissed: dict = {}              # host -> started of a failed run the owner closed: it stays hidden
+POLL_MIN, POLL_MAX, POLL_DEFAULT = 2, 10, 3
+_cfg = {"poll_s": POLL_DEFAULT}    # how often the page asks while a role is installing (Settings -> Computers)
+
+
+def _load_cfg() -> None:
+    raw = core.cfg_section("computers", {})
+    v = raw.get("poll_s") if isinstance(raw, dict) else None
+    _cfg["poll_s"] = v if isinstance(v, int) and not isinstance(v, bool) and POLL_MIN <= v <= POLL_MAX else POLL_DEFAULT
+
+
+_load_cfg()
+core.SETTINGS_SECTIONS["computers"] = lambda: _cfg
 
 
 def _refresh_runs() -> None:
@@ -264,7 +277,7 @@ def _refresh_runs() -> None:
         return
     ended = [h for h, r in runs.items() if r.get("state") != "running" and (_runs.get(h) or {}).get("state") == "running"]
     _runs.clear()
-    _runs.update(runs)
+    _runs.update({h: r for h, r in runs.items() if not (r.get("state") == "failed" and _dismissed.get(h) == r.get("started"))})
     if ended:
         ids = [cid for cid, c in _computers.items() if c["host"] in ended]
         threading.Thread(target=_check, args=(ids,), daemon=True).start()
@@ -382,6 +395,34 @@ def _name(name: str) -> str:
     if not name or len(name) > 40:
         raise HTTPException(400, "a name of 1-40 characters")
     return name
+
+
+class PollBody(core.Body):
+    poll_s: int                    # seconds between two asks while a role installs: 2-10
+
+
+@core.app.patch("/api/computers-settings")
+def api_settings(body: PollBody, request: Request):
+    core.house_token_only(request)
+    if not POLL_MIN <= body.poll_s <= POLL_MAX:
+        raise HTTPException(400, f"poll_s: {POLL_MIN}-{POLL_MAX} seconds")
+    _cfg["poll_s"] = body.poll_s
+    core.save_settings()
+    return _view()
+
+
+@core.app.delete("/api/computers/{cid}/run")
+def api_run_close(cid: str, request: Request):
+    """The owner closes the failure text on a card: it stays hidden (a run that is going on stays)."""
+    core.house_token_only(request)
+    c = _computers.get(cid)
+    if c is None:
+        raise HTTPException(404, "no such computer")
+    r = _runs.get(c["host"]) or {}
+    if r.get("state") == "failed":
+        _dismissed[c["host"]] = r.get("started")
+        _runs.pop(c["host"], None)
+    return _view()
 
 
 @core.app.get("/api/computers")

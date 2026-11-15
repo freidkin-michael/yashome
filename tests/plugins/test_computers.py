@@ -651,3 +651,27 @@ def test_the_yashgen_compose_checks_the_builder_s_own_port(tmp_path):
         s.bind(("127.0.0.1", 0))
         closed = s.getsockname()[1]
     assert probe(closed) != 0
+
+
+def test_a_failed_run_stays_in_the_view_until_the_owner_closes_it_and_the_poll_interval_is_a_setting(house, monkeypatch):
+    run = {"host": "192.0.2.33", "role": "thread", "action": "install", "state": "failed", "started": "T1", "log": ["boom"]}
+    runs = {"192.0.2.33": run}
+    real = core._helper
+    monkeypatch.setattr(core, "_helper", lambda m, p, b=None, t=15: {"runs": dict(runs)} if p == "/v1/hosts/runs" else real(m, p, b, t))
+    monkeypatch.setattr(me, "_runs", {})
+    monkeypatch.setattr(me, "_dismissed", {})
+    monkeypatch.setattr(me, "_cfg", {"poll_s": 3})
+    house.post("/api/computers", headers=HOUSE, json={"host": "192.0.2.33"})
+    for _ in range(2):                                              # asked again: the failure is still there
+        assert house.get("/api/computers", headers=HOUSE).json()["computers"][0]["run"]["log"] == ["boom"]
+    assert house.delete("/api/computers/nope/run", headers=HOUSE).status_code == 404
+    assert house.delete("/api/computers/bedroom/run").status_code in (401, 403)
+    assert house.delete("/api/computers/bedroom/run", headers=HOUSE).json()["computers"][0]["run"] is None
+    assert house.get("/api/computers", headers=HOUSE).json()["computers"][0]["run"] is None
+    runs["192.0.2.33"] = dict(run, started="T2", state="running")      # a new run shows again
+    assert house.get("/api/computers", headers=HOUSE).json()["computers"][0]["run"]["state"] == "running"
+    assert house.get("/api/computers", headers=HOUSE).json()["poll_s"] == 3
+    assert house.patch("/api/computers-settings", headers=HOUSE, json={"poll_s": 5}).json()["poll_s"] == 5
+    for bad in (1, 11):
+        assert house.patch("/api/computers-settings", headers=HOUSE, json={"poll_s": bad}).status_code == 400
+    assert me._cfg["poll_s"] == 5

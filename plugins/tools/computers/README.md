@@ -10,6 +10,13 @@ as `COMPUTERS_SSH_USER`, and where `sudo` asks that user no password. This plug-
 nothing else. The helper keeps each computer's host key the first time (`.helper/hosts_known_hosts`); a key that changes
 later is refused until "Take the new key" (after a reinstall). Remove forgets it too.
 
+**An install or a remove on a card** (`POST /api/computers/{id}/roles/{role}`) runs in the helper; the card follows it by
+itself: while it runs the page asks `GET /api/computers` every `poll_s` seconds (2-10, default 3; Advanced on the page, or
+`PATCH /api/computers-settings {poll_s}`, saved in `plugin-data/computers/settings.json`), one ask at a time, and shows its
+state and last log lines; a few more asks after it ends pick up the new state of the computer. A failed run keeps its text on
+the card (selectable) until `DELETE /api/computers/{id}/run` (the Close button) hides it; a reload mid-install shows the
+running job again, the run being kept by the helper. A toast is an extra.
+
 **A reinstalled computer** (no key, no passwordless sudo, a new host key): "Add by address", or the card of a computer whose
 check fails, has the fields User and Password and "Connect and set up access" (`POST /api/computers/enroll {host, user,
 password, name?}`, owner only). Only an IPv4 address of a private LAN (10/8, 172.16/12, 192.168/16) or a link-local one
@@ -140,7 +147,7 @@ The arguments reach a script inside it (`set -- ...` at its top), never on a com
 
 | file | what |
 |---|---|
-| `__init__.py` | the list (`plugin-data/computers/computers.json`), `/api/computers` (list, add, enroll, edit, remove, check, scan, roles, forget-key), a check of every computer every 5 minutes |
+| `__init__.py` | the list (`plugin-data/computers/computers.json`), `/api/computers` (list, add, enroll, edit, remove, check, scan, roles, forget-key, run close, settings), a check of every computer every 5 minutes |
 | `ui.js` | the Settings page |
 | `setup/env.example` | `COMPUTERS_SSH_USER`; `LLM_LISTEN` and `YASHGEN_*` for the host piece (`YASHGEN_RESPEAKER`: a folder of node YAMLs outside the house that also goes to the builder) |
 | `host/` | the host piece: `install.sh`, the big model's tunnel and health, yashGen's tunnel and stop, `llm-target.py` (reads `llm.json` / `yashgen.json` for the tunnels) |
