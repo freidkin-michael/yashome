@@ -111,7 +111,52 @@ async def _drive(ws_url: str, url: str, width: int, touch: bool, scenario: str =
             return out
         if scenario == "spot":                                            # "What is here?": New load right under the search, in sight
             w = await js("__wall")
-            await tap(*(await js(f"__atNow({w[0] - 0.12}, {(w[1] + w[2]) / 2})")))
+            at = await js(f"__atNow({w[0] - 0.12}, {(w[1] + w[2]) / 2})")
+            sheet_up = "(() => { const s = document.querySelector('[data-m=\"sheet\"]'); return !!s && s.style.display !== 'none' && !!s.innerHTML; })()"
+            menu_up = "!!document.querySelector('[data-m=\"ctx\"]')"
+            await tap(*at)
+            out0 = {"tap_sheet": await js(sheet_up), "tap_menu": await js(menu_up)}
+            assert out0 == {"tap_sheet": False, "tap_menu": False}, out0          # a tap on an empty spot opens nothing
+            await stroke(at, [at[0] + 40, at[1] + 30])                  # a drag on an empty spot pans: no card, no menu
+            assert not await js(sheet_up) and not await js(menu_up)
+            if touch:                                                   # a finger that moves, then rests past the hold time, opens no menu
+                await call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": at[0], "y": at[1]}])
+                await call("Input.dispatchTouchEvent", type="touchMove", touchPoints=[{"x": at[0] + 30, "y": at[1] + 20}])
+                await asyncio.sleep(0.8)
+                await call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+                await asyncio.sleep(0.15)
+                assert not await js(sheet_up) and not await js(menu_up)
+            at = await js(f"__atNow({w[0] - 0.12}, {(w[1] + w[2]) / 2})")   # the drag moved the plan: the spot moved with it
+            if touch:                                                   # a held finger opens the menu of the right button
+                await call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": at[0], "y": at[1]}])
+                await asyncio.sleep(0.8)
+                await call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+                await asyncio.sleep(0.15)
+                assert await js(menu_up) and not await js(sheet_up)
+                await tap(at[0] + 3, at[1] + 3)                          # a short tap closes the menu
+                assert not await js(menu_up)
+                await call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": at[0], "y": at[1]}])
+                await asyncio.sleep(0.8)
+                await call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+                await asyncio.sleep(0.15)
+            else:
+                await js(f"document.querySelector('[data-m=\"view\"]').dispatchEvent(new MouseEvent('contextmenu', {{bubbles: true, cancelable: true, clientX: {at[0]}, clientY: {at[1]}}}))")
+            await js("[...document.querySelectorAll('[data-m=\"ctx\"] div')].find(d => d.textContent === 'Place a device here').click()")
+            await asyncio.sleep(0.15)
+            assert await js(sheet_up)
+            await stroke(at, [at[0] + 40, at[1] + 30])                  # a drag does not close the open card
+            assert await js(sheet_up)
+            at = await js(f"__atNow({w[0] - 0.12}, {(w[1] + w[2]) / 2})")
+            await tap(*at)                                              # a tap on an empty spot closes the open card
+            assert not await js(sheet_up)
+            if touch:
+                await call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": at[0], "y": at[1]}])
+                await asyncio.sleep(0.8)
+                await call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+            else:
+                await js(f"document.querySelector('[data-m=\"view\"]').dispatchEvent(new MouseEvent('contextmenu', {{bubbles: true, cancelable: true, clientX: {at[0]}, clientY: {at[1]}}}))")
+            await js("[...document.querySelectorAll('[data-m=\"ctx\"] div')].find(d => d.textContent === 'Place a device here').click()")
+            await asyncio.sleep(0.15)
             geo = "(() => { const s = document.querySelector('[data-m=\"sheet\"]'), b = s.querySelector('[data-s=\"new\"]'), l = s.querySelector('[data-s=\"list\"]'); if(!b) return null; const q = b.getBoundingClientRect(), v = s.getBoundingClientRect(); return {above: q.bottom <= l.getBoundingClientRect().top + 1, inside: q.top >= v.top - 1 && q.bottom <= v.bottom + 1}; })()"
             out = {"open": await js(geo)}
             await js("(() => { const f = document.querySelector('[data-m=\"sheet\"] [data-s=\"find\"]'); f.value = 'zzzz'; f.dispatchEvent(new Event('input')); })()")

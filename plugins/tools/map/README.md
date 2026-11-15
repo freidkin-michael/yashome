@@ -53,7 +53,7 @@ leaves them as they are. Once, at start, a house's scheme.svg becomes this plan 
 
 ## Things
 
-The owner taps an empty spot ("What is here?") and picks what stands there. Only PHYSICAL things can be placed: one entry per thing, under its
+The owner opens "What is here?" from the right-button menu ("Place a device here"; a long press of about 500 ms on a touch screen opens the same menu) and picks what stands there. A tap on an empty spot opens nothing: it only closes the open card and menu. Only PHYSICAL things can be placed: one entry per thing, under its
 human name with its kind, room and online state; the list is grouped by kind (switch, dimmer, socket, lock, AC, TV, IR blaster, motion, thermometer,
 door, button, speaker, panel, other), searchable by name and room, and the counter counts only these. Remotes, appliance cards, NFC tags, people and
 voice cards of phones and panels are no things; the PUT of the map refuses to place them (what is placed already stays). Kinds and merges

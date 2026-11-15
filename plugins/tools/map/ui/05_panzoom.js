@@ -18,11 +18,25 @@
         S.opDraw = ptrs.size === 1 ? {id: e.pointerId, a: planXY(e), b: planXY(e), x0: e.clientX, y0: e.clientY} : null;
         return;
       }
-      armLift(e);
+      armLift(e); armPress(e);
       S.noPan = !S.mode && !!(lift || (e.target.closest && e.target.closest('[data-id],[data-cluster]')));       // a press on a thing never pans the map: only a press on empty space does
     });
     // an icon or a point of an LED strip: a mouse drags it after 4 px, a finger after a 350 ms press (it may wander 10 px meanwhile; more and nothing happens,
     // the map does not pan); a release drops it; Esc or a release at the start cancels; a short tap opens the sheet; a drag on empty space pans
+    // a finger held about 500 ms on an empty spot opens the menu of the right button there; the release after it is no tap
+    let press = null;
+    function armPress(e){
+      if(press){ clearTimeout(press.timer); press = null; }
+      if(e.pointerType === 'mouse' || S.mode || ptrs.size !== 1 || lift || !EDIT() || !plan()) return;
+      const t = e.target, x = e.clientX, y = e.clientY, id = e.pointerId;
+      if(t.closest && t.closest('[data-id],[data-cluster]')) return;
+      press = {id, fired: false, timer: setTimeout(() => {
+        if(!press || press.id !== id || moved || ptrs.size !== 1) return;
+        const ev = {clientX: x, clientY: y, target: t}; press.fired = true;
+        try { if(navigator.vibrate) navigator.vibrate(25); } catch(_){}
+        openCtx(ev, ctxEntries(ev));
+      }, 500)};
+    }
     function armLift(e){
       if(S.mode || ptrs.size !== 1) return;
       const ic = e.target.closest && e.target.closest('[data-id]');
@@ -84,6 +98,7 @@
     };
     const up = e => {
       const was = ptrs.has(e.pointerId); ptrs.delete(e.pointerId); panFromRest();
+      let longp = false; if(press && press.id === e.pointerId){ clearTimeout(press.timer); longp = press.fired; press = null; }
       if(S.opDrag && S.opDrag.id === e.pointerId){ const d = S.opDrag; S.opDrag = null; if(moved) changed(); else draw(); if(!moved) openingSheet(d.o); return; }
       if(S.opDraw && S.opDraw.id === e.pointerId){                               // a stroke: an opening on the nearest wall; a tap: the one under it
         const D = S.opDraw; S.opDraw = null;
@@ -100,7 +115,7 @@
         const active = lift.active, back = Math.hypot(e.clientX - lift.x0, e.clientY - lift.y0) < 8;
         dropLift(!back);                                     // a release back at the start cancels
         if(active) return;                                   // it was a lift, not a tap
-      } if(was && !moved && ptrs.size === 0 && e.type === 'pointerup') tap(e); };
+      } if(was && !moved && !longp && ptrs.size === 0 && e.type === 'pointerup') tap(e); };
     view.addEventListener('pointerup', up); view.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); panFromRest(); S.opDraw = null; if(lift) dropLift(false); });
     view.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.15 : 1 / 1.15); }, {passive: false});
     function zoomAt(cx, cy, k){                  // from half the fitted plan to 8 times it (at most 6): a phone at 6 showed one wall

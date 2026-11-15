@@ -86,6 +86,12 @@ const $ = (root, sel) => root.querySelector(sel);
 function ptr(view, x, y){
   for(const t of ['pointerdown', 'pointerup']) view.dispatchEvent(new PointerEvent(t, {pointerId: 1, clientX: x, clientY: y, bubbles: true}));
 }
+// the card "What is here?" opens from the menu of the right button: Place a device here
+async function spot(view, x, y){
+  view.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: x, clientY: y})); await sleep(30);
+  const m = document.querySelector('[data-m="ctx"]'), d = m && [...m.querySelectorAll('div')].find(e => e.textContent === 'Place a device here');
+  if(d) d.click();
+}
 // a real press: pointerdown and pointerup go to the element and bubble (the plan's own handlers see them), and a click follows only when
 // the same element is still under the pointer (a rebuilt bar loses the click, as in a browser)
 function press(el){
@@ -209,7 +215,7 @@ function press(el){
   const rot = location.search.includes('portrait');
   const at = (fx, fy) => rot ? [r.right - fy * r.width, r.top + fx * r.height] : [r.left + r.width * fx, r.top + r.height * fy];      // the plan where it lay at the start      // a turned plan: x runs down, y runs left
   log('rot: ' + /rotate\(90deg\)/.test($(box, '[data-m="stage"]').style.transform));
-  ptr(view, ...at(0.1, 0.1)); await sleep(50);
+  await spot(view, ...at(0.1, 0.1)); await sleep(50);
   $(sheet, '[data-s="new"]').click(); await sleep(20);
   $(sheet, '[data-s="type"]').value = 'led'; $(sheet, '[data-s="name"]').value = 'strip 1'; $(sheet, '[data-s="ok"]').click(); await sleep(20);
   log('mode bar: ' + $(box, '[data-m="hint"]').textContent.slice(0, 80));
@@ -227,7 +233,7 @@ function press(el){
   press($(box, '[data-b="undo"]')); press($(box, '[data-b="done"]')); await sleep(1000);
   log('after edit: ' + JSON.stringify(mapData.items.map(i => i.path.length)) + ' puts: ' + puts.length);
   // one point is not a strip: Done does nothing
-  ptr(view, ...at(0.3, 0.55)); await sleep(50);
+  await spot(view, ...at(0.3, 0.55)); await sleep(50);
   $(sheet, '[data-s="new"]').click(); $(sheet, '[data-s="type"]').value = 'led'; $(sheet, '[data-s="name"]').value = 'two'; $(sheet, '[data-s="ok"]').click();
   ptr(view, ...at(0.3, 0.8)); press($(box, '[data-b="done"]')); await sleep(50);
   log('one point: mode still ' + ($(box, '[data-b="done"]') ? 'path' : 'closed'));
@@ -235,7 +241,7 @@ function press(el){
   log('after cancel: bar ' + (box.querySelector('[data-m="hint"]').style.display));
   // another tab saved meanwhile: this tab's new lamp still gets in, on top of the other tab's item
   mapData = {...mapData, rev: mapData.rev + 1, items: [...mapData.items, {id: 'srv1', kind: 'load', dev: '', name: 'other tab', type: 'lamp', x: 0.9, y: 0.1, room: ''}]};
-  ptr(view, ...at(0.7, 0.7)); await sleep(50);
+  await spot(view, ...at(0.7, 0.7)); await sleep(50);
   $(sheet, '[data-s="new"]').click(); $(sheet, '[data-s="type"]').value = 'lamp'; $(sheet, '[data-s="name"]').value = 'mine'; $(sheet, '[data-s="ok"]').click(); await sleep(2500);
   log('after a stale revision: ' + JSON.stringify(mapData.items.map(i => i.name).sort()));
   // a long press (400 ms) on a lamp lifts it and a release drops it there; Esc puts it back; a long press on a strip's middle point drags that point
@@ -259,8 +265,7 @@ function press(el){
   log('strip point dragged: ' + (Math.hypot(stripOf().path[1].x - p1.x, stripOf().path[1].y - p1.y) > 0.01) + ' points: ' + stripOf().path.length);
   // the live state: a fake feed; only the things whose view changed are repainted, the rest of the DOM stays the same nodes
   const place = async (id, fx, fy) => {
-    view.dispatchEvent(new PointerEvent('pointerdown', {pointerId: 1, clientX: at(fx, fy)[0], clientY: at(fx, fy)[1], bubbles: true}));
-    view.dispatchEvent(new PointerEvent('pointerup', {pointerId: 1, clientX: at(fx, fy)[0], clientY: at(fx, fy)[1], bubbles: true})); await sleep(60);
+    await spot(view, ...at(fx, fy)); await sleep(60);
     $(sheet, '[data-pick="' + id + '"]').click(); await sleep(60);
   };
   await place('sw1', 0.05, 0.95); await place('cl1', 0.15, 0.95); await place('ac1', 0.25, 0.95);
@@ -408,7 +413,7 @@ function press(el){
   $(sheet, '[data-s="lname"]').value = 'extra'; $(sheet, '[data-s="newlamp"]').click(); await sleep(1100);
   log('new lamp: ' + JSON.stringify(mapData.links.filter(l => l.dev === 'sw1').length) + ' ' + mapData.items.some(i => i.name === 'extra' && i.type === 'lamp'));
   // a strip along the bottom edge of the yard (a data-snap shape, no wall): two taps near it land exactly on it
-  ptr(view, ...atNow(0.97, 0.97)); await sleep(50);
+  await spot(view, ...atNow(0.97, 0.97)); await sleep(50);
   $(sheet, '[data-s="new"]').click(); await sleep(20);
   $(sheet, '[data-s="type"]').value = 'led'; $(sheet, '[data-s="name"]').value = 'yard edge'; $(sheet, '[data-s="ok"]').click(); await sleep(20);
   for(const p of [[0.72, 340 / 530 + 0.006], [0.9, 340 / 530 - 0.006]]){ ptr(view, ...atNow(...p)); await sleep(20); }
@@ -418,7 +423,7 @@ function press(el){
   // two lamps on one spot (a lamp with its fan): no zoom parts them, so a tap on their badge fans them out; a tap beside closes the fan
   const vr = view.getBoundingClientRect(), mid = [vr.left + vr.width * 0.3, vr.top + vr.height * 0.35];             // a free spot in sight, whatever the zoom
   for(const [n, dx] of [['twin a', 0], ['twin b', 90]]){
-    ptr(view, mid[0] + dx, mid[1]); await sleep(50);
+    await spot(view, mid[0] + dx, mid[1]); await sleep(50);
     $(sheet, '[data-s="new"]').click(); $(sheet, '[data-s="type"]').value = 'lamp'; $(sheet, '[data-s="name"]').value = n; $(sheet, '[data-s="ok"]').click(); await sleep(1100);
   }
   const tw = n => mapData.items.find(i => i.name === n), twIcon = n => box.querySelector('[data-id="' + tw(n).id + '"]');
@@ -433,7 +438,7 @@ function press(el){
   // a room's name never lies under an icon or a badge: put two lamps (a badge) on a room's label, its name moves off them
   const gl = () => [...box.querySelectorAll('svg text[data-z]')].find(t => t.style.display !== 'none' && t.textContent === 'Beta');
   { const [gx, gy] = centre(gl());
-    for(const [n, dx] of [['on label a', 0], ['on label b', 90]]){ ptr(view, gx + dx + 200, gy); await sleep(50);
+    for(const [n, dx] of [['on label a', 0], ['on label b', 90]]){ await spot(view, gx + dx + 200, gy); await sleep(50);
       $(sheet, '[data-s="new"]').click(); $(sheet, '[data-s="type"]').value = 'lamp'; $(sheet, '[data-s="name"]').value = n; $(sheet, '[data-s="ok"]').click(); await sleep(1100); }
     for(const n of ['on label a', 'on label b']){ const [ix, iy] = centre(twIcon(n)); await drag(twIcon(n), gx - ix, gy - iy, false); } }
   const ov = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;

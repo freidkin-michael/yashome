@@ -45,10 +45,10 @@
         return;
       }
       if(icon){ itemSheet(data.items.find(i => i.id === icon.dataset.id)); return; }
-      if(!plan() || !EDIT()) return;
+      if(!plan() || !EDIT()){ closeSheet(); closeCtx(); return; }
       const lz = labelHit(e); if(lz){ zoneSheet(lz); return; }
       const wh = hitWall(e); if(wh && wh.op){ openingSheet(wh.op); return; }      // a door or a window: its own card, in any mode
-      spotSheet(at);
+      closeSheet(); closeCtx();                                                  // an empty spot: a tap only closes (the card is in the right-button menu)
     }
     const tapMark = Object.assign(document.createElement('div'), {className: 'map-tapmark'});      // the point a popover belongs to
     tapMark.style.cssText = 'display:none;position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid #ffb020;border-radius:50%;pointer-events:none;z-index:49';
