@@ -30,6 +30,15 @@ things and nothing else.
   option. Host keys: `.helper/hosts_known_hosts`, kept the first time, refused when they change
 - `POST /v1/hosts/scan {"net", "user"}` - a private IPv4 net of at most a /22: every address with port 22 open, checked as above
 - `POST /v1/hosts/forget {"host"}` - its kept host key goes (after a reinstall)
+- `POST /v1/hosts/enroll {"host", "user", "password"}` - a reinstalled computer (plug-in computers): a private LAN IPv4
+  address only, 5 tries per address in 10 minutes; its old host key goes, a login with the password (askpass FIFO, never
+  argv or env), the deploy key's public half once in that user's authorized_keys, `/etc/sudoers.d/yashome-<user>`
+  checked with `visudo -cf` before it is moved into place (`sudo -S` once, the password inside the script on stdin), a
+  check with the key and `sudo -n true`, the hello responder. `{ok, steps: [{step, ok, detail}]}`; a failing step takes
+  off what it added (a sudoers file of that name it replaced is kept as a dot file until the end and comes back). The password is kept nowhere
+- `POST /v1/hosts/serial-group {"host", "user", "radios": [names in /dev/serial/by-id]}` - after an enroll with a Thread
+  radio there: that user joins the group owning each device (usually dialout; never root), with the deploy key and
+  `sudo -n`. `{state: added|same|root|nogroup|failed, devices: [{name, group}], groups}`
 - `POST /v1/hosts/run {"host", "user", "wsl"?, "role", "action", "args"}`, `GET /v1/hosts/runs` - a role installed on or removed
   from a computer, in the background (one run per computer, its log kept): the script of `ROLE_SCRIPTS` from this
   checkout goes to `sudo -n sh -s -- <args>` there (as root: `sh -s`; under `timeout(1)` where the host has one, else the

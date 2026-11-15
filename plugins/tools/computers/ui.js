@@ -24,8 +24,30 @@
       <select data-baud="${esc(c.id)}">${[115200, 460800, 1000000].map(b => `<option${b === c.radios[0].baud ? ' selected' : ''}>${b}</option>`).join('')}</select>`
     : `<span class="bindcaption">${esc(i18n('no radio found: plug it in and check again'))}</span><button class="dlg-btn" data-check>${esc(i18n('Check again'))}</button>`;
 
+  // a reinstalled computer: its user and password once; the house sets up its own access there step by step
+  const STEPS = {hostkey: 'New host key', login: 'Log in with the password', key: 'The house\'s key', sudo: 'sudo without a password',
+                 verify: 'Check with the key', hello: 'Hello responder', undo: 'Undone', add: 'On the list',
+                 group: 'Access to the serial port', thread: 'Thread border router'};
+  // two short fields (no browser save prompt: no form, autocomplete off); the card adds its own button.
+  // Show/Hide only flips the field's type on this page; every draw makes it a masked field again
+  const credFields = user => `<input class="pc-user" placeholder="${esc(i18n('User'))}" value="${esc(user || '')}" maxlength="32" autocomplete="off" spellcheck="false" style="width:150px" data-autosave>
+      <input class="pc-pass" type="password" placeholder="${esc(i18n('Password'))}" maxlength="256" autocomplete="off" data-lpignore="true" style="width:150px" data-autosave>
+      <button type="button" class="dlg-btn" data-show style="white-space:nowrap">${esc(i18n('Show'))}</button>`;
+  const masked = f => { f.type = 'password'; const s = f.parentElement.querySelector('[data-show]'); if(s) s.textContent = i18n('Show'); };
+  // a card kept under a host name: the address is typed here (the setup takes an IPv4 address only)
+  const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+  const enrollForm = (user, host) => `<div class="row" data-enroll-box style="flex-wrap:nowrap;gap:8px;margin-top:6px;flex-basis:100%">
+      ${IPV4.test(host || '') ? '' : `<input class="pc-ehost" placeholder="${esc(i18n('address'))}" value="${esc(host || '')}" style="width:130px">`}
+      ${credFields(user)}
+      <button class="dlg-btn" data-enroll data-host="${esc(IPV4.test(host || '') ? host : '')}">${esc(i18n('Connect and set up access'))}</button></div>`;
+  // a note step (the serial port, the Thread offer) does not decide the result: grey when it is not done
+  const enrollSteps = r => r ? `<div class="pc-enroll-res" style="${CARD};margin-top:6px"><div class="row"><span class="rlabel"><b>${esc(i18n(r.ok ? 'Access set up' : 'Access not set up'))}</b> ${esc(r.host)}</span>
+      <span class="rval"><button class="dlg-btn" data-enroll-off>${esc(i18n('Close'))}</button></span></div>${(r.steps || []).map(s =>
+      `<div class="bindcaption" style="color:${s.ok ? 'var(--ok)' : s.note ? 'inherit' : 'var(--bad)'}">${String.fromCharCode(s.ok ? 0x2713 : s.note ? 0x2022 : 0x2717)} ${esc(i18n(STEPS[s.step] || s.step))}${
+        s.detail ? ': ' + esc(i18n(s.detail, ...(s.args || []).map(a => i18n(String(a))))) : ''}</div>`).join('')}</div>` : '';
+
   const page = box => {
-    let alive = true, timer = null, renaming = null, adding = false, busy = '', open = null;
+    let alive = true, timer = null, renaming = null, adding = false, busy = '', open = null, enrolled = null, prefill = '';
     const gone = () => !box.isConnected;
     const stop = () => { alive = false; clearInterval(timer); };
     const draw = async v => {
@@ -100,13 +122,15 @@
             <span class="rval" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${offer}
               <select data-tv="${esc(c.id)}"><option value="">${esc(i18n('no TV'))}</option>${c.tv && !tv ? `<option value="${esc(c.tv)}" selected>${esc(c.tv)}</option>` : ''}${v.tvs.map(t => `<option value="${esc(t.id)}"${t.id === c.tv ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
               ${tv ? `<select data-input="${esc(c.id)}"><option value="">${esc(i18n('input?'))}</option>${inputs.map(i => `<option${i === c.input ? ' selected' : ''}>${esc(i)}</option>`).join('')}</select>` : ''}</span></div>
+          ${!ok && st.ts && !c.wsl ? enrollForm(c.user || v.user, c.host) : ''}
           ${roles(c)}
           ${line || st.error ? `<div class="bindcaption" style="margin-top:8px">${
             esc([line, st.ts ? i18n('checked {0}', Home.ago(Date.now() / 1000 - st.ts)) : '', st.error || ''].filter(Boolean).join(' \u00b7 '))}</div>` : ''}</section>`;
       };
       const found = v.found.map(f => `<div class="row" style="${CARD};flex-wrap:wrap;gap:8px;${f.ok ? 'border-color:var(--on)' : 'opacity:.7'}">
           <span class="rlabel"><b>${esc(f.hostname || f.host)}</b>${f.ok ? '' : `<br><span class="bindcaption">${esc(why(f.error))}</span>`}</span>
-          ${f.ok ? `<button class="dlg-btn primary" data-addfound="${esc(f.host)}" data-name="${esc(f.hostname || '')}">${esc(i18n('Add'))}</button>` : ''}</div>`).join('');
+          ${f.ok ? `<button class="dlg-btn primary" data-addfound="${esc(f.host)}" data-name="${esc(f.hostname || '')}">${esc(i18n('Add'))}</button>`
+            : `<button class="dlg-btn" data-setup="${esc(f.host)}">${esc(i18n('Set up access'))}</button>`}</div>`).join('');
       box.innerHTML = `
         ${v.user ? '' : `<div class="bindcaption" style="color:var(--bad);margin-bottom:8px">${esc(i18n('The house does not know which user to log in to its computers as: whoever set up the house sets it (see Advanced).'))}</div>`}
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 8px">
@@ -114,11 +138,13 @@
           <button class="dlg-btn" data-check ${busy ? 'disabled' : ''}>${esc(busy === 'check' ? i18n('Checking...') : i18n('Check again'))}</button>
           <button class="dlg-btn" data-adding>${esc(i18n('+ Add by address'))}</button>
           <span class="bindcaption">${esc(v.scan.ts ? i18n('searched {0}', Home.ago(Date.now() / 1000 - v.scan.ts)) : '')}</span></div>
-        ${adding ? `<div class="row" style="${CARD};flex-wrap:wrap;gap:8px"><input class="pc-host" placeholder="${esc(i18n('address or host name'))}" style="width:180px" data-autosave>
-            <input class="pc-newname" placeholder="${esc(i18n('name (optional)'))}" maxlength="40" style="flex:1;min-width:120px" data-autosave>
-            <button class="dlg-btn primary" data-add>${esc(i18n('Add'))}</button><button class="dlg-btn" data-adding-off>${esc(i18n('Cancel'))}</button>
-            <details style="flex-basis:100%"><summary class="bindcaption">${esc(i18n('Advanced'))}</summary>
+        ${adding ? `<div style="${CARD}"><div class="row pc-addrow" data-enroll-box style="flex-wrap:nowrap;gap:8px;justify-content:flex-start">
+            <input class="pc-host" placeholder="${esc(i18n('address or host name'))}" value="${esc(prefill)}" style="width:170px" data-autosave>
+            ${credFields(v.user)}
+            <button class="dlg-btn primary" data-add>${esc(i18n('Add'))}</button><button class="dlg-btn" data-adding-off>${esc(i18n('Cancel'))}</button></div>
+            <details style="margin-top:6px"><summary class="bindcaption">${esc(i18n('Advanced'))}</summary>
               <input class="pc-wsl" placeholder="${esc(i18n('Windows: WSL distribution/user'))}" maxlength="80" style="width:220px" data-autosave></details></div>` : ''}
+        ${enrollSteps(enrolled)}
         ${v.computers.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:8px">${v.computers.map(card).join('')}</div>`
           : `<div class="bindcaption">${esc(i18n('No computers yet: press "Search the network".'))}</div>`}
         ${found ? `<div class="bindcaption" style="margin-top:14px">${esc(i18n('Found on the network, not on the list:'))}</div>${found}` : ''}
@@ -134,14 +160,40 @@
       });
       act('[data-scan]', async () => { busy = 'scan'; draw(v); try { return await send('POST', '/api/computers/scan'); } finally { busy = ''; } });
       act('[data-check]', async () => { busy = 'check'; draw(v); try { return await send('POST', '/api/computers/check'); } finally { busy = ''; } });
-      act('[data-adding]', async () => { adding = true; return v; });
-      act('[data-adding-off]', async () => { adding = false; return v; });
-      act('[data-add]', async () => {
-        const host = box.querySelector('.pc-host').value.trim();
+      act('[data-adding]', async () => { adding = true; prefill = ''; return v; });
+      act('[data-adding-off]', async () => { adding = false; prefill = ''; return v; });
+      act('[data-setup]', async b => { adding = true; prefill = b.dataset.setup; enrolled = null; return v; });
+      // one button: with a password the house logs in once and sets up its own access there, without one it only adds
+      const enroll = async (b, host) => {
+        const f = b.closest('[data-enroll-box]'), pass = f.querySelector('.pc-pass'), user = f.querySelector('.pc-user').value.trim();
         if(!host) throw new Error(i18n('Give its address'));
-        const r = await send('POST', '/api/computers', {host, name: box.querySelector('.pc-newname').value, wsl: box.querySelector('.pc-wsl').value.trim()});
-        adding = false; Home.toast(i18n('Added')); return r;
+        if(!user || !pass.value){ pass.value = ''; masked(pass); throw new Error(i18n('Give the user and the password')); }
+        const body = {host, user, password: pass.value};
+        pass.value = ''; masked(pass);                              // the field never keeps it, and is masked again
+        b.textContent = i18n('Setting up...'); busy = 'enroll';
+        let r;
+        try { r = await send('POST', '/api/computers/enroll', body); } finally { body.password = ''; busy = ''; }
+        enrolled = r.enroll;
+        if(r.enroll && r.enroll.ok){ adding = false; prefill = ''; open = r.enroll.cid || open; Home.toast(i18n('Access set up')); }
+        return r;
+      };
+      act('[data-add]', async b => {
+        const host = box.querySelector('.pc-host').value.trim(), wsl = box.querySelector('.pc-wsl').value.trim();
+        if(!host) throw new Error(i18n('Give its address'));
+        if(box.querySelector('.pc-addrow .pc-pass').value && !wsl) return enroll(b, host);
+        const r = await send('POST', '/api/computers', {host, wsl, user: box.querySelector('.pc-addrow .pc-user').value.trim()});
+        adding = false; prefill = ''; Home.toast(i18n('Added')); return r;
       });
+      act('[data-enroll]', async b => {
+        const h = b.closest('[data-enroll-box]').querySelector('.pc-ehost');
+        return enroll(b, b.dataset.host || (h ? h.value.trim() : ''));
+      });
+      box.querySelectorAll('[data-show]').forEach(b => b.onclick = () => {      // no redraw: the typed password stays
+        const f = b.parentElement.querySelector('.pc-pass');
+        if(f.type === 'password'){ f.type = 'text'; b.textContent = i18n('Hide'); } else masked(f);
+        f.focus();
+      });
+      act('[data-enroll-off]', async () => { enrolled = null; return v; });
       act('[data-addfound]', async b => { const r = await send('POST', '/api/computers', {host: b.dataset.addfound, name: b.dataset.name}); Home.toast(i18n('Added')); return r; });
       act('[data-rename]', async b => { renaming = b.dataset.rename; return v; });
       act('[data-rename-off]', async () => { renaming = null; return v; });
@@ -193,7 +245,10 @@
       box.querySelectorAll('[data-input]').forEach(s => s.onchange = async () => {
         try { draw(await send('PATCH', '/api/computers/' + encodeURIComponent(s.dataset.input), {input: s.value})); } catch(e){ Home.toast(e.message || String(e)); draw(); }
       });
-      box.querySelectorAll('.pc-name,.pc-host,.pc-newname,.pc-wsl').forEach(f => f.onkeydown = e => {
+      box.querySelectorAll('.pc-user,.pc-pass').forEach(f => f.onkeydown = e => {
+        if(e.key === 'Enter'){ const b = f.closest('[data-enroll-box]').querySelector('[data-enroll],[data-add]'); if(b) b.click(); }
+      });
+      box.querySelectorAll('.pc-name,.pc-host,.pc-wsl').forEach(f => f.onkeydown = e => {
         if(e.key === 'Enter'){ const b = f.parentElement.querySelector('.primary'); if(b) b.click(); }
         if(e.key === 'Escape'){ const b = f.parentElement.querySelector('[data-rename-off],[data-adding-off]'); if(b) b.click(); }
       });
@@ -205,6 +260,7 @@
       if(gone()){ stop(); return; }
       const running = !!box.querySelector('[data-running]');
       if(!running && ++tick % 10) return;
+      if([...box.querySelectorAll('.pc-pass')].some(f => f.value)) return;     // a password being typed: not wiped by a redraw
       if(!alive || busy || renaming || adding || box.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;
       draw();
     }, 3000);
@@ -252,5 +308,13 @@
   HomePlugins.register({
     settings: [{subject: 'computers', title: 'Computers', needs: ['GET /api/computers'], render: page},
                {subject: 'computers', title: 'Servers', needs: ['GET /api/computers'], render: servers}],
+  help: [
+    {id: 'computers.user', screen: 'settings:computers', sel: '.pc-user', title: 'User', text: 'The user of that computer the house logs in as, the one you log in with there. Small letters, digits, _ and -.'},
+    {id: 'computers.pass', screen: 'settings:computers', sel: '.pc-pass', title: 'Password', text: 'That user\'s password, used once to set up the house\'s access and then forgotten: it is not kept anywhere.'},
+    {id: 'computers.show', screen: 'settings:computers', sel: '[data-show]', title: 'Show', text: 'Shows the typed password as plain text to check it; Hide masks it again. It is masked again after each try, and this choice is kept nowhere.'},
+    {id: 'computers.enroll', screen: 'settings:computers', sel: '[data-enroll]', title: 'Connect and set up access', text: 'For a computer the house cannot log in to (reinstalled): it takes its new host key, puts the house\'s key and sudo without a password there for this user, checks them and adds the computer. Each step shows here; a failed one takes back what it added.'},
+    {id: 'computers.addrow', screen: 'settings:computers', sel: '[data-add]', title: 'Add', text: 'With the user and the password filled in, the house logs in once, sets up its key, sudo without a password, the new host key and the hello responder there, then adds the computer; each step shows below. Without a password it only adds a computer the house can log in to already.'},
+    {id: 'computers.setup', screen: 'settings:computers', sel: '[data-setup]', title: 'Set up access', text: 'The address of a computer the scan found that the house cannot log in to yet: opens Add by address with it, where its user and password set up the house\'s access.'},
+  ],
   });
 })();

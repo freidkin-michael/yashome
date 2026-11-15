@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Computers: a reinstalled computer is taken in with its user and password ("Connect and set up access" in Add by
+  address and on a card the house cannot log in to): the helper takes its new host key, puts the house's key and
+  passwordless sudo (checked with visudo) for that user there, checks them, installs the hello responder and adds it;
+  each step shows, a failed one takes back what it added, the password is kept nowhere. The Add row is now [address] [User] [Password] [Add] [Cancel] (no name
+  field), a found computer the house cannot log in to has "Set up access"; with a Thread radio there the user joins
+  the group of its serial device and the result says whether the Thread border router is ready to install.
+
 - This screen: Settings -> This screen picks the start tab or room, and can keep an own set of favourites (kept on
   this screen only; until the first change the house set shows; Reset returns to it).
 

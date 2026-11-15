@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -856,6 +857,355 @@ def post_hosts_forget(cfg, body):
     return 200, {"host": host}
 
 
+# ---- a reinstalled computer taken in with its user and password (plug-in computers, "Connect and set up access") ----
+ENROLL_TRIES = 5                     # per address in ENROLL_WINDOW_S
+ENROLL_WINDOW_S = 600
+ENROLL_SSH_S = 60                    # one ssh login of the setup
+PASSWORD_MAX = 256
+LAN_NETS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"))
+PUBKEY_RE = re.compile(r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com) ([A-Za-z0-9+/]+={0,3})(?: .*)?$")
+_enroll_tries = {}                   # host -> the times of its tries
+_enroll_lock = threading.Lock()
+
+
+def lan_arg(value):
+    """Only an IPv4 address of a private LAN (RFC 1918) or a link-local one: never a name, never a public address."""
+    host = str(value or "").strip()
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        raise HttpError(400, "host: an IPv4 address of the house's network (10.x, 172.16-31.x, 192.168.x, 169.254.x)")
+    if ip.version != 4 or not any(ip in n for n in LAN_NETS):
+        raise HttpError(400, "host: an IPv4 address of the house's network (10.x, 172.16-31.x, 192.168.x, 169.254.x)")
+    return str(ip)
+
+
+def password_arg(value):
+    """The password: kept in memory for this one request only; its value never goes into a message."""
+    pw = value if isinstance(value, str) else ""
+    if not pw or len(pw) > PASSWORD_MAX or any(ch in pw for ch in "\x00\r\n") or not _utf8(pw):
+        raise HttpError(400, f"password: 1-{PASSWORD_MAX} characters on one line")
+    return pw
+
+
+def _utf8(text):
+    """The text can go to a pipe as UTF-8 (a lone surrogate cannot)."""
+    try:
+        text.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def enroll_try(host, now=None):
+    """One more try at this address; the sixth in ten minutes is refused."""
+    now = time.time() if now is None else now
+    with _enroll_lock:
+        seen = [t for t in _enroll_tries.get(host, []) if now - t < ENROLL_WINDOW_S]
+        if len(seen) >= ENROLL_TRIES:
+            wait = int(ENROLL_WINDOW_S - (now - seen[0])) // 60 + 1
+            raise HttpError(429, f"too many tries for this address: try again in {wait} min")
+        _enroll_tries[host] = seen + [now]
+
+
+def sh_quote(s):
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def public_key():
+    """'type base64' of the house's key: its .pub, else made from the private key here (which never leaves the helper)."""
+    key = os.path.join(SSH_KEYS, "id")
+    text = read_text(key + ".pub").strip()
+    if not text:
+        r = subprocess.run(["ssh-keygen", "-y", "-f", key], capture_output=True, text=True, timeout=10, check=False)
+        text = r.stdout.strip() if r.returncode == 0 else ""
+    m = PUBKEY_RE.match(text.splitlines()[0] if text else "")
+    if not m:
+        raise HttpError(409, "the house's public key cannot be read (YASHOME_SSH_DIR/id.pub)")
+    return f"{m.group(1)} {m.group(2)}"
+
+
+def _scrub(text, password):
+    return (text or "").replace(password, "***") if password else (text or "")
+
+
+def password_ssh(cfg, host, user, script, password, timeout=ENROLL_SSH_S):
+    """One login with the password, script on its stdin. ssh asks a fixed askpass that reads a FIFO in a private folder; a
+    thread writes the password into it: never in argv, in an environment or in a file.
+    -> (rc, raw stdout for the markers only, stderr without the password) or None."""
+    if not (_utf8(password) and _utf8(script)):          # a failed login, never an exception that carries the script
+        return 255, "", "Permission denied: the password is not valid text"
+    d = tempfile.mkdtemp(prefix="yashome-pw-")
+    fifo, ask = os.path.join(d, "pw"), os.path.join(d, "askpass")
+    os.mkfifo(fifo, 0o600)
+    with open(ask, "w", encoding="utf-8") as f:
+        # one line per prompt: a second write that raced into the same open pipe is dropped, never appended
+        f.write(f"#!/bin/sh\nIFS= read -r p < '{fifo}'\nprintf '%s\\n' \"$p\"\n")
+    os.chmod(ask, 0o700)
+    stop = threading.Event()
+
+    def feed():                       # a password prompt and a keyboard-interactive one may both ask
+        for _ in range(3):
+            try:
+                with open(fifo, "w", encoding="utf-8") as w:
+                    if stop.is_set():
+                        return
+                    w.write(password + "\n")
+            except OSError:
+                return
+    t = threading.Thread(target=feed, daemon=True)
+    t.start()
+    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "HOME": os.environ.get("HOME") or "/tmp",
+           "SSH_ASKPASS": ask, "SSH_ASKPASS_REQUIRE": "force", "DISPLAY": "none"}
+    cmd = ["ssh", "-T", "-o", "BatchMode=no", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new",
+           "-o", "UserKnownHostsFile=" + hosts_known(cfg), "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1",
+           "-o", "PreferredAuthentications=password,keyboard-interactive", "-l", user, host, "sh -s"]
+    try:
+        r = subprocess.run(cmd, input=script, capture_output=True, text=True, errors="replace", timeout=timeout,
+                           env=env, start_new_session=True, check=False)
+        # stdout stays raw: only its markers are read (a password like "r" or "added" scrubbed out would break
+        # them) and it is never shown; stderr is what a failed step shows, so the password goes from it
+        out = (r.returncode, r.stdout, _scrub(r.stderr, password))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        out = None
+    finally:
+        stop.set()
+        for _ in range(4):            # a feeder still waiting for a reader gets one that goes at once
+            if not t.is_alive():
+                break
+            try:
+                os.close(os.open(fifo, os.O_RDONLY | os.O_NONBLOCK))
+            except OSError:
+                pass
+            t.join(0.2)
+        shutil.rmtree(d, ignore_errors=True)
+    return out
+
+
+def key_ssh(cfg, host, user, shell, script="", timeout=ENROLL_SSH_S):
+    """A login with the house's key and the kept host key only (as the role runs)."""
+    cmd = ["ssh", "-i", os.path.join(SSH_KEYS, "id"), "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+           "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + hosts_known(cfg), "-o", "IdentitiesOnly=yes",
+           "-l", user, host, shell]
+    try:
+        r = subprocess.run(cmd, input=script, capture_output=True, text=True, errors="replace", timeout=timeout, check=False)
+        return r.returncode, r.stdout, r.stderr
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _login_why(res):
+    if res is None:
+        return "no answer"
+    err = res[2].lower()
+    return ("the user or the password is wrong" if "permission denied" in err
+            else "no ssh there: turn on remote login (openssh-server)" if "connection refused" in err
+            else "not reachable" if "timed out" in err or "no route" in err or "unreachable" in err
+            else "its host key changed" if "identification has changed" in err
+            else (res[2].strip().splitlines() or ["ssh failed"])[-1][:120])
+
+
+def _state(res):
+    return next((ln[6:].strip() for ln in (res[1] if res else "").splitlines() if ln.startswith("state=")), "")
+
+
+def key_script(pub):
+    """As that user: its ~/.ssh (700) and authorized_keys (600) with the house's public key once."""
+    return ("set -u\numask 077\nK=" + sh_quote(pub) + "\n"
+            'mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" || exit 4\n'
+            'A="$HOME/.ssh/authorized_keys"\n'
+            'touch "$A" && chmod 600 "$A" || exit 4\n'
+            'if grep -qF "$K" "$A"; then echo state=same; exit 0; fi\n'
+            'if [ -s "$A" ] && [ -n "$(tail -c 1 "$A")" ]; then echo >> "$A" || exit 4; fi\n'
+            'printf "%s\\n" "$K yashome-house" >> "$A" || exit 4\n'
+            "echo state=added\n")
+
+
+def sudoers_inner(user):
+    """What runs as root: the one line for this user in a new file, checked by visudo -cf before it goes into place; the
+    whole set checked again after, and our file out when that fails (sudo is never left broken). A file it replaced stays
+    as the dot file .old (sudo skips names with a dot) until the setup ends: put back if a later step fails, else removed.
+    No single quote here."""
+    return ("set -u\nD=/etc/sudoers.d\n"
+            f'F="$D/yashome-{user}"\nL="{user} ALL=(ALL) NOPASSWD:ALL"\n'
+            'if [ -f "$F" ] && [ "$(cat "$F")" = "$L" ]; then echo state=same; exit 0; fi\n'
+            "command -v visudo >/dev/null 2>&1 || { echo state=novisudo; exit 7; }\n"
+            'mkdir -p "$D" || exit 4\n'
+            f'T="$D/.yashome-{user}.new"\nO="$D/.yashome-{user}.old"\n'
+            'W=created\nrm -f "$O"\nif [ -e "$F" ]; then W=replaced; cp -p "$F" "$O" || exit 4; fi\n'
+            'rm -f "$T"\ntrap "rm -f $T" EXIT\n'
+            '(umask 0337; printf "%s\\n" "$L" > "$T") || exit 4\n'
+            'chmod 0440 "$T" || exit 4\n'
+            'if ! visudo -cf "$T" >/dev/null 2>&1; then rm -f "$O"; echo state=refused; exit 5; fi\n'
+            'mv -f "$T" "$F" || exit 4\n'
+            'if ! visudo -c >/dev/null 2>&1; then if [ "$W" = replaced ]; then mv -f "$O" "$F"; else rm -f "$F"; fi; echo state=broken; exit 6; fi\n'
+            'echo "state=$W"\n')
+
+
+def sudo_script(user, password):
+    inner = sudoers_inner(user)
+    if "'" in inner:
+        raise HttpError(400, "user: a Linux user name")
+    return ("PW=" + sh_quote(password) + "\n"
+            'if [ "$(id -u)" = 0 ]; then echo state=root; exit 0; fi\n'
+            "command -v sudo >/dev/null 2>&1 || { echo state=nosudo; exit 8; }\n"
+            "printf '%s\\n' \"$PW\" | sudo -S -p '' sh -c '" + inner + "'\n")
+
+
+def undo_script(user, password, pub, key_added, sudo_done):
+    """A failed setup: the key line and the sudoers file it added go again, a sudoers file it replaced comes back
+    (the computer as it was). sudo_done: created, replaced, unknown (no answer: a kept .old comes back, else the
+    file goes only when it holds just the house's line) or None."""
+    s = "PW=" + sh_quote(password) + "\nK=" + sh_quote(pub) + "\n"
+    if key_added:
+        s += ('A="$HOME/.ssh/authorized_keys"\n'
+              'if [ -f "$A" ]; then grep -vF "$K" "$A" > "$A.yashome-new"; cat "$A.yashome-new" > "$A"; rm -f "$A.yashome-new"; fi\n')
+    f, o = f"/etc/sudoers.d/yashome-{user}", f"/etc/sudoers.d/.yashome-{user}.old"
+    if sudo_done == "created":
+        s += f"printf '%s\\n' \"$PW\" | sudo -S -p '' rm -f {f} || exit 9\n"
+    elif sudo_done == "replaced":
+        s += f"printf '%s\\n' \"$PW\" | sudo -S -p '' mv -f {o} {f} || exit 9\n"
+    elif sudo_done == "unknown":
+        s += (f"printf '%s\\n' \"$PW\" | sudo -S -p '' sh -c 'if [ -f {o} ]; then mv -f {o} {f}; "
+              f"elif [ -f {f} ] && [ \"$(cat {f})\" = \"{user} ALL=(ALL) NOPASSWD:ALL\" ]; then rm -f {f}; fi' || exit 9\n")
+    return s + "echo state=undone\n"
+
+
+SUDO_WHY = {"refused": "visudo refused the line: nothing changed", "broken": "the sudo settings there do not pass visudo: nothing changed",
+            "novisudo": "no visudo there: nothing changed", "nosudo": "no sudo there (install the sudo package)"}
+
+
+def _sudo_why(res):
+    if res is None:
+        return "no answer"
+    st, err = _state(res), res[2].lower()
+    if st in SUDO_WHY:
+        return SUDO_WHY[st]
+    return ("sudo refused the password" if "incorrect password" in err or "sorry, try again" in err
+            else "this user may not use sudo (not in the sudo group)" if "sudoers" in err or "not allowed" in err or "may not run" in err
+            else "sudo needs a terminal there" if "tty" in err
+            else (res[2].strip().splitlines() or ["sudo failed"])[-1][:120])
+
+
+def post_hosts_enroll(cfg, body):
+    """A reinstalled computer, step by step: its new host key; a login with the password; the house's public key in that
+    user's authorized_keys; sudo without a password for that user only; a check with the key; the hello responder.
+    A failing step ends it and what it added goes again. The password is used for this request only."""
+    host, user = lan_arg(body.get("host")), user_arg(body.get("user"))
+    password = password_arg(body.get("password"))
+    enroll_try(host)
+    if not os.path.isfile(os.path.join(SSH_KEYS, "id")):
+        raise HttpError(409, "the house has no ssh key (YASHOME_SSH_DIR)")
+    pub = public_key()
+    steps = []
+
+    def step(name, ok, detail="", args=None):
+        steps.append({"step": name, "ok": bool(ok), "detail": detail, **({"args": args} if args else {})})
+        return ok
+
+    def end(ok):
+        return 200, {"host": host, "user": user, "ok": ok, "steps": steps}
+
+    os.makedirs(helper_dir(cfg), exist_ok=True)
+    known = hosts_known(cfg)
+    had = False
+    if os.path.isfile(known):
+        r = run(["ssh-keygen", "-R", host, "-f", known], cfg)
+        had = bool(r and r.returncode == 0 and "found" in (r.stdout + r.stderr).lower())
+    step("hostkey", True, "the old key removed" if had else "not known before")
+    res = password_ssh(cfg, host, user, "echo yashome-login\n", password)
+    if not step("login", res is not None and res[0] == 0 and "yashome-login" in res[1], "" if res and res[0] == 0 else _login_why(res)):
+        return end(False)
+    fp = run(["ssh-keygen", "-l", "-F", host, "-f", known], cfg)
+    fp = next((ln for ln in (fp.stdout if fp else "").splitlines() if "SHA256:" in ln), "")
+    if fp:                                         # the fingerprint as a template argument: the words stay translatable
+        steps[0]["detail"] += "; {0}"
+        steps[0]["args"] = [fp.split(" ", 2)[-1][:120]]
+    res = password_ssh(cfg, host, user, key_script(pub), password)
+    added = _state(res) == "added"
+    if not step("key", res is not None and res[0] == 0 and _state(res) in ("added", "same"),
+                {"added": "added", "same": "there already"}.get(_state(res), _login_why(res) if res is None or res[0] == 255 else "authorized_keys could not be written")):
+        return end(False)
+
+    def undo(created):
+        if not (added or created):
+            return
+        u = password_ssh(cfg, host, user, undo_script(user, password, pub, added, created), password)
+        step("undo", u is not None and _state(u) == "undone", "what this setup added was taken off" if u and _state(u) == "undone" else _login_why(u))
+    res = password_ssh(cfg, host, user, sudo_script(user, password), password)
+    st = _state(res)
+    if not step("sudo", res is not None and res[0] == 0 and st in ("created", "replaced", "same", "root"),
+                {"created": f"/etc/sudoers.d/yashome-{user}", "replaced": "{0} (written anew)",
+                 "same": "there already", "root": "root: no sudo needed"}.get(st) or _sudo_why(res),
+                [f"/etc/sudoers.d/yashome-{user}"] if st == "replaced" else None):
+        undo("unknown" if res is None else None)    # no answer: it may have gone in
+        return end(False)
+    created = st if st in ("created", "replaced") else None
+    res = key_ssh(cfg, host, user, priv("true"))
+    if not step("verify", res is not None and res[0] == 0, "the key logs in, sudo asks no password" if res and res[0] == 0
+                else "the house's key is still refused" if res and res[0] == 255 and "permission denied" in res[2].lower()
+                else _login_why(res) if res is None or res[0] == 255 else "sudo still asks for a password"):
+        undo(created)
+        return end(False)
+    try:
+        with open(os.path.join(cfg.dir, HELLO_SCRIPT), encoding="utf-8") as f:
+            res = key_ssh(cfg, host, user, priv("sh -s", 120), f.read(), timeout=150)
+        ok = step("hello", res is not None and res[0] == 0,
+                  "installed" if res and res[0] == 0 else ((res[1] + res[2]).strip().splitlines() or ["failed"])[-1][:120] if res else "no answer")
+    except OSError:
+        ok = step("hello", False, "{0} is not in this checkout", [HELLO_SCRIPT])
+    if not ok:
+        undo(created)
+    elif created == "replaced":                    # done: the old file it kept for an undo goes (sudo skipped it)
+        key_ssh(cfg, host, user, priv("sh -s", 30), f"rm -f /etc/sudoers.d/.yashome-{user}.old\n", timeout=60)
+    return end(bool(ok))
+
+
+SERIAL_GROUP_MAX = 8
+
+
+def serial_group_script(user, names):
+    """As root there: the group owning each serial device (/dev/serial/by-id/<name>); the user added to each one it is not
+    in yet (never the root group). One line per device: dev=<name>|<group>, then state=added|same|root."""
+    s = "set -u\nU=" + sh_quote(user) + "\nA=\nN=\n"
+    s += 'if [ "$U" = root ]; then echo state=root; exit 0; fi\n'
+    for n in names:
+        s += ("D=" + sh_quote("/dev/serial/by-id/" + n) + "\n"
+              'if [ -e "$D" ]; then G=$(stat -c %G "$(readlink -f "$D")" 2>/dev/null); else G=; fi\n'
+              "echo \"dev=" + n + "|$G\"\n"
+              'case "$G" in ""|root|UNKNOWN) ;; *) if id -nG "$U" | tr " " "\\n" | grep -qx "$G"; then N=1; '
+              'else if command -v usermod >/dev/null 2>&1; then usermod -aG "$G" "$U" || exit 5; '
+              'elif command -v adduser >/dev/null 2>&1; then adduser "$U" "$G" >/dev/null || exit 5; '
+              'else echo state=nousermod; exit 6; fi; A=1; fi ;; esac\n')
+    return s + 'if [ -n "$A" ]; then echo state=added; elif [ -n "$N" ]; then echo state=same; else echo state=nogroup; fi\n'
+
+
+def post_hosts_serial_group(cfg, body):
+    """The user the house logs in as may open the computer's serial devices (a Thread radio): added to the group that owns
+    them (usually dialout). With the house's key and sudo -n. -> {state, devices: [{name, group}], groups, error?}."""
+    host, user = lan_arg(body.get("host")), user_arg(body.get("user"))
+    names = body.get("radios")
+    if not isinstance(names, list) or not 1 <= len(names) <= SERIAL_GROUP_MAX or \
+            not all(isinstance(n, str) and ROLE_ARG_RE["radio"].match(n) for n in names):
+        raise HttpError(400, f"radios: 1-{SERIAL_GROUP_MAX} names in /dev/serial/by-id")
+    if not os.path.isfile(os.path.join(SSH_KEYS, "id")):
+        raise HttpError(409, "the house has no ssh key (YASHOME_SSH_DIR)")
+    res = key_ssh(cfg, host, user, priv("sh -s", 60), serial_group_script(user, names), timeout=90)
+    devs = []
+    for ln in (res[1] if res else "").splitlines():
+        if ln.startswith("dev=") and "|" in ln:
+            n, g = ln[4:].split("|", 1)
+            devs.append({"name": n.strip(), "group": g.strip()})
+    st = _state(res)
+    out = {"host": host, "user": user, "state": st, "devices": devs,
+           "groups": sorted({d["group"] for d in devs if d["group"] and d["group"] not in ("root", "UNKNOWN")})}
+    if res is None or res[0] != 0 or st not in ("added", "same", "root", "nogroup"):
+        out["state"] = "failed"
+        out["error"] = ("no usermod or adduser there" if st == "nousermod" else _login_why(res) if res is None or res[0] == 255
+                        else ((res[2] or "").strip().splitlines() or ["failed"])[-1][:120])
+    return 200, out
+
+
 # ---- the player of a computer (role player): one command to its mpv, through the fixed ctl.py there ----
 PLAYER_CTL = "python3 /opt/yashome-player/ctl.py"
 PLAYER_TIMEOUT = 15
@@ -1233,6 +1583,8 @@ ROUTES = {
     ("POST", "/v1/hosts/check"): post_hosts_check,
     ("POST", "/v1/hosts/scan"): post_hosts_scan,
     ("POST", "/v1/hosts/forget"): post_hosts_forget,
+    ("POST", "/v1/hosts/enroll"): post_hosts_enroll,
+    ("POST", "/v1/hosts/serial-group"): post_hosts_serial_group,
     ("POST", "/v1/hosts/run"): post_hosts_run,
     ("GET", "/v1/hosts/runs"): get_hosts_runs,
     ("POST", "/v1/hosts/player"): post_hosts_player,

@@ -10,6 +10,28 @@ as `COMPUTERS_SSH_USER`, and where `sudo` asks that user no password. This plug-
 nothing else. The helper keeps each computer's host key the first time (`.helper/hosts_known_hosts`); a key that changes
 later is refused until "Take the new key" (after a reinstall). Remove forgets it too.
 
+**A reinstalled computer** (no key, no passwordless sudo, a new host key): "Add by address", or the card of a computer whose
+check fails, has the fields User and Password and "Connect and set up access" (`POST /api/computers/enroll {host, user,
+password, name?}`, owner only). Only an IPv4 address of a private LAN (10/8, 172.16/12, 192.168/16) or a link-local one
+(169.254/16); 5 tries per address in 10 minutes (here and in the helper). The helper does every step (`POST
+/v1/hosts/enroll`) and the result shows step by step: the old host key goes and the new one is taken; a login with the
+password; the house's public key once in that user's `~/.ssh/authorized_keys` (700 / 600); `/etc/sudoers.d/yashome-<user>`
+(`<user> ALL=(ALL) NOPASSWD:ALL`, 0440, written as a dot file, checked with `visudo -cf`, moved into place, the whole set
+checked with `visudo -c` again: else it goes); a check with the key (`sudo -n true`); the hello responder. A failing step
+ends it and the key line and the sudoers file it added are taken off again. Then the computer is added, or its card checked
+again (found by its address, else by its host name: it moves to the new address). The password goes to the helper in that
+one request and from there to ssh through an askpass FIFO in a private folder, and to `sudo -S` inside the script on ssh's
+stdin: never in argv, an environment, a file, a log or an answer. The servers are installed again by hand from the card.
+
+The row of "+ Add by address" is [address] [User] [Password] [Add] [Cancel] (the name comes from the host name; rename it on
+the card): with a password Add runs the setup above, without one it only adds a computer the house can log in to already.
+A found computer the house cannot log in to has "Set up access": it opens that row with its address. After the setup the
+probe's result (serial devices, `thread_native`, roles) is the card's status, and two more steps follow, as notes (the
+computer is on the list either way): with a Thread radio among its serial devices the user joins the group that owns it
+(helper `POST /v1/hosts/serial-group`, usually dialout); then the Thread border router is "ready to install" with that radio
+(Install on the card), or the reason why not (no radio found, several devices to pick from, the plug-in thread off, the user
+not in the group). Docker and the role's own needs stay with its installer; nothing is installed here.
+
 The TV: the probe reads each connected screen's EDID - its maker and the HDMI port it is plugged in (the CEC physical
 address, 1.0.0.0 = HDMI 1). The card offers the house's one TV of that maker with its input of that number ("HDMI 3");
 an input renamed on the TV ("PC") is picked by hand.
@@ -118,7 +140,7 @@ The arguments reach a script inside it (`set -- ...` at its top), never on a com
 
 | file | what |
 |---|---|
-| `__init__.py` | the list (`plugin-data/computers/computers.json`), `/api/computers` (list, add, edit, remove, check, scan, roles, forget-key), a check of every computer every 5 minutes |
+| `__init__.py` | the list (`plugin-data/computers/computers.json`), `/api/computers` (list, add, enroll, edit, remove, check, scan, roles, forget-key), a check of every computer every 5 minutes |
 | `ui.js` | the Settings page |
 | `setup/env.example` | `COMPUTERS_SSH_USER`; `LLM_LISTEN` and `YASHGEN_*` for the host piece (`YASHGEN_RESPEAKER`: a folder of node YAMLs outside the house that also goes to the builder) |
 | `host/` | the host piece: `install.sh`, the big model's tunnel and health, yashGen's tunnel and stop, `llm-target.py` (reads `llm.json` / `yashgen.json` for the tunnels) |

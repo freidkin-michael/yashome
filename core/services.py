@@ -406,7 +406,7 @@ def _helper(method: str, path: str, body=None, timeout: float = 15):
             why = json.loads(e.read() or b"{}").get("error") or f"HTTP {e.code}"
         except ValueError:
             why = f"HTTP {e.code}"
-        raise HTTPException(e.code if e.code in (400, 404, 409) else 502, f"helper: {why}")
+        raise HTTPException(e.code if e.code in (400, 404, 409, 429) else 502, f"helper: {why}")
     except (OSError, ValueError) as e:
         raise HTTPException(503, f"the helper does not answer ({type(e).__name__}): make update on the host")
 

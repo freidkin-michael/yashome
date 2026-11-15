@@ -541,20 +541,181 @@ def api_add(body: AddBody, request: Request):
     with _lock:
         if r.get("hostname") and any(c.get("hostname") == r["hostname"] for c in _computers.values()):
             raise HTTPException(409, f"{r['hostname']} is on the list already (at another address)")
-        cid = _slug(r.get("hostname") or host)
-        c = {"name": _name(body.name or r.get("hostname") or host), "host": host, "user": user,
-             **({"wsl": wsl} if wsl else {}), **{k: r.get(k) for k in ("hostname", "os", "mac") if r.get(k)}}
-        g = _guess(r.get("screens"))
-        if g.get("tv"):
-            c["tv"], c["input"] = g["tv"], g.get("input")
-        _computers[cid] = c
-        _status[cid] = {"ok": True, "ssh": True, "sudo": True, "error": None, "ts": time.time(), "seen": time.time(),
-                        "screens": r.get("screens"), "roles": r.get("roles"), "llm": r.get("llm"), "serials": r.get("serials"),
-                        "thread_native": r.get("thread_native")}
-        _found[:] = [f for f in _found if f.get("hostname") != r.get("hostname")]
-        _save()
-    core.log.info(f"[computers] {c['name']} ({host}) added")
+        _new_card(host, user, body.name, wsl, r)
     return _view()
+
+
+def _checked(r: dict) -> dict:
+    """A status from a check that passed."""
+    return {"ok": True, "ssh": True, "sudo": True, "error": None, "ts": time.time(), "seen": time.time(),
+            "screens": r.get("screens"), "roles": r.get("roles"), "llm": r.get("llm"), "serials": r.get("serials"),
+            "thread_native": r.get("thread_native")}
+
+
+def _new_card(host: str, user: str, name: str, wsl: str, r: dict) -> str:
+    """A new card from a check that passed (under _lock)."""
+    cid = _slug(r.get("hostname") or host)
+    c = {"name": _name(name or r.get("hostname") or host), "host": host, "user": user,
+         **({"wsl": wsl} if wsl else {}), **{k: r.get(k) for k in ("hostname", "os", "mac") if r.get(k)}}
+    g = _guess(r.get("screens"))
+    if g.get("tv"):
+        c["tv"], c["input"] = g["tv"], g.get("input")
+    _computers[cid] = c
+    _status[cid] = _checked(r)
+    _found[:] = [f for f in _found if f.get("hostname") != r.get("hostname")]
+    _save()
+    core.log.info(f"[computers] {c['name']} ({host}) added")
+    return cid
+
+
+# A reinstalled computer: "Connect and set up access" with its user and password. The helper does every step over ssh
+# (the plug-in never holds a key); the password goes to it once and is kept nowhere here.
+ENROLL_TRIES = 5                   # per address in ENROLL_WINDOW_S
+ENROLL_WINDOW_S = 600
+ENROLL_TIMEOUT = 600               # over the helper's worst case: 3 x 60 + 60 + 150 + 60 s = 450 s, + its ssh-keygen runs
+LAN_NETS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"))
+USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+_enroll_tries: dict = {}           # host -> the times of its tries
+
+
+def _lan(host: str) -> str:
+    """Only an IPv4 address of a private LAN (RFC 1918) or a link-local one."""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is None or ip.version != 4 or not any(ip in n for n in LAN_NETS):
+        raise HTTPException(400, "an IPv4 address of the house's network (10.x, 172.16-31.x, 192.168.x, 169.254.x)")
+    return str(ip)
+
+
+def _utf8(text: str) -> bool:
+    """The text can be sent as UTF-8 (a lone surrogate from a JSON escape cannot)."""
+    try:
+        text.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def _enroll_try(host: str) -> None:
+    now = time.time()
+    with _lock:
+        seen = [t for t in _enroll_tries.get(host, []) if now - t < ENROLL_WINDOW_S]
+        if len(seen) >= ENROLL_TRIES:
+            raise HTTPException(429, f"too many tries for this address: try again in {int(ENROLL_WINDOW_S - (now - seen[0])) // 60 + 1} min")
+        _enroll_tries[host] = seen + [now]
+
+
+def _enroll_card(host: str, user: str, name: str) -> tuple:
+    """The last step: the computer checked with the key and put on the list, or its card found (by address, else by host
+    name: it may have a new address) and checked again."""
+    r = (core.helper("POST", "/v1/hosts/check", {"hosts": [{"host": host, "user": user, "wsl": ""}]}, 30).get("hosts") or [{}])[0]
+    if not r.get("ok"):
+        return {"step": "add", "ok": False, "detail": "not a computer of the house: {0}", "args": [r.get("error") or "no answer"]}, r
+    moved = None
+    with _lock:
+        cid = next((k for k, c in _computers.items() if c["host"] == host), None) \
+            or next((k for k, c in _computers.items() if r.get("hostname") and c.get("hostname") == r["hostname"] and not c.get("wsl")), None)
+        if cid is None:
+            cid = _new_card(host, user, name, "", r)
+            detail = "added"
+        else:
+            c = _computers[cid]
+            if c["host"] != host:
+                moved = (c["host"], c, _status.get(cid))
+                core.log.info(f"[computers] {c['name']} moved {c['host']} -> {host}")
+                c["host"] = host
+            c["user"] = user
+            for k in ("hostname", "os", "mac"):
+                if r.get(k):
+                    c[k] = r[k]
+            _status[cid] = _checked(r)
+            _save()
+            detail = "checked again"
+    if moved:
+        try:
+            _follow_move(*moved)
+        except HTTPException as e:
+            core.log.warning(f"[computers] {moved[1]['name']}: its servers still point at {moved[0]}: {e.detail}")
+    return {"step": "add", "ok": True, "detail": detail, "cid": cid}, r
+
+
+def _thread_steps(host: str, user: str, r: dict) -> list:
+    """After the probe: the user may open the Thread radio (added to the group of its serial device), and whether the
+    Thread border router can be installed from the card now, or why not. Nothing is installed here. These steps are
+    notes: the computer is on the list either way."""
+    if "thread" in (r.get("roles") or []):
+        return [{"step": "thread", "ok": True, "note": True, "detail": "installed already"}]
+    found = radios(r.get("serials"))
+    if not found:
+        return [{"step": "thread", "ok": False, "note": True, "detail": "no Thread radio found: plug it in, then Check again"}]
+    likely = [x for x in found if x["likely"]]
+    pick = likely[0] if len(likely) == 1 else found[0] if len(found) == 1 else None
+    names = [x["name"] for x in (likely or found)][:8]
+    try:
+        g = core.helper("POST", "/v1/hosts/serial-group", {"host": host, "user": user, "radios": names}, 120)
+    except HTTPException as e:
+        g = {"state": "failed", "error": str(e.detail)}
+    st, groups = g.get("state"), ", ".join(g.get("groups") or [])
+    group = {"step": "group", "ok": st in ("added", "same", "root"), "note": True, "args": [groups or "?"],
+             "detail": {"added": "added to {0}", "same": "in {0} already", "root": "root: no group needed",
+                        "nogroup": "the serial device has no group to join"}.get(st, "could not add the user to {0}")}
+    if st not in ("added", "same", "root", "nogroup") and not groups:
+        group["detail"], group["args"] = "failed: {0}", [str(g.get("error") or "no answer")[:120]]
+    out = [group]
+    if _mod("thread") is None:
+        out.append({"step": "thread", "ok": False, "note": True, "detail": "the plug-in thread is off: turn it on, then Install"})
+    elif pick is None:
+        out.append({"step": "thread", "ok": False, "note": True, "args": [", ".join(names)],
+                    "detail": "several serial devices: pick the radio on the card ({0}), then Install"})
+    elif not group["ok"]:
+        out.append({"step": "thread", "ok": False, "note": True, "args": [pick["name"]], "detail": "the user cannot open {0} yet"})
+    else:
+        out.append({"step": "thread", "ok": True, "note": True, "args": [pick["name"]],
+                    "detail": "ready to install: Install on Thread border router (radio {0})"})
+    return out
+
+
+@core.app.post("/api/computers/enroll")
+async def api_enroll(request: Request):
+    """A computer that the house's key cannot log in to (reinstalled): with its user and password the helper takes its new
+    host key, puts the house's public key and passwordless sudo for that user there, checks with the key and installs the
+    hello responder; then it is added (or its card checked again). Steps one by one: {enroll: {host, ok, steps, cid}}."""
+    core.house_token_only(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "a JSON body {host, user, password, name?}")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "a JSON body {host, user, password, name?}")
+    host = _lan(str(body.get("host") or "").strip())
+    user = str(body.get("user") or "").strip()
+    if not USER_RE.match(user):
+        raise HTTPException(400, "user: a Linux user name (small letters, digits, _ and -)")
+    pw = body.pop("password", None)
+    if not isinstance(pw, str) or not pw or len(pw) > 256 or any(ch in pw for ch in "\x00\r\n") or not _utf8(pw):
+        raise HTTPException(400, "password: 1-256 characters on one line")
+    name = str(body.get("name") or "")[:40]
+    with _lock:
+        if any(c["host"] == host and c.get("wsl") for c in _computers.values()):
+            raise HTTPException(409, "a Windows computer: its WSL is set up by hand")
+    _enroll_try(host)
+    try:
+        res = await run_in_threadpool(core.helper, "POST", "/v1/hosts/enroll", {"host": host, "user": user, "password": pw}, ENROLL_TIMEOUT)
+    finally:
+        pw = None
+    steps = [s for s in res.get("steps") or [] if isinstance(s, dict)]
+    out = {"host": host, "ok": bool(res.get("ok")), "steps": steps, "cid": None}
+    if out["ok"]:
+        last, r = await run_in_threadpool(_enroll_card, host, user, name)
+        out["cid"] = last.pop("cid", None)
+        steps.append(last)
+        out["ok"] = last["ok"]
+        if last["ok"]:
+            steps.extend(await run_in_threadpool(_thread_steps, host, user, r))
+    core.log.info(f"[computers] set up access on {host} as {user}: {'done' if out['ok'] else 'failed'}")
+    return {**_view(), "enroll": out}
 
 
 @core.app.patch("/api/computers/{cid}")
