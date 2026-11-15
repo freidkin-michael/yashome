@@ -8,7 +8,11 @@ const ACTIONS = [['on',i18n('On')],['off',i18n('Off')],['toggle',i18n('Toggle')]
 const COND_OPS = [['<','<'],['>','>'],['<=','\u2264'],['>=','\u2265'],
                   ['==','='],['!=','\u2260'],['on',i18n('on')],['off',i18n('off')]];
 const DOW = [i18n('Mon'),i18n('Tue'),i18n('Wed'),i18n('Thu'),i18n('Fri'),i18n('Sat'),i18n('Sun')];
-const GESTURE_WORDS = {single: 'press', true: 'triggered', false: 'cleared', below: 'below threshold', above: 'above threshold'};
+const GESTURE_WORDS = {single: 'press', true: 'triggered', false: 'cleared', below: 'below threshold', above: 'above threshold',
+                       below_end: 'back above threshold', above_end: 'back below threshold'};
+// the end edge of a yes/no trigger: the slot another rule may not take while this rule has an end
+const END_SLOT = {true: 'false', false: 'true'};
+let RB_END_DELAY = null;     // the house's default delay of a new rule's end, seconds (read once)
 // a lock is closed and opened, not switched on and off (wording only: the rule still stores on / off)
 // a lock is a device of category lock, or the very channel whose code is lock (not child_lock)
 function isLockDev(id, code){
@@ -41,7 +45,11 @@ function ruleTitle(r){
       const pa = HomePlugins.ruleAction(t.type);
       return `${who}${g.startsWith('=') ? ' ' : ': '}${g} \u2192 ${(pa && pa.title && HomePlugins.safe(pa.title, t)) || pluginThenTitle(t)}`;
     }
-    return `${who}${g.startsWith('=') ? ' ' : ': '}${g} \u2192 ${showName(t.device_name)} ${actWord(t.action, t.device, t.code)}` + (t.for ? ` ${i18n('for')} ${durWords(t.for)}` : '');
+    const s = `${who}${g.startsWith('=') ? ' ' : ': '}${g} \u2192 ${showName(t.device_name)} ${actWord(t.action, t.device, t.code)}` + (t.for ? ` ${i18n('for')} ${durWords(t.for)}` : '');
+    const e = r.end;
+    if(!e) return s;
+    const et = `${showName(e.device_name)} ${actWord(e.action, e.device, e.code)}`;
+    return e.delay > 0 ? i18n('{0}; when it ended, after {1} -> {2}', s, durWords(e.delay), et) : i18n('{0}; when it ended -> {1}', s, et);
   }
   if(r.kind === 'schedule'){
     const tm = (w.times && w.times[0]) || {}, days = tm.days || [];
@@ -189,6 +197,9 @@ function ruleFlowHtml(r){
   }
   h += `<span class="rule-arrow">\u2192</span>` +
        r.then.map(t=>`<span class="rule-chip then">${thenChip(t)}</span>`).join('');
+  if(r.end)
+    h += `<span class="rule-arrow">${escapeHtml(i18n('when it ended') + (r.end.delay > 0 ? ' ' + durWords(r.end.delay) : ''))} \u2192</span>` +
+         `<span class="rule-chip then end">${thenChip(r.end)}</span>`;
   return h;
 }
 
@@ -308,7 +319,23 @@ function ruleCard(r){
         <div class="toggle setting ${r.enabled?'on':''}" title="${i18n('enable/disable the rule')}"></div>
         ${iconBtn('trash', i18n('Delete the rule'), {size: 18}, 'rule-del')}
       </div>
+      ${r.pair ? `<button class="dlg-btn rule-merge">${i18n('Merge into one rule')}</button>` : ''}
+      ${r.end ? `<button class="dlg-btn rule-split">${i18n('Split into two rules')}</button>` : ''}
     </div>`;
+  // merge and split change the stored rules only at this click; split undoes a merge
+  const mergeOrSplit = (sel, url, ask) => {
+    const b = c.querySelector(sel);
+    if(b) b.onclick = async (e)=>{
+      e.stopPropagation();
+      if(!confirm(ask())) return;
+      try{
+        await api(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id:r.id})});
+        rulesRedraw();
+      }catch(err){ alert(i18n('Error: ')+err.message); }
+    };
+  };
+  mergeOrSplit('.rule-merge', '/api/rules/merge', () => i18n('Merge these two rules into one?') + '\n' + ruleTitle(r));
+  mergeOrSplit('.rule-split', '/api/rules/split', () => i18n('Split the rule into two?') + '\n' + ruleTitle(r) + (r.end && r.end.delay > 0 ? '\n' + i18n('The delay is lost.') : ''));
   c.querySelector('.rule-main').onclick = ()=> openRuleBuilder(r);
   c.querySelector('.rule-run').onclick = async (e)=>{
     e.stopPropagation();
@@ -468,6 +495,15 @@ function openRuleBuilder(rule, preset){
         <div id="rb-twin" style="margin-top:12px"></div>
       </div>
       <div class="rb-step"><h4>${i18n('Then')}</h4><div id="rb-afields"></div></div>
+      <div class="rb-step" id="rb-endstep" style="display:none">
+        <h4><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="rb-end-on"> ${i18n('When it ended')}</label></h4>
+        <div id="rb-end-fields">
+          <div class="rb-row"><label>${i18n('Action')}</label><select id="rb-end-act"></select></div>
+          <div class="rb-row"><label>${i18n('Delay')}</label>
+            <input id="rb-end-delay" type="number" min="0" step="any" style="width:90px" value="0"> ${i18n('min')}</div>
+          <div class="bindcaption">${i18n('Runs when the event ended (the opposite edge, or back past the margin) if the rule is on; conditions and the time window apply to the start only. A new start cancels a waiting end. The Run button tests the start only.')}</div>
+        </div>
+      </div>
       <div id="rb-preview" class="rb-preview"${rbPreviewOn() ? '' : ' hidden'}></div>
       <div id="rb-msg" style="color:var(--bad);min-height:18px;margin:6px 2px"></div>
       <button class="addbtn" id="rb-check"${rbPreviewOn() ? '' : ' hidden'}>${i18n('Check without running')}</button>
@@ -479,21 +515,62 @@ function openRuleBuilder(rule, preset){
   const tsel = document.getElementById('rb-ttype');
   tsel.value = ttype;
   tsel.onchange = ()=>{ rbTriggerFields(tsel.value, null); rbActionFields(tsel.value, null);
-                        rbToggleCond(tsel.value); };
+                        rbToggleCond(tsel.value); rbEndSync(); };
   rbTriggerFields(ttype, edit ? rule : (pre && preSrc ? {when: [{device: preSrc.id, code: pre.code, gesture: preset.gesture}]} : null));
   rbActionFields(ttype, edit?rule:null);
   rbToggleCond(ttype);
   rbRenderConds(edit ? (rule.conditions||[]) : []);
   rbRenderTimeWindow(edit ? rule.time_window : null);
+  rbEndInit(edit ? rule : null);
   document.getElementById('rb-addcond').onclick = ()=>{ rbAddCondRow({}); rbEnhance(md); };
   document.getElementById('rb-save').onclick = ()=> rbSave(edit ? rule : null);
   document.getElementById('rb-check').onclick = ()=> rbSave(edit ? rule : null, true);
-  md.addEventListener('input', rbPreview); md.addEventListener('change', () => { rbEnhance(md); rbPreview(); });
-  rbEnhance(md); rbPreview();
+  md.addEventListener('input', () => { rbEndSync(); rbPreview(); }); md.addEventListener('change', () => { rbEnhance(md); rbEndSync(); rbPreview(); });
+  rbEnhance(md); rbEndSync(); rbPreview();
   if(edit && rbUnshowable(rule)){
     document.getElementById('rb-msg').textContent = i18n('The editor cannot show all of this rule (a gesture, action or device it does not offer), so saving it would change it; it can be enabled, disabled or deleted.');
     document.getElementById('rb-save').disabled = true;
   }
+}
+
+// the When it ended block: an edited rule shows its own end; a new one starts ticked for an
+// event with a natural end and with the house's default delay
+function rbEndInit(rule){
+  const on = document.getElementById('rb-end-on'), act = document.getElementById('rb-end-act'), dl = document.getElementById('rb-end-delay');
+  if(!on || !act || !dl) return;
+  const e = rule && rule.end;
+  on.dataset.edit = rule ? '1' : '';
+  if(e){ on.checked = true; act.dataset.want = e.action; act.dataset.touched = '1'; dl.value = +((e.delay || 0) / 60).toFixed(3); }
+  else if(!rule){
+    const put = s => { if(!dl.dataset.touched) dl.value = +((s || 0) / 60).toFixed(3); };
+    if(RB_END_DELAY != null) put(RB_END_DELAY);
+    else api('/api/house').then(h => { RB_END_DELAY = h.rule_end_delay_s || 0; put(RB_END_DELAY); rbPreview(); }).catch(() => { RB_END_DELAY = 0; });
+  }
+  // on the element itself: its input event runs before the editor's rbEndSync rebuilds the list
+  on.oninput = on.onchange = () => { on.dataset.touched = '1'; };
+  act.oninput = act.onchange = () => { act.dataset.touched = '1'; act.dataset.want = act.value; };
+  dl.oninput = () => { dl.dataset.touched = '1'; };
+}
+// shown for a sensor rule that switches a device on or off; a ticked end hides Duration and a set Duration hides the end
+function rbEndSync(){
+  const step = document.getElementById('rb-endstep'), on = document.getElementById('rb-end-on'), act = document.getElementById('rb-end-act');
+  if(!step || !on || !act) return;
+  const type = (document.getElementById('rb-ttype') || {}).value;
+  const kind = document.getElementById('rb-akind'), aact = document.getElementById('rb-aact'), fin = document.getElementById('rb-for');
+  const g = (document.getElementById('rb-sedge') || {}).value || '';
+  const okAct = !!aact && (aact.value === 'on' || aact.value === 'off');
+  const show = type === 'sensor' && (!kind || kind.value === 'device') && okAct && !!g && !(fin && +fin.value > 0);
+  if(!on.dataset.touched && !on.dataset.edit) on.checked = g === 'true' || g === 'below' || g === 'above';
+  step.style.display = show ? '' : 'none';
+  document.getElementById('rb-end-fields').style.display = show && on.checked ? '' : 'none';
+  if(fin && okAct) fin.parentElement.style.display = show && on.checked ? 'none' : '';
+  const tgt = (document.getElementById('rb-atgt') || {}).value, code = (document.getElementById('rb-acode') || {}).value;
+  const want = act.dataset.touched ? act.dataset.want : (aact && aact.value === 'on' ? 'off' : 'on');
+  act.innerHTML = optsHtml(actionPairs('sensor', tgt, code).filter(p => p[0] === 'on' || p[0] === 'off'), want);
+}
+function rbEndOn(){
+  const step = document.getElementById('rb-endstep'), on = document.getElementById('rb-end-on');
+  return !!(step && on && on.checked && step.style.display !== 'none');
 }
 
 // a stored value the lists do not offer would be saved as their first option (and the old
@@ -501,6 +578,7 @@ function openRuleBuilder(rule, preset){
 function rbUnshowable(rule){
   const w = rule.when[0] || {}, t = rule.then[0] || {};
   const want = [];   // [select id, stored value]
+  if(rule.end) want.push(['rb-end-act', rule.end.action]);
   if(w.type === 'button') want.push(['rb-bdev', w.device], ['rb-bgest', `${w.code}|${w.gesture}`]);
   else if(w.type === 'sensor') want.push(['rb-sdev', w.device], ['rb-scode', w.code], ['rb-sedge', w.gesture]);
   else if(w.type === 'state') want.push(['rb-odev', t.device], ['rb-ocode', t.code]);
@@ -752,7 +830,11 @@ function rbSentence(p, T){
   if(!then) return '';
   if(p.type === 'time') return p.time ? T('At {0} -> {1}', p.time, then) : '';
   if(p.type === 'deviceon') return p.src ? T('When {0} is turned on -> {1}', p.src, then) : '';
-  return p.src && p.event ? T('When {0} ({1}) -> {2}', p.src, p.event, then) : '';
+  if(!(p.src && p.event)) return '';
+  const s = T('When {0} ({1}) -> {2}', p.src, p.event, then);
+  if(!p.endAct) return s;
+  const et = T('{0}: {1}', p.tgt, p.endAct);
+  return p.endDelay ? T('{0}; when it ended, after {1} -> {2}', s, p.endDelay, et) : T('{0}; when it ended -> {1}', s, et);
 }
 function rbOptText(id){
   const e = document.getElementById(id), o = e && e.selectedOptions && e.selectedOptions[0];
@@ -767,7 +849,13 @@ function rbParts(){
   const p = {type, tgt: tgt && ch && multi ? `${tgt} ${ch}` : tgt, act: rbOptText('rb-aact')};
   if(type === 'time'){ const t = document.getElementById('rb-time'); p.time = t ? t.value.trim() : ''; }
   else if(type === 'deviceon'){ p.src = named('rb-odev'); const a = document.getElementById('rb-after'); p.after = a ? a.value : ''; p.tgt = p.src; }
-  else if(type === 'sensor'){ p.src = named('rb-sdev'); p.event = [rbOptText('rb-scode'), rbOptText('rb-sedge')].filter(Boolean).join(' '); }
+  else if(type === 'sensor'){ p.src = named('rb-sdev'); p.event = [rbOptText('rb-scode'), rbOptText('rb-sedge')].filter(Boolean).join(' ');
+    if(rbEndOn()){
+      p.endAct = rbOptText('rb-end-act');
+      const s = Math.round(+(document.getElementById('rb-end-delay').value || 0) * 60);
+      p.endDelay = s > 0 ? durWords(s) : '';
+    }
+  }
   else { p.src = named('rb-bdev'); p.event = rbOptText('rb-bgest'); }
   return p;
 }
@@ -778,9 +866,17 @@ function rbPreview(){
   try { t = rbSentence(rbParts(), i18n); } catch(e){ t = ''; }
   el.textContent = t || i18n('Fill in the fields to see the rule in one sentence.');
 }
-function rbCheckFree(newId, editRule){
+// endGesture: the end edge of a new rule with an end (its slot must be free); mirrors the server's 409s
+function rbCheckFree(newId, editRule, endGesture){
   if((!editRule || editRule.id !== newId) && RULES.some(r => r.id === newId))
     throw new Error(i18n('a rule for this trigger already exists; edit that one'));
+  const p = newId.split('|'), base = p.slice(0, 3).join('|');
+  const other = r => !editRule || r.id !== editRule.id;
+  if(p[0] !== 'b' || p.length !== 4) return;
+  if(RULES.some(r => r.end && other(r) && r.id !== newId && r.id.split('|').slice(0, 3).join('|') === base && r.end.gesture === p[3]))
+    throw new Error(i18n('this trigger is the end of another rule; edit or split that one'));
+  if(endGesture && RULES.some(r => r.id === base + '|' + endGesture && other(r)))
+    throw new Error(i18n('a rule for the end of this trigger already exists; merge or delete it first'));
 }
 
 // dry: only the checks of a save run; nothing is written or sent
@@ -831,8 +927,13 @@ async function rbSave(editRule, dry){
         }
       }
       if(!src||!gest) throw new Error(i18n('pick a trigger'));
+      if(type==='sensor' && !pa && rbEndOn()){
+        body.end = {action: document.getElementById('rb-end-act').value,
+                    delay_s: Math.round(+(document.getElementById('rb-end-delay').value || 0) * 60)};
+        delete body.for_sec; delete body.retrigger;
+      }
       newId = `b|${src}|${scode}|${gest}`;
-      rbCheckFree(newId, editRule);
+      rbCheckFree(newId, editRule, body.end ? END_SLOT[gest] : null);
       if(dry) return ok();
       await api(`/api/bindings/${encodeURIComponent(src)}/${encodeURIComponent(scode)}/${encodeURIComponent(gest)}`,
         {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});

@@ -186,6 +186,7 @@ and helpers above - device state (`status_copy`, `store_status`, `store_status_e
 `retained_values`, `retained_topics`, `register_mqtt_device`, `mqtt_devices_upsert`, `mqtt_resubscribe_generic`,
 `mqtt_publish_state`), settings and rules (`cfg_section`, `save_settings`, `settings_lock`, `settings_bad`,
 `load_failed`, `bindings`, `bindings_lock`, `favorites`, `autos`, `find_room`, `safe_execute_binding`,
+`safe_rule_end` (run the "when it ended" part of the rule that starts on a gesture; `now=True` skips its delay), `rule_for_edge` (the rule a yes/no sensor's present state asks for: a start, or another rule's end, with its delay),
 `fire_sensor_triggers`, `inching_hook`, `deferred_active`, `cancel_deferred`, `chan_of`, `safe_controls`, `sensor_last` / `sensor_since` (the last broker value of a binary
 sensor, and since when), `bind_origin` ((target, channel) -> the rule that last switched it), `is_offline`, `rule_enabled`, `rules_disabled` (the ids of switched-off rules: a plug-in that renames a rule moves its id), `orphan_refs` (the stored references to
 devices that do not exist; `core.forgotten()` the same per gone device, `core.VIRTUAL_PREFIXES.append("<your prefix>:")` the ids of your map things that are no device: never a gone device; while your plug-in is off, `core.plugin_off(id)` holds them: never forgotten by themselves), `data_ref_kinds` (which of their kinds are data only), `sent_commands` (the commands the channels were sent lately: device, code, value, the value reported before, time, cause), `emit_event` (tell the `core.ON_EVENT` listeners something happened: a dict with `kind` and `device`), `quiet_device` (the true edges of a device's binary sensors are not trusted for N seconds: a radar sees a phantom target after a settings write; the edge is judged again when the time ends), `prune_data_refs` (called with device keys: removes the data-only ones: names, favourites, rooms, tab order, tile sizes), `prune_state_mirror` (clears the retained
@@ -410,7 +411,7 @@ Helpers: `Home.api(path, opts)`, `Home.openModal(html, id, {onClose})` (onClose 
 `Home.reloadDevices()` (after your plug-in added, renamed or removed devices: the device list,
 favourites and tabs again), `Home.tabForCategory(cat)` (the label of the tab a category shows in),
 `Home.openEsphomeAdd()` (the core's "Add ESPHome" dialog), `Home.openDevice(id)` (the window of that device),
-`Home.toast(text)` (a short note at the bottom), `Home.rules()` (every rule, as Automations lists them),
+`Home.toast(text)` (a short note at the bottom), `Home.stateMarks()` (true when this screen shows state shapes on the map; Settings -> This screen), `Home.rules()` (every rule, as Automations lists them),
 `Home.ruleCard(rule)` (its card: edit, run, switch, delete), `Home.newRule(preset)` (the rule window; `{trigger, gesture}`
 starts it on that gesture of a `ruleTriggers` type, `{trigger: 'nfc', gesture: '<tag>'}` on a tap of that tag),
 `Home.watchRules(fn)` (fn() after a rule changed; returns the unwatch),

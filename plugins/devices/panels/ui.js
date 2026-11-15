@@ -65,7 +65,7 @@
       min-width:240px;max-width:100%;min-height:232px;padding:14px;border-radius:16px;background:var(--card);
       border:1px solid var(--line);cursor:pointer;transition:border-color .15s,transform .15s}
     .pnl-acts{display:flex;align-items:center;gap:2px;width:0;min-width:100%;cursor:default}
-    .pnl-acts .renbtn{min-width:32px;padding:0 2px;flex:none}
+    .pnl-acts .renbtn{min-width:var(--tap,36px);padding:0 2px;flex:none}
     .pnl-acts select{flex:1 1 auto;min-width:0;width:0;margin:0 4px;height:36px;min-height:36px;padding:0 8px;font-size:14px}   /* the dashboard select (askin), icon-row high */
     .pnl-note{width:0;min-width:100%;text-align:center;cursor:default}
     .pnl-note:empty,.pnl-note .bindcaption:empty{display:none}

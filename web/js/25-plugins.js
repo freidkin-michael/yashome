@@ -169,6 +169,7 @@ const Home = {
   icon: (name, size) => icon(name, size),  // an SVG icon by name: pen, trash, play, switch, sensor, button, climate, tv, lock, person, camera, ir
   devIcon: d => devIcon(d),                // the kind icon of a device
   // the one look of every edit and delete control: a pen or a trash icon, its title as the tooltip
+  stateMarks: () => stateMarksOn(),        // the map's state shapes: Settings -> This screen
   btnEdit: (title, attrs) => iconBtn('pen', title || i18n('Edit'), attrs),
   btnDelete: (title, attrs) => iconBtn('trash', title || i18n('Delete'), Object.assign({}, attrs, {class: ['delbtn', (attrs || {}).class].filter(Boolean).join(' ')})),
   kindOf: cat => catLabel(cat),            // the user's word for a category

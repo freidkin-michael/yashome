@@ -314,7 +314,14 @@ def _clean_house(v) -> dict:
         v.pop("backup_at", None)                 # unset or unreadable: BACKUP_AT of .env
     if house_demo_host(v.get("demo_host")) is None:
         v.pop("demo_host", None)
+    if "rule_end_delay_s" in v and not house_end_delay_ok(v["rule_end_delay_s"]):
+        v.pop("rule_end_delay_s", None)          # unreadable: absent means 0
     return v
+
+
+def house_end_delay_ok(v) -> bool:
+    """The default delay of a new rule's end: whole seconds, 0 .. one day."""
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 86400
 
 
 def house_backup_at(v) -> "str | None":

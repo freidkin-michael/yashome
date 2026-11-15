@@ -155,6 +155,20 @@ def test_an_issue_the_house_acted_on_is_listed_as_fixed_once_the_light_is_in_ste
     assert wd.status(now + 60) == "green"                                                    # the history never colours the dot
 
 
+def test_a_merged_rule_is_enforced_like_the_old_pair_after_its_end_delay(house, monkeypatch):
+    ends = []
+    monkeypatch.setattr(core, "safe_rule_end", lambda *a, **k: ends.append(a + (k.get("now"),)))
+    for delay, ago, want in ((0, 300, 1), (600, 300, 0), (600, wd.GRACE_S + 600 + 5, 1)):
+        ends.clear()
+        wd._tries.clear()
+        monkeypatch.setattr(core, "bindings", {"radar": {"presence": {"true": {"target": "light", "code": "state", "action": "on",
+                                                                                "end": {"action": "off", "delay": delay}}}}})
+        now = time.time()
+        rule_set_it_on(now, since_ago=ago)
+        wd.run_once(now)
+        assert house == [] and ends == [("radar", "presence", "true", True)] * want, (delay, ago, ends)
+
+
 def test_an_issue_that_comes_back_within_the_hour_is_the_same_entry_counted(house):
     now = time.time()
     for k in range(3):

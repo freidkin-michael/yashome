@@ -7,6 +7,19 @@ Three kinds of automation, all on the server, all edited in the dashboard:
   Options: `conditions` (AND), `time_window` (may
   cross midnight), `for_sec` + `retrigger` (`restart | extend | ignore`), and for numeric sensors
   `threshold` + `hyst` -- hysteresis, no bounce, no shot on the first reading after start.
+- **When it ended** -- a sensor binding (`true`/`false` of a yes/no sensor, `below`/`above` of a
+  numeric one) with an on/off action may carry `end: {action: on|off, delay}` in the same record:
+  that action on the same target channel runs at the trigger's natural end (the opposite edge, or
+  the reading back past the margin: gesture `false`/`true`, `below_end`/`above_end` in the press log
+  and the events). The end runs while the rule is enabled; conditions and the time window gate the
+  start only, and Run tests the start only. With a delay it is the kept shot `end|<rule id>` in
+  `pending_timers.json` (it waits for an offline device up to 10 min, like a `for` revert); a new
+  start, disabling, deleting or changing the end cancels it. A rule with an end has no `for`, and the
+  opposite slot of a yes/no rule with an end stays empty (409). An old on rule + off rule of one
+  yes/no sensor (same channel, the off one with no conditions or window) is offered as Merge (never
+  by itself); Split makes the two rules again (a delay is lost). Settings -> Rules -> End delay for
+  new rules (house `rule_end_delay_s`) only pre-fills the editor. An older version of the core
+  ignores `end`: there a merged rule loses its off half.
 - **Auto-off (inching)** -- "after any turn-on, switch off after N seconds". Applies to a manual
   press, a schedule and a binding alike, so there is one place that says how long a channel
   stays on - except the ON of a binding with a `for`: its `for` decides when it ends (its echo does

@@ -17,10 +17,10 @@ def get_events(dev_id: str):
 
 
 def _lost_rule(rid: str, lost: set) -> bool:
-    """rid (or a timer token for|<rid> / sched|<dev/code>) belongs to a rule in lost."""
-    for p in ("for|", "sched|", "inch|"):
+    """rid (or a timer token for|<rid> / end|<rid> / sched|<dev/code>) belongs to a rule in lost."""
+    for p in ("for|", "end|", "sched|", "inch|"):
         if rid.startswith(p):
-            rid = ("a|" if p != "for|" else "") + rid[len(p):]
+            rid = ("a|" if p not in ("for|", "end|") else "") + rid[len(p):]
     return any(rid == x or rid.startswith(x + "|") for x in lost)
 
 

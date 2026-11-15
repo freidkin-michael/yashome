@@ -13,6 +13,7 @@ function openModal(id){
 // both on unless this screen switched them off in Settings -> This screen
 const modalFoldOn = () => localStorage.getItem('modal.fold') !== '0';
 const modalCrossOn = () => localStorage.getItem('modal.cross') !== '0';
+const stateMarksOn = () => localStorage.getItem('screen.marks') !== '0';
 let _modalOnClose = null;
 // the open modal is done: its onClose runs whether it is closed or replaced by another one
 function releaseModal(){

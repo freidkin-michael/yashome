@@ -16,11 +16,42 @@ class BindingBody(Body):
     for_sec: Optional[int] = None       # action duration: revert after N s (on<->off)
     retrigger: Optional[str] = None     # restart | extend | ignore (default restart)
     time_window: Optional[dict] = None  # {from:'HH:MM', to:'HH:MM', days:[1..7]}
+    end: Optional[dict] = None          # "when it ended": {action: on|off, delay_s: int}
+
+
+# The natural end of a sensor trigger: the opposite edge of a yes/no sensor, or a numeric
+# reading back past the margin. below_end / above_end are never storage keys.
+END_EDGE = {"true": "false", "false": "true", "below": "below_end", "above": "above_end"}
+
+
+def _end_entry(src: str, src_code: str, gesture: str, body) -> dict:
+    """The checked "when it ended" part of a core rule as stored: {action, delay}."""
+    e = body.end
+    if not isinstance(e, dict):
+        raise HTTPException(400, "end must be an object {action, delay_s}")
+    if gesture not in END_EDGE:
+        raise HTTPException(400, "only a sensor trigger (true, false, below, above) has an end")
+    sctl = ((DEVICES.get(src) or {}).get("_ctl") or {}).get(src_code) or {}
+    if sctl.get("kind") != "sensor":
+        raise HTTPException(400, "an end needs the source channel to be a sensor")
+    if (sctl.get("vtype") == "bool") != (gesture in ("true", "false")):
+        raise HTTPException(400, "true/false is the end of a yes/no sensor, below/above of a numeric one")
+    if body.action not in ("on", "off"):
+        raise HTTPException(400, "an end needs the action to be on or off")
+    if body.for_sec is not None:
+        raise HTTPException(400, "a rule has either a duration or an end, not both")
+    if e.get("action") not in ("on", "off"):
+        raise HTTPException(400, "end.action must be on|off")
+    d = e.get("delay_s", 0)
+    if isinstance(d, bool) or not isinstance(d, (int, float)) or not math.isfinite(d) or not 0 <= d <= _MAX_DELAY:
+        raise HTTPException(400, f"end.delay_s must be 0 .. {_MAX_DELAY} s")
+    return {"action": e["action"], "delay": int(round(d))}
 
 
 def _store_binding(src: str, src_code: str, gesture: str, body, entry: dict):
     """What every binding shares, core action or plug-in action: conditions, time window,
-    threshold, then the save."""
+    threshold, then the save. A rule with an end owns the slot of its end edge: the two
+    halves never both fire on one edge."""
     # common to every action kind: conditions, time window, sensor threshold
     if body.conditions:
         for c in body.conditions:
@@ -45,9 +76,19 @@ def _store_binding(src: str, src_code: str, gesture: str, body, entry: dict):
         entry["threshold"] = body.threshold
         entry["hyst"] = body.hyst or 0
         _sensor_arm.pop(f"{src}/{src_code}/{gesture}", None)  # re-seed arm on threshold change
+    rid = f"b|{src}|{src_code}|{gesture}"
     with _bindings_lock:
+        slots = _bindings.get(src, {}).get(src_code, {}) or {}
+        opp = END_EDGE.get(gesture) if gesture in ("true", "false") else None
+        if opp and entry.get("end") and opp in slots:
+            raise HTTPException(409, f"a rule for the end of this trigger already exists (b|{src}|{src_code}|{opp}); merge or delete it first")
+        if opp and isinstance((slots.get(opp) or {}).get("end"), dict):
+            raise HTTPException(409, f"the slot is the end of rule b|{src}|{src_code}|{opp}; edit or split that rule")
+        prev_end = (slots.get(gesture) or {}).get("end")
         _bindings.setdefault(src, {}).setdefault(src_code, {})[gesture] = entry
         _save_settings()
+    if prev_end and prev_end != entry.get("end"):
+        _cancel_deferred(f"end|{rid}")               # a changed or removed end: its waiting shot is stale
     return {"ok": True}
 
 
@@ -62,6 +103,8 @@ def put_binding(src: str, src_code: str, gesture: str, body: BindingBody, reques
     if body.action in BINDING_ACTIONS:              # a plug-in's action checks its own fields
         if BINDING_ACTIONS[body.action].get("house_token_only"):
             _house_token_only(request)
+        if body.end is not None:
+            raise HTTPException(400, "a plug-in's action has no end")
         entry = BINDING_ACTIONS[body.action]["validate"](body.model_dump())
         if not (isinstance(entry, dict) and entry.get("action") == body.action and isinstance(entry.get("target"), str)):
             raise HTTPException(502, f"plug-in action {body.action}: validate() must return {{action, target, ...}}")
@@ -97,6 +140,8 @@ def put_binding(src: str, src_code: str, gesture: str, body: BindingBody, reques
         if pol not in ("restart", "extend", "ignore"):
             raise HTTPException(400, "retrigger must be restart|extend|ignore")
         entry["retrigger"] = pol
+    if body.end is not None:
+        entry["end"] = _end_entry(src, src_code, gesture, body)
     return _store_binding(src, src_code, gesture, body, entry)
 
 
@@ -117,7 +162,8 @@ def _dname(dev_id: str) -> str:
 
 def _gesture_label(gesture: str) -> str:
     return {"single": "press", "true": "triggered", "false": "cleared",
-            "below": "below threshold", "above": "above threshold"}.get(
+            "below": "below threshold", "above": "above threshold",
+            "below_end": "back above threshold", "above_end": "back below threshold"}.get(
         gesture, gesture.replace("_", " "))
 
 
@@ -159,15 +205,76 @@ def _binding_rules():
                              f"{_dname(tgt)} {b.get('action')}")
                     if fs:
                         title += f" for {fs}s"
-                out.append({
+                item = {
                     "id": rid, "kind": "binding", "enabled": _rule_enabled(rid),
                     "when": [when], "conditions": b.get("conditions") or [],
                     "then": [then],
                     "retrigger": b.get("retrigger"),
                     "time_window": b.get("time_window"),
                     "title": title,
-                })
+                }
+                e = b.get("end")
+                if isinstance(e, dict) and g in END_EDGE and b.get("action") in _CORE_ACTIONS:
+                    d = int(e.get("delay") or 0)
+                    item["end"] = {"type": "device", "device": tgt, "device_name": _dname(tgt),
+                                   "code": b.get("code", "state"), "action": e.get("action"),
+                                   "delay": d, "gesture": END_EDGE[g]}
+                    item["title"] += (f"; when it ended -> {_dname(tgt)} {e.get('action')}"
+                                      + (f" after {d}s" if d else ""))
+                out.append(item)
+    _merge_pairs(snap, out)
     return out
+
+
+def _is_pair(src: str, scode: str, gestures: dict) -> bool:
+    """An old on rule and off rule of one yes/no sensor that one rule with an end does the
+    same as: one target and channel, opposite on/off, no duration or end, the off rule with
+    no conditions or time window (an end ignores them), both on or both off."""
+    t, f = gestures.get("true"), gestures.get("false")
+    if not (isinstance(t, dict) and isinstance(f, dict)):
+        return False
+    sctl = ((DEVICES.get(src) or {}).get("_ctl") or {}).get(scode) or {}
+    if sctl.get("kind") != "sensor" or sctl.get("vtype") != "bool":
+        return False
+    if any(b.get("action") not in ("on", "off") or b.get("action") in BINDING_ACTIONS
+           or b.get("for") or b.get("end") for b in (t, f)):
+        return False
+    if t.get("target") != f.get("target") or t.get("code") != f.get("code") or t["action"] == f["action"]:
+        return False
+    if not set(f) <= {"target", "code", "action"}:   # split rebuilds exactly these keys
+        return False
+    return _rule_enabled(f"b|{src}|{scode}|true") == _rule_enabled(f"b|{src}|{scode}|false")
+
+
+def _merge_pairs(snap: dict, out: list):
+    """Marks both rules of each detected pair with the id of the other (the Merge button)."""
+    by_id = {r["id"]: r for r in out}
+    for src, codes in snap.items():
+        for scode, gestures in codes.items():
+            if _is_pair(src, scode, gestures):
+                a, b = f"b|{src}|{scode}|true", f"b|{src}|{scode}|false"
+                if a in by_id and b in by_id:
+                    by_id[a]["pair"], by_id[b]["pair"] = b, a
+
+
+def _rule_for_edge(src: str, code: str, g_now: str, binds: Optional[dict] = None):
+    """The rule a yes/no sensor's present state asks for: (record, delay, "start") when a rule
+    starts on it, ({target, code, action}, delay, "end") when it is another rule's end, else
+    None. binds: a snapshot of the bindings to read instead of the live ones."""
+    if g_now not in ("true", "false"):
+        return None
+    if binds is None:
+        with _bindings_lock:
+            gs = {g: dict(b) for g, b in (_bindings.get(src, {}).get(code, {}) or {}).items()}
+    else:
+        gs = (binds.get(src) or {}).get(code) or {}
+    if gs.get(g_now):
+        return gs[g_now], 0, "start"
+    o = gs.get(END_EDGE[g_now]) or {}
+    e = o.get("end")
+    if isinstance(e, dict):
+        return {"target": o.get("target"), "code": o.get("code"), "action": e.get("action")}, int(e.get("delay") or 0), "end"
+    return None
 
 
 def _auto_rules():
@@ -285,6 +392,7 @@ def rule_enable(body: RuleIdBody, request: Request):
     # disabling an inching rule should drop any armed timer immediately
     if rid.startswith("b|") and body.enabled is False:
         _cancel_deferred(f"for|{rid}")              # a disabled rule's pending revert does not land
+        _cancel_deferred(f"end|{rid}")              # nor its waiting end
     if rid.startswith("a|") and rid.endswith("|inch") and body.enabled is False:
         _cancel_inching(rid.split("|", 1)[1].rsplit("|", 1)[0])
     if body.enabled is False:
@@ -312,6 +420,7 @@ def rule_delete(body: RuleIdBody, request: Request):
             _rules_disabled.discard(rid)
             _save_settings()
         _cancel_deferred(f"for|{rid}")              # its "for N min" revert goes with it
+        _cancel_deferred(f"end|{rid}")              # and its waiting end
         return {"ok": True}
     if parts[0] == "a" and len(parts) >= 3:
         key = parts[1]
@@ -339,6 +448,66 @@ def rule_delete(body: RuleIdBody, request: Request):
         _cancel_sched_retry(rid)
         return {"ok": True}
     raise HTTPException(400, "bad rule id")
+
+
+def _bin_parts(rid: str):
+    parts = rid.split("|")
+    if len(parts) != 4 or parts[0] != "b":
+        raise HTTPException(400, "bad rule id")
+    return parts[1], parts[2], parts[3]
+
+
+@use_route
+@app.post("/api/rules/merge")
+def rule_merge(body: RuleIdBody, request: Request):
+    """An on rule and an off rule of one yes/no sensor become one rule with an end (only at
+    the user's click; Split undoes it)."""
+    src, scode, g = _bin_parts(body.id)
+    if g not in ("true", "false"):
+        raise HTTPException(400, "only the rules of a yes/no sensor merge")
+    tid, fid = f"b|{src}|{scode}|true", f"b|{src}|{scode}|false"
+    _rule_guard(tid, request)
+    _rule_guard(fid, request)
+    with _bindings_lock:
+        gs = _bindings.get(src, {}).get(scode, {}) or {}
+        if not _is_pair(src, scode, gs):
+            raise HTTPException(409, "not a pair any more")
+        gs["true"]["end"] = {"action": gs["false"]["action"], "delay": 0}
+        del gs["false"]
+        _rules_disabled.discard(fid)
+        _save_settings()
+    return {"ok": True, "id": tid}
+
+
+@use_route
+@app.post("/api/rules/split")
+def rule_split(body: RuleIdBody, request: Request):
+    """A rule with an end becomes the two rules it was: its end goes to a rule of its own on
+    the opposite edge (a delay is lost)."""
+    rid = body.id
+    src, scode, g = _bin_parts(rid)
+    _rule_guard(rid, request)
+    with _bindings_lock:
+        gs = _bindings.get(src, {}).get(scode, {}) or {}
+        b = gs.get(g)
+        if not b:
+            raise HTTPException(404, "no such rule")
+        e = b.get("end")
+        if not isinstance(e, dict):
+            raise HTTPException(400, "the rule has no end")
+        if g not in ("true", "false"):
+            raise HTTPException(400, "the end of a numeric trigger has no rule of its own to split into")
+        og = END_EDGE[g]
+        if og in gs:
+            raise HTTPException(409, f"b|{src}|{scode}|{og} exists already")
+        gs[og] = {"target": b.get("target"), "code": b.get("code"), "action": e.get("action")}
+        b.pop("end", None)
+        new = f"b|{src}|{scode}|{og}"
+        if rid in _rules_disabled:
+            _rules_disabled.add(new)
+        _save_settings()
+    _cancel_deferred(f"end|{rid}")
+    return {"ok": True, "ids": [rid, new]}
 
 
 async def _run_then_action(then: dict):
@@ -375,7 +544,7 @@ def _nothing_sent_why(b: dict) -> str:
 @app.post("/api/rules/run")
 async def rule_run(body: RuleIdBody, request: Request):
     """Manually fire a rule's action(s) to test the wiring -- ignores the rule's
-    enabled flag, time window and conditions."""
+    enabled flag, time window and conditions. A rule with an end runs its start only."""
     rid = body.id
     parts = rid.split("|")
     if parts[0] == "b" and len(parts) == 4:

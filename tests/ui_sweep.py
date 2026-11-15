@@ -252,6 +252,7 @@ CHECK_JS = r"""
   // states the sweep's house cannot reach: the builder's back button, a screen's MAC to confirm, a finished or discovered ESP screen, a satellite with a microphone (Settings -> Voice)
   const UNREACHABLE = new Set(['panels.back', 'panels.mac', 'esp.download', 'esp.usb', 'esp.code', 'esp.name', 'esp.bind', 'voiceset.needwake',
     'header.viewlock',    // shown only while View only is on
+    'auto.end',           // a rule with an end or an old on/off pair: the sweep's house has neither
     'device.roommap',     // a map-set room: the house has no map (test_room_map_ui covers it)
     'device.ok', 'device.renchan', 'tabs.roommenu', 'tabs.alloff',     // OK after a change; a channel's name; a room tab (test_dashboard_js covers All lights off)
     'climate.fan', 'climate.mode', 'climate.more',                     // one or the other by the width: fan and mode behind More on a phone

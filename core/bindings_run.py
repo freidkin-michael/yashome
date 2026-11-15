@@ -38,6 +38,40 @@ def _execute_binding_inner(src_id: str, code: str, gesture: str, force: bool = F
             return {"target": gone, "code": "", "error": "offline", "why": why}
         log.info(f"[binding] {src_id}/{code}={gesture} -> skipped (conditions)")
         return
+    return _run_binding_entry(rid, src_id, code, gesture, b, force)
+
+
+def _execute_rule_end(src_id: str, code: str, start_g: str, now: bool = False):
+    """The "when it ended" part of the rule that starts on start_g: at once (or now=True), or
+    after its delay as a kept shot end|<rid>. Conditions and the time window gate the start only."""
+    eg = END_EDGE.get(start_g)
+    if not eg:
+        return None
+    tok = _CAUSE.set(f"rule:{src_id}/{code}={eg}")
+    try:
+        with _bindings_lock:
+            b = _bindings.get(src_id, {}).get(code, {}).get(start_g)
+            b = dict(b) if b else {}
+        e = b.get("end")
+        if not isinstance(e, dict) or e.get("action") not in ("on", "off") or b.get("action") in BINDING_ACTIONS:
+            return None
+        rid = f"b|{src_id}|{code}|{start_g}"
+        if not _rule_enabled(rid):
+            return None
+        target, tcode, on = b.get("target"), b.get("code"), e["action"] == "on"
+        delay = int(e.get("delay") or 0)
+        if delay > 0 and not now:
+            _schedule_deferred(f"end|{rid}", delay, target, tcode, on, "end")
+            log.info(f"[binding] {src_id}/{code}={eg} -> {target}/{tcode}={on} in {delay}s")
+            return {"target": target, "code": tcode, "value": on, "after": delay}
+        return _run_binding_entry(rid, src_id, code, eg, {"target": target, "code": tcode, "action": e["action"]})
+    finally:
+        _CAUSE.reset(tok)
+
+
+def _run_binding_entry(rid: str, src_id: str, code: str, gesture: str, b: dict, force: bool = False):
+    """Send what a rule record says, its guards passed: a plug-in's action, a transport's own
+    way, or the generic path with the echo mark, the origin, the for-timer and inching."""
     if b.get("action") in BINDING_ACTIONS:              # a plug-in's action (its target is its own)
         res = BINDING_ACTIONS[b["action"]]["run"]({**b, "_forced": True} if force else b)
         res = dict(res) if isinstance(res, dict) else {}

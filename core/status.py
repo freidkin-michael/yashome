@@ -249,7 +249,7 @@ def _rearm_after_outage(dev_id: str, st: dict, before: dict):
         if val is True and before.get(code) is True and _inching_sec(dev_id, code) > 0 \
                 and not _deferred_active(f"inch|{dev_id}/{code}"):
             with _pending_lock:
-                busy = any(t.startswith("for|") and s.get("device") == dev_id and s.get("code") == code
+                busy = any(t.startswith(("for|", "end|")) and s.get("device") == dev_id and s.get("code") == code
                            for t, s in _pending.items())
             if not busy:
                 _arm_inching(dev_id, code)
@@ -311,29 +311,55 @@ def _safe_execute_binding(src_id: str, code: str, gesture: str):
     """Run a rule; its result (target, code, value, or error), None when no rule ran. An action that
     raises is a result too ({"error": text}): the press log and a card tap say it did not go out."""
     try:
-        result = _execute_binding(src_id, code, gesture)
-        if result and result.get("error"):                  # the press log says why nothing happened
-            tgt = result.get("target")
-            who = BY_ID_NAME.get(tgt, tgt) if tgt else result.get("action")
-            if result["error"] == "offline":
-                _tag_press(src_id, code, gesture, f"skipped: {who} {result.get('why') or 'offline'}")
-            else:
-                err = result["error"]
-                _tag_press(src_id, code, gesture, f"failed: {who} {err}" if who else f"failed: {err}")
-        if result and not result.get("error"):
-            tgt = result.get("target")
-            what = result.get("value", result.get("action", ""))
-            _tag_press(src_id, code, gesture, f"{BY_ID_NAME.get(tgt, tgt)}.{result.get('code', '')}={what}"
-                       if tgt else str(result.get("action") or what))
-        if result:
-            _emit({"kind": "rule", "device": src_id, "code": code, "gesture": gesture, "target": result.get("target"), "tcode": result.get("code"),
-                   "value": result.get("value", result.get("action")), "error": result.get("error") or "", "source": f"rule:{src_id}/{code}={gesture}"})
-        return result
+        return _report_rule_result(src_id, code, gesture, _execute_binding(src_id, code, gesture))
     except Exception as e:
-        err = str(e) or type(e).__name__
-        log.warning(f"[binding] {src_id}/{code}/{gesture} -> ERR {err}")
-        _tag_press(src_id, code, gesture, f"failed: {err}")
-        return {"error": err, "raised": True}      # a text of "offline" is still a failure, not a skip
+        return _rule_raised(src_id, code, gesture, e)
+
+
+def _report_rule_result(src_id: str, code: str, gesture: str, result):
+    """The press log line and the event of what a rule did on this edge."""
+    if result and result.get("error"):                  # the press log says why nothing happened
+        tgt = result.get("target")
+        who = BY_ID_NAME.get(tgt, tgt) if tgt else result.get("action")
+        if result["error"] == "offline":
+            _tag_press(src_id, code, gesture, f"skipped: {who} {result.get('why') or 'offline'}")
+        else:
+            err = result["error"]
+            _tag_press(src_id, code, gesture, f"failed: {who} {err}" if who else f"failed: {err}")
+    if result and not result.get("error"):
+        tgt = result.get("target")
+        what = result.get("value", result.get("action", ""))
+        _tag_press(src_id, code, gesture, f"{BY_ID_NAME.get(tgt, tgt)}.{result.get('code', '')}={what}"
+                   if tgt else str(result.get("action") or what))
+    if result:
+        _emit({"kind": "rule", "device": src_id, "code": code, "gesture": gesture, "target": result.get("target"), "tcode": result.get("code"),
+               "value": result.get("value", result.get("action")), "error": result.get("error") or "", "source": f"rule:{src_id}/{code}={gesture}"})
+    return result
+
+
+def _rule_raised(src_id: str, code: str, gesture: str, e: Exception):
+    err = str(e) or type(e).__name__
+    log.warning(f"[binding] {src_id}/{code}/{gesture} -> ERR {err}")
+    _tag_press(src_id, code, gesture, f"failed: {err}")
+    return {"error": err, "raised": True}      # a text of "offline" is still a failure, not a skip
+
+
+def _safe_rule_end(src_id: str, code: str, start_g: str, now: bool = False):
+    """The end of the rule that starts on start_g, reported under its end gesture."""
+    eg = END_EDGE.get(start_g, start_g)
+    try:
+        return _report_rule_result(src_id, code, eg, _execute_rule_end(src_id, code, start_g, now))
+    except Exception as e:
+        return _rule_raised(src_id, code, eg, e)
+
+
+def _safe_rule_edge(src_id: str, code: str, g: str):
+    """A yes/no sensor's edge: a start cancels its rule's waiting end, then the rule that starts
+    on g runs and so does the end of the rule that starts on the opposite edge."""
+    _cancel_deferred(f"end|b|{src_id}|{code}|{g}")
+    r = _safe_execute_binding(src_id, code, g)
+    e = _safe_rule_end(src_id, code, END_EDGE[g])
+    return r if r is not None else e
 
 
 ORIGIN_ECHO_S = 5          # a change of a channel this soon after a rule's command is the echo of it
@@ -360,7 +386,7 @@ def _after_quiet(device: str) -> None:
         _quiet_pending.discard((dev, code))
         if _sensor_last.get(f"{dev}/{code}"):
             log.info(f"[binding] {dev}/{code}=true held through a config change and still true: rule runs now")
-            _bg.submit(_safe_execute_binding, dev, code, "true")
+            _bg.submit(_safe_rule_edge, dev, code, "true")
 
 
 def _seed_sensor_last(name, cfg, values):
@@ -402,7 +428,7 @@ def _fire_sensor_triggers(name, cfg, values):
                 log.info(f"[binding] presence after a radar config change ignored: {name}/{code}=true ({q[1]})")
                 _quiet_pending.add((name, code))
                 continue
-            _bg.submit(_safe_execute_binding, name, code, g)
+            _bg.submit(_safe_rule_edge, name, code, g)
             continue
         # numeric thresholds
         try:
@@ -425,11 +451,14 @@ def _fire_sensor_triggers(name, cfg, values):
                 continue
             if _sensor_arm[ak] and in_zone:
                 _sensor_arm[ak] = False
+                _cancel_deferred(f"end|b|{name}|{code}|{g}")          # a new start: the waiting end is stale
                 _bg.submit(_safe_execute_binding, name, code, g)
             elif not _sensor_arm[ak]:
                 left = (num > thr + h) if g == "below" else (num < thr - h)
                 if left:
                     _sensor_arm[ak] = True
+                    if b.get("end"):
+                        _bg.submit(_safe_rule_end, name, code, g)
 
 
 _MAIN_LOOP: "asyncio.AbstractEventLoop | None" = None   # set in _start_pollers

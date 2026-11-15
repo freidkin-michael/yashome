@@ -311,9 +311,12 @@ def check_rules(now: float) -> dict:
         g_now = "true" if live else "false"
         if g_now == g0 or now - since < GRACE_S:
             continue
-        b = binds.get(src, {}).get(scode, {}).get(g_now)
+        hit = core.rule_for_edge(src, scode, g_now, binds)                       # a rule of its own, or the end of the rule that set it
+        b, delay, part = hit if hit else (None, 0, "")
         if not b or not _plain(b) or b.get("target") != tgt or b.get("code") != tcode:
             continue                                                             # no opposite rule for this channel: nothing to enforce
+        if now - since < GRACE_S + delay:
+            continue                                                             # the end waits its own delay first
         have = (core.status_copy(tgt, {}).get("values") or {}).get(tcode)
         if have is None:
             continue
@@ -337,7 +340,8 @@ def check_rules(now: float) -> dict:
             found[key] = ("retry", subject, _msg(base, (RULE_WAIT,)))
             continue
         t[0], t[1] = now, t[1] + 1
-        res = core.safe_execute_binding(src, scode, g_now)
+        res = (core.safe_rule_end(src, scode, {"true": "false", "false": "true"}[g_now], now=True) if part == "end"
+               else core.safe_execute_binding(src, scode, g_now))
         if isinstance(res, dict) and res.get("error"):
             found[key] = ("retry" if t[1] < 2 else "alert", subject, _msg(base, (RULE_FAIL, g_now, res["error"])))
             continue

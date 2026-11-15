@@ -5,6 +5,8 @@
   const showName = s => (Home.showName ? Home.showName(s) : s);     // for drawing only: a name stays the key everywhere else
   // detail by zoom: names and values need a big enough icon (unless the setting draws them always)
   const detailLevel = (px, on) => (on === false || px >= 28 ? 'full' : 'icons');
+  // state shapes: a filled dot on a thing that is on (Settings -> This screen); an old core without the API: on
+  const marksOn = () => !Home.stateMarks || Home.stateMarks();
   // the legend row and the caption for a numbered badge (a group of devices close together)
   const clusterLegend = () => `<div data-legend="cluster"><b style="display:inline-block;min-width:22px;text-align:center;border:2px solid #5b8cff;border-radius:50%">3</b> ${esc(i18n('a group of devices close together: tap to zoom in and open it'))}</div>`;
   const clusterHint = n => n > 0 ? i18n('Blue numbers are groups of devices: tap one to zoom in.') : '';

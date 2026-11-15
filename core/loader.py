@@ -194,6 +194,8 @@ PLUGIN_API = {
     "events_lock": "_events_lock",
     "events": "_events",
     "safe_execute_binding": "_safe_execute_binding",
+    "safe_rule_end": "_safe_rule_end",
+    "rule_for_edge": "_rule_for_edge",
     "check_topic_name": "_check_topic_name",
     "bindings_lock": "_bindings_lock",
     "bindings": "_bindings",

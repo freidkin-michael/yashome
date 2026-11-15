@@ -6,7 +6,7 @@
     // a plug-in's mark on a device's icon (thread: a Thread router): window.MapMarks = [fn(device id) -> {glyph, title} | null]
     const markOf = it => { if(it.kind !== 'device') return null; for(const f of (window.MapMarks || [])){ try { const m = f(it.dev); if(m) return m; } catch(e){ /* a plug-in's */ } } return null; };
     function thingView(it){
-      const V = {tone: '#c9d1dc', glow: 0, badge: '', tip: nameOf(it), bad: false, ring: '', dim: false, glyph: '', mark: markOf(it)};
+      const V = {tone: '#c9d1dc', glow: 0, badge: '', tip: nameOf(it), bad: false, ring: '', dim: false, glyph: '', mark: markOf(it), on: false};
       if(it.kind === 'device' && !cands.some(c => c.id === it.dev || (c.members || []).includes(it.dev))){   // its device is gone (a removed blaster): a marker
         V.tone = '#555b66'; V.bad = true; V.dim = true; V.tip += ' - ' + i18n('device removed');
         return V;
@@ -30,7 +30,7 @@
       if(dv && dv.ir_power){                     // an IR fixture on a wall switch (a lamp with a fan): the light is the switch's word, the rest what was last SENT
         const fed = ((Home.state(dv.ir_power.device) || {}).values || {})[dv.ir_power.code];
         const sent = Object.keys(v).filter(k => /^sent/.test(k)).sort().map(k => i18n(v[k]));
-        V.tone = fed ? '#ffd24d' : '#c9d1dc'; if(fed) V.glow = 0.6;
+        V.tone = fed ? '#ffd24d' : '#c9d1dc'; if(fed){ V.glow = 0.6; V.on = true; V.told = true; }
         V.badge = fed === false ? i18n('Off') : sent.join(' ');
         V.tip += ' - ' + (fed === false ? i18n('no power') : fed ? i18n('on') : '') + (sent.length && fed !== false ? ' \u00b7 ' + i18n('sent: {0}', sent.join(', ')) : '');
         return V;
@@ -39,7 +39,7 @@
         const on = sts.some(c => c.code ? !!(c.st.values || {})[c.code] : Object.values(c.st.values || {}).some(x => x === true));
         let lvl = 1;
         for(const c of sts){ const sfx = (c.code || '').replace(/^state_?/, ''), b = pct((c.st.values || {})[sfx ? 'brightness_' + sfx : 'brightness']); if(b !== null) lvl = Math.max(0.35, b / 100); }
-        V.tone = on ? '#ffd24d' : '#c9d1dc';
+        V.tone = on ? '#ffd24d' : '#c9d1dc'; V.on = on;
         if(on && ['lamp', 'led', 'other'].includes(kind)) V.glow = Math.round((0.25 + 0.6 * lvl) * 100) / 100;
         return V;
       }
@@ -47,19 +47,19 @@
         case 'switch': case 'dimmer': {
           const keys = Object.keys(v).filter(k => /^state/.test(k)).sort();
           V.badge = keys.map(k => { const sfx = k.replace(/^state_?/, ''), b = pct(v[sfx ? 'brightness_' + sfx : 'brightness']); return v[k] ? (kind === 'dimmer' && b !== null ? b + '%' : '\u25cf') : '\u25cb'; }).join(kind === 'dimmer' ? ' ' : '');
-          V.tone = keys.some(k => v[k]) ? '#3ddc84' : '#c9d1dc'; break;
+          V.on = keys.some(k => v[k]); V.tone = V.on ? '#3ddc84' : '#c9d1dc'; break;
         }
-        case 'socket': V.tone = v.state === true || v.state === 'ON' ? '#ffd24d' : '#c9d1dc'; if(typeof v.power === 'number' && v.power >= 1) V.badge = Math.round(v.power) + ' W'; break;
+        case 'socket': V.on = v.state === true || v.state === 'ON'; V.tone = V.on ? '#ffd24d' : '#c9d1dc'; if(typeof v.power === 'number' && v.power >= 1) V.badge = Math.round(v.power) + ' W'; break;
         case 'lock':
           V.glyph = ico(v.locked === false ? 'unlock' : 'lock', 20); V.tone = v.locked === false ? '#ff8a3d' : '#3ddc84';
           if(v.door === 'open'){ V.badge = i18n('open'); V.tone = '#e5484d'; }
           break;
         case 'door': if(v.contact === false || v.door === 'open'){ V.badge = i18n('open'); V.tone = '#e5484d'; } else V.tone = '#3ddc84'; break;
-        case 'motion': if(v.occupancy || v.presence){ V.ring = 'pulse'; V.tone = '#3ddc84'; }   // a radar with a thermometer: its reading too
+        case 'motion': if(v.occupancy || v.presence){ V.ring = 'pulse'; V.tone = '#3ddc84'; V.on = true; }   // a radar with a thermometer: its reading too
         // falls through
         case 'climate': V.badge = [typeof v.temperature === 'number' ? YDisp.temp(v.temperature, it.dev + '/temperature') + '\u00b0C' : '', typeof v.humidity === 'number' ? YDisp.hum(v.humidity, it.dev + '/humidity') + '%' : ''].filter(Boolean).join('\u00a0\u00a0'); break;   // two no-break spaces: two readings, not one
-        case 'ac': if(v.power === true || v.power === 'ON'){ V.tone = v.mode === 'heat' ? '#ff8a3d' : v.mode === 'cool' ? '#4aa3ff' : '#3ddc84'; if(typeof v.temp === 'number') V.badge = num(v.temp) + '\u00b0'; } break;
-        case 'tv': if(v.power === true){ V.tone = '#ffd24d'; V.glow = 0.3; } break;
+        case 'ac': if(v.power === true || v.power === 'ON'){ V.on = true; V.tone = v.mode === 'heat' ? '#ff8a3d' : v.mode === 'cool' ? '#4aa3ff' : '#3ddc84'; if(typeof v.temp === 'number') V.badge = num(v.temp) + '\u00b0'; } break;
+        case 'tv': if(v.power === true){ V.tone = '#ffd24d'; V.glow = 0.3; V.on = true; } break;
         case 'speaker': {
           const cand = cands.find(c => c.id === it.dev) || {}, spk = Home.state((cand.members || [])[0]) || {};
           if(spk.values && spk.values.now && spk.values.now !== 'idle') V.ring = 'wave'; else if(v.listen) V.ring = 'listen';
@@ -70,15 +70,16 @@
       return V;
     }
     function iconHTML(it){
-      const V = thingView(it), lifted = lift && lift.active && lift.it === it && lift.i === undefined;
+      const V = thingView(it), pip = V.on && marksOn(), lifted = lift && lift.active && lift.it === it && lift.i === undefined;
       const cue = V.ring === 'pulse' ? 'animation:mpulse 1.4s infinite;' : V.ring === 'wave' ? 'animation:mwave 1s infinite;' : V.ring === 'listen' ? 'box-shadow:0 0 0 4px rgba(61,220,132,.35);' : '';
-      return `<div data-id="${esc(it.id)}" title="${esc(V.tip)}"${V.dim ? ' data-dim="1"' : ''} style="position:absolute;left:${it.x * 100}%;top:${it.y * 100}%;
+      return `<div data-id="${esc(it.id)}" title="${esc(pip && !V.told ? V.tip + ' - ' + i18n('on') : V.tip)}"${V.dim ? ' data-dim="1"' : ''} style="position:absolute;left:${it.x * 100}%;top:${it.y * 100}%;
         transform:translate(-50%,-50%) rotate(calc(var(--rot,0) * -90deg)) scale(var(--inv,1));width:34px;height:34px;border-radius:50%;background:#0f141b;border:3px solid ${V.tone};filter:drop-shadow(0 0 2px rgba(0,0,0,.95));${cue}
         display:flex;align-items:center;justify-content:center;color:#fff;cursor:pointer;touch-action:none;z-index:${V.badge || V.bad ? 3 : 1};${S.pending && S.pending.id === it.id ? 'outline:3px solid #ffb020;' : ''}${lifted ? 'outline:4px solid #ffb020;box-shadow:0 8px 18px rgba(0,0,0,.6);' : ''}">${V.glyph || iconOf(it)}<span style="position:absolute;left:-9px;top:-9px;right:-9px;bottom:-9px;border-radius:50%"></span>
-        ${V.badge ? `<span class="mb" style="position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:2px;font-size:11px;line-height:14px;white-space:nowrap;background:rgba(0,0,0,.7);color:${V.tone === '#e5484d' ? '#ff9a9a' : '#fff'};padding:0 4px;border-radius:6px">${esc(V.badge)}</span>` : ''}
-        <span class="mn${standalone(it) ? ' always' : ''}" style="position:absolute;left:50%;top:calc(100% + ${V.badge ? 16 : 2}px);transform:translateX(-50%);font-size:11px;line-height:14px;white-space:nowrap;color:#cfd8e3;text-shadow:0 0 3px #000,0 0 3px #000">${esc(mapLabel(it))}</span>
-        ${V.mark ? `<span title="${esc(V.mark.title || '')}" style="position:absolute;left:-6px;top:-6px;background:#4aa3ff;color:#fff;border-radius:50%;width:16px;height:16px;font-size:10px;line-height:16px;text-align:center;font-weight:700">${esc(V.mark.glyph || '')}</span>` : ''}
-        ${V.bad ? '<span style="position:absolute;right:-6px;top:-6px;background:#e5484d;color:#fff;border-radius:50%;width:16px;height:16px;font-size:11px;line-height:16px;text-align:center;font-weight:700">!</span>' : ''}</div>`;
+        ${pip ? `<span class="mp" aria-hidden="true" style="position:absolute;right:-5px;bottom:-5px;width:12px;height:12px;border-radius:50%;background:${V.tone};border:2px solid #0f141b"></span>` : ''}
+        ${V.badge ? `<span class="mb" style="position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:2px;font-size:12px;line-height:14px;white-space:nowrap;background:rgba(0,0,0,.7);color:${V.tone === '#e5484d' ? '#ff9a9a' : '#fff'};padding:0 4px;border-radius:6px">${esc(V.badge)}</span>` : ''}
+        <span class="mn${standalone(it) ? ' always' : ''}" style="position:absolute;left:50%;top:calc(100% + ${V.badge ? 16 : 2}px);transform:translateX(-50%);font-size:12px;line-height:14px;white-space:nowrap;color:#cfd8e3;text-shadow:0 0 3px #000,0 0 3px #000">${esc(mapLabel(it))}</span>
+        ${V.mark ? `<span title="${esc(V.mark.title || '')}" style="position:absolute;left:-6px;top:-6px;background:#4aa3ff;color:#fff;border-radius:50%;width:16px;height:16px;font-size:12px;line-height:16px;text-align:center;font-weight:700">${esc(V.mark.glyph || '')}</span>` : ''}
+        ${V.bad ? '<span style="position:absolute;right:-6px;top:-6px;background:#e5484d;color:#fff;border-radius:50%;width:16px;height:16px;font-size:12px;line-height:16px;text-align:center;font-weight:700">!</span>' : ''}</div>`;
     }
     function glowSVG(){                                                  // a soft warm light around each lamp that is on
       const p = plan(), w = p ? p.w : 800, h = p ? p.h : 400;

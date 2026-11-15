@@ -50,7 +50,7 @@ def _fire_deferred_inner(token: str, timer=None):
             log.warning(f"[timer] {token}: channel {spec['code']} is gone, dropped")   # B-3
             return
         _set_switch(spec["device"], spec["code"], bool(spec["value"]))
-        if token.startswith(("sched|", "for|")) and spec["value"]:
+        if token.startswith(("sched|", "for|", "end|")) and spec["value"]:
             # as the scheduler does for a direct ON; a `for` revert to ON is a turn-on too, and
             # the cache set by _set_switch leaves the device's echo no edge to arm on
             _arm_inching(spec["device"], spec["code"])
@@ -74,7 +74,7 @@ def _fire_deferred_inner(token: str, timer=None):
 OFFLINE_RETRY_S = 15.0
 START_RETRY_S = 2.0         # at a start the device becomes known within the grace: look again soon
 # how long a shot due while its device is offline waits for it to come back
-_OFFLINE_KEEP_S = {"inch": 1800.0, "for": 600.0, "sched": 600.0}
+_OFFLINE_KEEP_S = {"inch": 1800.0, "for": 600.0, "sched": 600.0, "end": 600.0}
 _missed_sched: list = []          # [device, code, due]: a schedule its device was away for (kept a day)
 _waiting_shots: set = set()       # tokens whose wait was logged
 MISSED_PATH = STATUS_CACHE_PATH.with_name("missed_schedules.json")

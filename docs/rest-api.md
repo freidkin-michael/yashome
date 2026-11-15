@@ -60,16 +60,32 @@ WS     /ws                                      full state snapshot: when a stat
 ```
 GET    /api/rules                               one view over bindings and automations: [{id, kind, enabled,
                                                 when, conditions, then, title, ...}]; id b|<src>|<code>|<gesture>
-                                                (a binding) or a|<device>/<code>|sched|<time>|<action>, a|...|inch
+                                                (a binding) or a|<device>/<code>|sched|<time>|<action>, a|...|inch;
+                                                a binding with an end has end: {type, device, device_name, code,
+                                                action, delay, gesture}; both rules of an old on/off pair that
+                                                can merge have pair: <the other id>
 POST   /api/rules/run                           {id} -> {ok, ...}: run a rule now (its window and conditions
-                                                ignored); a binding adds what it did, a schedule {results};
+                                                ignored; a rule with an end runs its start only);
+                                                a binding adds what it did, a schedule {results};
                                                 409 when its target is offline or gone (nothing sent), 502 when the
                                                 command did not go out (e.g. a zigbee publish that failed)
 POST   /api/rules/enable                        {id, enabled?} -> {ok, enabled}: false (or 0) disables, absent or null enables
 POST   /api/rules/delete                        {id}
+POST   /api/rules/merge                         {id} (either rule of a pair) -> {ok, id}: the on rule gets
+                                                end {action of the off rule, delay 0}, the off rule goes;
+                                                409 "not a pair any more"
+POST   /api/rules/split                         {id} -> {ok, ids: [id, new id]}: the end becomes a rule of
+                                                its own on the opposite edge (the delay is lost); 400 no end
+                                                or a numeric trigger, 409 when that slot is taken
 PUT    /api/bindings/{src}/{code}/{gesture}     create or change a binding: {target, code, action,
                                                 for_sec?, retrigger?, conditions?, time_window?,
-                                                threshold?, hyst?} (docs/rules.md); a plug-in action
+                                                threshold?, hyst?, end?: {action, delay_s}} (docs/rules.md);
+                                                end: 400 unless a sensor gesture (true/false on a yes/no
+                                                sensor, below/above on a numeric one), action and end.action
+                                                on/off, no for_sec, delay_s 0..7 days, not a plug-in action;
+                                                409 when the opposite yes/no slot is taken, or when writing
+                                                into the end slot of a rule with an end; a changed or removed
+                                                end cancels its waiting shot; a plug-in action
                                                 marked house_token_only: 403 for any other token, also
                                                 on rules/run, enable and delete
 GET    /api/automation/{dev}/{code}             auto-off + schedule of a channel
@@ -105,9 +121,10 @@ PUT    /api/tile_sizes/{scope}                  {device, w?, h?, col?, hn?} -> {
                                                 (0-8), h min height px (0-2000), col pinned column (-1-32), hn min height
                                                 px on a narrow screen (<= 640 px; absent = kept as stored), clamped;
                                                 all 0 and col -1 = auto, the entry is dropped
-GET    /api/house                               -> {lang, langs, backup_at?, demo_host?}: the house language (Settings -> House language) and the ones there are
+GET    /api/house                               -> {lang, langs, backup_at?, demo_host?, rule_end_delay_s?}: the house language (Settings -> House language) and the ones there are
                                                 (English + every dictionary of i18n.json)
-PUT    /api/house                               {lang?, backup_at?, demo_host?} -> the same as GET: the house token only; /i18n.js leads with it.
+PUT    /api/house                               {lang?, backup_at?, demo_host?, rule_end_delay_s?} -> the same as GET: the house token only; /i18n.js leads with it.
+                                                rule_end_delay_s: 0..86400, the delay a new rule's When it ended starts with (Settings -> Rules);
                                                 backup_at: HH:MM or off (Settings -> Backups, the nightly loop takes it at once), "" = BACKUP_AT of .env;
                                                 demo_host: host[:port] (443) the health page checks by a TCP connect, "" = none
                                                 (window.HOUSE_LANG), the default of a screen where nobody picked a language

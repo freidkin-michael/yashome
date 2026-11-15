@@ -37,6 +37,7 @@ def test_an_led_strip_is_drawn_edited_and_cancelled_in_the_screen(query, banner,
     assert "lamp lifted: true no sheet: true" in log and "lamp esc: true" in log and "strip point dragged: true points: 2" in log     # a long press lifts, Esc cancels
     assert "state badges: \u25cf\u25cb | 27\u00b0C&nbsp;&nbsp;45% | 22\u00b0" in log and "ac cool border: true" in log                    # the live state on the icons
     assert "only the changed thing repainted: true true true" in log and "offline: true" in log
+    assert "on pip: true false true" in log and "pip offline: false" in log and "legend on row: true" in log      # on is a shape too, not only a colour
     assert 'zones: ["Alpha","Gamma","Narrowcorridor"]' in log and "clash: true" in log and 'renamed: ["Beta","Gamma","Narrowcorridor"]' in log      # zones: named, a clash refused, renamed by its label
     assert 'merged: ["Beta","Beta","Narrowcorridor"] labels: Beta,Narrowcorridor' in log and "edit mode: true" in log                         # one name = one room: one label
     assert 'drives: [[true,"state_right"]]' in log and "turns on: true" in log and "new lamp: 2 true" in log        # what a switch turns on
@@ -67,6 +68,19 @@ def test_a_house_without_a_drawing_gets_a_grid_and_a_working_map():
     log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
     assert "grid: true blank: false" in log, log                                       # the scheme answers 404: a grid, not an error page
     assert 'items: [["led",3,false,[0.3,0.3,0.3]]] puts: 1' in log and "walls: [false,true,true,true]" in log     # strips, zones and walls work as with a drawing
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here")
+def test_state_shapes_switched_off_draw_no_pip():
+    with tempfile.TemporaryDirectory() as d:
+        shutil.copy(HERE / "map_ui" / "harness.html", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
+        page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
+                               "--dump-dom", f"file://{d}/harness.html?nomarks=1"], capture_output=True, text=True, timeout=90).stdout
+    log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
+    assert "DONE" in log, log
+    assert "on pip: false false false" in log and "legend on row: false" in log
+    assert "state badges: \u25cf\u25cb | 27\u00b0C&nbsp;&nbsp;45% | 22\u00b0" in log
 
 
 @pytest.mark.skipif(CHROME is None, reason="no Chrome here")

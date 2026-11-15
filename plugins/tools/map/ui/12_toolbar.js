@@ -7,7 +7,7 @@
       l.innerHTML = (prefs.cluster_hint === false ? '' : clusterLegend()) + [['\u25cf \u25cb', 'a key on / off'], ['', 'a lamp that is on glows, brighter when brighter'], ['27\u00b0C\u00a0\u00a045%', 'temperature and humidity'], ['', 'motion: pulses while active'], ['', 'a phone and its owner: the room it is in'],
                      ['open', 'a door or window open: red'], ['!', 'no contact (grey): since when is in the tip'], ['', 'AC: blue cool, orange heat, set temperature'], ['', 'dimmed: not heard for long'],
                      ['\u2014', 'Wires: from a switch, socket or controller to what it feeds'], ['- -', 'Dashed: IR from a blaster']]
-        .map(r => `<div><b>${esc(r[0])}</b> ${esc(i18n(r[1]))}</div>`).join('') + '<hr style="border:0;border-top:1px solid var(--line)">' +
+        .map(r => `<div><b>${esc(r[0])}</b> ${esc(i18n(r[1]))}</div>`).join('') + (marksOn() ? `<div data-legend="on"><b><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#3ddc84;border:2px solid #0f141b;vertical-align:middle"></span></b> ${esc(i18n('a thing that is on: a filled dot at the bottom right of its ring'))}</div>` : '') + '<hr style="border:0;border-top:1px solid var(--line)">' +
         Object.keys(KIND_NAMES).map(k => `<div style="display:flex;gap:8px;align-items:center">${ico(k, 18)} ${esc(kindName(k))}</div>`).join('');
       l.style.display = l.style.display === 'none' ? 'block' : 'none';
     };

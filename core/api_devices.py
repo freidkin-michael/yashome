@@ -202,6 +202,7 @@ class HouseBody(Body):
     lang: Optional[str] = None
     backup_at: Optional[str] = None         # "HH:MM" or "off" (Settings -> Backups); "" = BACKUP_AT of .env
     demo_host: Optional[str] = None         # host[:port] the health page watches; "" = none
+    rule_end_delay_s: Optional[int] = None  # what "when it ended" of a new rule starts with (0..86400 s)
 
 
 @app.get("/display.js")
@@ -226,7 +227,11 @@ def put_house(body: HouseBody, request: Request):
         raise HTTPException(400, "backup time: HH:MM or off")
     if body.demo_host is not None and house_demo_host(body.demo_host) is None:
         raise HTTPException(400, "demo host: a name or an address, and :port if it is not 443")
+    if body.rule_end_delay_s is not None and not house_end_delay_ok(body.rule_end_delay_s):
+        raise HTTPException(400, "end delay: 0 .. 86400 s")
     with _settings_lock:
+        if body.rule_end_delay_s is not None:
+            _house["rule_end_delay_s"] = int(body.rule_end_delay_s)
         if body.lang is not None:
             _house["lang"] = body.lang
         if at:

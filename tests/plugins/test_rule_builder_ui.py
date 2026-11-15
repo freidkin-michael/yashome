@@ -77,13 +77,37 @@ class Sentence(unittest.TestCase):
           rbSentence({type: 'time', time: '07:00', tgt: 'Boiler', act: 'On'}, T),
           rbSentence({type: 'deviceon', src: 'Lamp', after: '5', tgt: 'Lamp'}, T),
           rbSentence({type: 'button', src: 'Remote', event: 'Button 1', tgt: '', act: ''}, T),
-          rbSentence({type: 'time', time: '', tgt: 'Boiler', act: 'On'}, T)]));
+          rbSentence({type: 'time', time: '', tgt: 'Boiler', act: 'On'}, T),
+          rbSentence({type: 'sensor', src: 'Motion, Bath', event: 'motion on', tgt: 'Light', act: 'On', endAct: 'Off', endDelay: ''}, T),
+          rbSentence({type: 'sensor', src: 'Motion, Bath', event: 'motion on', tgt: 'Light', act: 'On', endAct: 'Off', endDelay: '5 min'}, T)]));
         """, ("function rbSentence(",))
         self.assertEqual(r[0], "When Motion, Bath (motion on) -> Light: On")
         self.assertEqual(r[1], "At 07:00 -> Boiler: On")
         self.assertEqual(r[2], "When Lamp is turned on -> turn it off after 5 s")
         self.assertEqual(r[3], "")      # no target yet: no sentence
         self.assertEqual(r[4], "")
+        self.assertEqual(r[5], "When Motion, Bath (motion on) -> Light: On; when it ended -> Light: Off")
+        self.assertEqual(r[6], "When Motion, Bath (motion on) -> Light: On; when it ended, after 5 min -> Light: Off")
+
+
+class CheckFree(unittest.TestCase):
+    def test_the_two_end_refusals(self):
+        r = _run(r"""
+        const i18n = k => k;
+        let RULES = [{id: 'b|m1|presence|true', end: {gesture: 'false'}}, {id: 'b|m2|presence|false'}];
+        const go = (...a) => { try { rbCheckFree(...a); return 'ok'; } catch(e){ return e.message; } };
+        console.log(JSON.stringify([
+          go('b|m1|presence|false', null),
+          go('b|m1|presence|false', RULES[0]),
+          go('b|m2|presence|true', null, 'false'),
+          go('b|m2|presence|true', RULES[1], 'false'),
+          go('b|m3|presence|true', null, 'false')]));
+        """, ("function rbCheckFree(",))
+        self.assertEqual(r[0], "this trigger is the end of another rule; edit or split that one")
+        self.assertEqual(r[1], "ok")            # the edited rule itself
+        self.assertEqual(r[2], "a rule for the end of this trigger already exists; merge or delete it first")
+        self.assertEqual(r[3], "ok")
+        self.assertEqual(r[4], "ok")
 
 
 class DryRun(unittest.TestCase):
@@ -100,6 +124,7 @@ class DryRun(unittest.TestCase):
     let activeTab = ''; const isButtonLike = t => t === 'button';
     mk('rb-msg', ''); mk('rb-akind', 'device'); mk('rb-atgt', 'l1'); mk('rb-acode', '1'); mk('rb-aact', 'on');
     mk('rb-for', ''); mk('rb-retrig', 'restart');
+    mk('rb-end-on', false); mk('rb-end-act', ''); mk('rb-end-delay', '0');
     """
 
     def _go(self, setup: str, dry: str):

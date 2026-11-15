@@ -330,6 +330,8 @@ function stRenderCore(cur, box, tab, quiet){
           <label class="sw"><input type="checkbox" id="st-modal-cross" ${modalCrossOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
         <div class="row"><span class="rlabel">${i18n('Fold rare sections')}<br><span class="bindcaption">${i18n('In a device window the press log and the automations list start folded. Kept on this screen only.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-modal-fold" ${modalFoldOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
+        <div class="row"><span class="rlabel">${i18n('State shapes on the map')}<br><span class="bindcaption">${i18n('A thing that is on gets a small filled dot by its coloured ring on the map, so on and off differ not only by colour. Kept on this screen only.')}</span></span>
+          <label class="sw"><input type="checkbox" id="st-state-marks" ${stateMarksOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
       </section>
       <section id="st-viewonly">
         <div class="row"><span class="rlabel">${i18n('View only')}<br><span class="bindcaption">${i18n('Hides Order, Remove cards, Add device and the set-up tabs on this screen; a lock in the header shows them again. Only a screen mode, not a password: anyone can switch it off here. Kept on this screen only.')}</span></span>
@@ -388,7 +390,13 @@ function stRenderCore(cur, box, tab, quiet){
     return;
   }
   if(cur.id === 'scenes'){ stScenes(box, quiet); return; }
-  if(cur.id === 'rules'){ const sc = el('section'); if(quiet) sc.dataset.stab = 'main'; box.append(sc); renderAutomations(sc); return; }
+  if(cur.id === 'rules'){
+    const se = el('section'); se.id = 'st-ruleend'; if(quiet) se.dataset.stab = 'main';
+    se.innerHTML = `<div class="row"><span class="rlabel">${i18n('End delay for new rules')}<br><span class="bindcaption">${i18n('What the When it ended block of a new rule starts with. Rules already made keep their own.')}</span></span>
+      <span><input class="askin" id="st-rule-end-delay" type="number" min="0" step="any" style="width:90px"> ${i18n('min')}</span></div>`;
+    box.append(se); stRuleEnd(se);
+    const sc = el('section'); if(quiet) sc.dataset.stab = 'main'; box.append(sc); renderAutomations(sc); return;
+  }
   box.innerHTML = bodies[cur.id === 'overview' ? 'health' : cur.id] || '';
   if(cur.id === 'plugins'){                                 // its sections are its tabs: the list, what each is, the update
     const [a, b] = box.querySelectorAll(':scope > section');
@@ -425,6 +433,8 @@ function stRenderCore(cur, box, tab, quiet){
   if(mcr) mcr.onchange = () => { localStorage.setItem('modal.cross', mcr.checked ? '1' : '0'); applyViewMode(); };
   const mfl = box.querySelector('#st-modal-fold');
   if(mfl) mfl.onchange = () => localStorage.setItem('modal.fold', mfl.checked ? '1' : '0');
+  const sm = box.querySelector('#st-state-marks');
+  if(sm) sm.onchange = () => localStorage.setItem('screen.marks', sm.checked ? '1' : '0');
   const vo = box.querySelector('#st-view-only');
   if(vo) vo.onchange = () => { localStorage.setItem('view.only', vo.checked ? '1' : '0'); viewUnlocked = false; applyViewMode(); renderTabs(); if(typeof render === 'function') render(); };
   const rg = box.querySelector('#st-rule-group');
@@ -757,6 +767,17 @@ async function renderHealth(box){
 // the header's Health button (the watchdog plug-in) is the one sign that something needs a look: the gear has none of its own
 
 // Settings -> Overview: the demo host the health page watches (settings "house"), saved at once
+// Settings -> Rules: the delay the When it ended block of a new rule starts with (minutes here, seconds in the house)
+function stRuleEnd(box){
+  const inp = box.querySelector('#st-rule-end-delay');
+  if(!inp) return;
+  api('/api/house').then(h => { inp.value = +((h.rule_end_delay_s || 0) / 60).toFixed(3); }).catch(() => {});
+  inp.onchange = async () => {
+    const v = Math.round(+(inp.value || 0) * 60);
+    try { await api('/api/house', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rule_end_delay_s: v})}); RB_END_DELAY = v; }
+    catch(e){ alert(i18n('Error: ') + (e.message || String(e))); }
+  };
+}
 async function stDemoHost(box){
   const inp = box.querySelector('#st-demo'), save = box.querySelector('#st-demo-save');
   if(!inp) return;

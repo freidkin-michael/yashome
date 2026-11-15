@@ -31,6 +31,7 @@ window.Home = {
   },
   authHeaders: h => h || {}, state: id => window.STATE[id],
 };
+if(location.search.includes('nomarks')) Home.stateMarks = () => false;      // the screen switched the state shapes off
 const c = document.createElement('canvas'); c.width = 860; c.height = 530; c.getContext('2d').fillRect(0, 0, 860, 530);
 const png = new Promise(r => c.toBlob(r));
 const SCHEME = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 530"><g data-walls="1"><rect x="100" y="100" width="10" height="300"/></g><rect data-snap="1" x="600" y="40" width="200" height="300" rx="6"/></svg>';
@@ -273,12 +274,17 @@ function press(el){
   const keep = icon('sw1'), other = icon('cl1');
   log('state badges: ' + [icon('sw1'), icon('cl1'), icon('ac1')].map(e => e.querySelector(".mb") ? e.querySelector(".mb").textContent : "-").join(' | '));
   log('ac cool border: ' + icon('ac1').style.border.includes('74, 163, 255'));
+  log('on pip: ' + [icon('sw1'), icon('cl1'), icon('ac1')].map(e => !!e.querySelector('.mp')).join(' '));
+  $(box, 'button[data-m="legend"]').click();
+  log('legend on row: ' + !!$(box, 'div[data-m="legend"] [data-legend="on"]'));
+  $(box, 'button[data-m="legend"]').click();
   window.STATE.cl1 = {online: true, values: {temperature: 27.9, humidity: 45.2}, last_seen: Date.now() / 1000};
   __p.onState[0](); await sleep(50);
   log('only the changed thing repainted: ' + (icon('sw1') === keep) + ' ' + (icon('cl1') !== other) + ' ' + icon('cl1').textContent.includes('28\u00b0'));
   window.STATE.ac1 = {online: false, values: {}, last_seen: Date.now() / 1000 - 600};
   __p.onState[0](); await sleep(50);
   log('offline: ' + (icon('ac1').textContent.includes('!') && /no contact/.test(icon('ac1').title)));
+  log('pip offline: ' + !!icon('ac1').querySelector('.mp'));
   // zones: drawn, named, renamed by their label, a clash refused, merged (one name = one room), deleted
   const tapLabel = async name => { const t = [...box.querySelectorAll('svg text')].find(e => e.textContent === name); const b = t.getBoundingClientRect(); ptr(view, b.left + b.width / 2, b.top + b.height / 2); await sleep(60); };
   log('zones: ' + JSON.stringify(mapData.rooms.map(z => z.name)));
