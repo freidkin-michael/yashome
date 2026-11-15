@@ -218,8 +218,12 @@ fi
 docker compose version >/dev/null 2>&1 || fail "docker compose is missing"
 [ -S /run/systemd/journal/dev-log ] || fail "no systemd journal socket (/run/systemd/journal/dev-log) here"
 # entry.sh copies the image's entrypoint: a changed one (another IMAGE) is read again before it runs
+# pull only when the image is absent (docker run would print pull lines before the sha; a reinstall works offline)
+docker image inspect "$IMAGE" >/dev/null 2>&1 || {
+    pulled=$(docker pull -q "$IMAGE" 2>&1) || fail "the image could not be pulled: $(printf '%s' "$pulled" | tail -3)"
+}
 out=$(docker run --rm --entrypoint sha256sum "$IMAGE" /app/etc/docker/test/docker_entrypoint.sh 2>&1) || true
-sha=$(printf '%s\n' "$out" | awk 'NR == 1 && $1 ~ /^[0-9a-f]{64}$/ {print $1}')
+sha=$(printf '%s\n' "$out" | awk '$1 ~ /^[0-9a-f]{64}$/ {print $1; exit}')
 [ -n "$sha" ] || fail "could not read the image (pull failed?): $(printf '%s' "$out" | tail -3)"
 [ "$sha" = "$IMAGE_ENTRY_SHA" ] || fail "the image entrypoint changed; re-check entry.sh (helper/roles/thread-install.sh)"
 # another OTBR on this computer holds the radio and the wpan0 interface: two would fight

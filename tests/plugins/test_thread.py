@@ -2530,3 +2530,52 @@ def test_a_yash_node_is_marked_and_its_card_made_after_the_read_is_matched_at_on
     monkeypatch.setattr(sys.modules["yashome_plugins.pair"], "paired", lambda n: False)
     monkeypatch.setattr(sys.modules["yashome_plugins.fwdesc"], "known", lambda n: n == "esp-plain")      # a description alone counts too
     assert {n["name"]: n["yash"] for n in net.get("/api/thread", headers=HOUSE).json()["nodes"]} == {"room-radar-0a0b0c": False, "esp-plain": True}
+
+
+_ENTRY_SHA = "40329c4ae07428ed20b1a70c9758868120104c8d9d27989379f8a6cfc72cf033"
+
+
+def _entry_check(tmp_path, pull_rc, run_out, have=False):
+    """Run the image entrypoint check of thread-install.sh with a fake docker (fixture output only)."""
+    lines = (REPO / "helper" / "roles" / "thread-install.sh").read_text().splitlines()
+    a = next((i for i, ln in enumerate(lines) if ln.startswith("docker image inspect")), None)
+    assert a is not None, "thread-install.sh no longer has its docker image inspect line"
+    b = next(i for i, ln in enumerate(lines) if ln.startswith('[ "$sha" = "$IMAGE_ENTRY_SHA"'))
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "run.out").write_text(run_out)
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text('#!/bin/sh\nif [ "$1" = image ]; then exit %d; fi\nif [ "$1" = pull ]; then echo "pull: $*" >> "%s"; exit %d; fi\ncat "%s"\n'
+                      % (0 if have else 1, tmp_path / "pulls", pull_rc, tmp_path / "run.out"))
+    docker.chmod(0o755)
+    script = ('fail() { echo "thread: $*" >&2; exit 1; }\nIMAGE=img\nIMAGE_ENTRY_SHA=%s\n' % _ENTRY_SHA
+              + "\n".join(lines[a:b + 1]) + "\necho accepted\n")
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                          env={"PATH": "%s:/usr/bin:/bin" % (tmp_path / "bin")})
+
+
+def test_install_reads_the_entrypoint_sha_after_pull_lines(tmp_path):
+    out = ("WARNING: daemon access\nDigest: sha256:4a64\nStatus: Downloaded newer image for img\n"
+           "%s  /app/etc/docker/test/docker_entrypoint.sh\n" % _ENTRY_SHA)
+    r = _entry_check(tmp_path, 0, out)
+    assert r.returncode == 0 and "accepted" in r.stdout
+
+
+def test_install_without_a_sha_says_it_could_not_read(tmp_path):
+    r = _entry_check(tmp_path, 0, "Status: Downloaded newer image\nno such file\n")
+    assert r.returncode == 1 and "could not read the image" in r.stderr
+
+
+def test_install_with_another_sha_says_the_entrypoint_changed(tmp_path):
+    r = _entry_check(tmp_path, 0, "Status: Downloaded\n%s  x\n" % ("a" * 64))
+    assert r.returncode == 1 and "entrypoint changed" in r.stderr
+
+
+def test_install_with_a_failed_pull_says_so(tmp_path):
+    r = _entry_check(tmp_path, 1, "")
+    assert r.returncode == 1 and "could not be pulled" in r.stderr
+
+
+def test_install_does_not_pull_an_image_that_is_already_here(tmp_path):
+    out = "%s  /app/etc/docker/test/docker_entrypoint.sh\n" % _ENTRY_SHA
+    r = _entry_check(tmp_path, 1, out, have=True)       # a pull would fail: it must not be tried
+    assert r.returncode == 0 and "accepted" in r.stdout and not (tmp_path / "pulls").exists()
