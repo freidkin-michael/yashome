@@ -24,7 +24,7 @@ from typing import List, Literal, Optional
 
 from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import Field, model_validator
+from pydantic import Field, StrictBool, model_validator
 
 import app as core
 

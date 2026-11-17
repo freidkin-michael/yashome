@@ -223,3 +223,7 @@ GET    /api/zigbee/gateway/key                  {key}: the network key (house to
 POST   /api/zigbee/gateway/check                {port?} -> {ok, how, args}: a TCP connect to a network coordinator (house token)
 POST   /api/zigbee/ui                           {url}: a pass (a cookie for /plugins/zigbee/ui, 12 h) to zigbee2mqtt's page (house token)
 ```
+
+The panels plug-in's content fit has `GET`/`PATCH /api/panels/fit-settings` (its tunables, PATCH with the house token),
+`POST /api/panels/fit` (the plans of up to 200 widgets) and `PUT /api/panels/{name}/fit` (a panel's switch); its README
+describes them.

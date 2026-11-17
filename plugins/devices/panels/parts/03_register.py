@@ -211,9 +211,12 @@ def bind(body: BindBody, request: Request):
     sc = caps.get("screen") or {}
     w, h = int(sc.get("w") or d.get("w") or 1024), int(sc.get("h") or d.get("h") or 600)
     w, h = max(16, min(4096, max(w, h))), max(16, min(4096, min(w, h)))
+    new = body.panel not in _layouts
     p = _layouts.setdefault(body.panel, {})
     p.setdefault("title", str(d.get("name") or d.get("model") or body.panel)[:40])
     p.setdefault("widgets", [])
+    if new:
+        p["fit_content"] = True                   # a new panel's content fits its widgets; an existing one keeps its look
     p.update(hw="android", w=w, h=h, device=body.id, caps=_durable(caps), can=_can(caps))
     _save_layouts()
     return {"ok": True, "panel": body.panel, "w": w, "h": h, "can": _can(caps)}

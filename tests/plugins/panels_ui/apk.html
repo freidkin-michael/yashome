@@ -4,8 +4,12 @@
 <script>
 window.__errs = []; window.onerror = m => { __errs.push(m); };
 const API = {
-  '/api/panels': [{name: 'hall', title: 'Hall', w: 800, h: 480, hw: 'android'}, {name: 'kit', title: 'Kitchen', w: 480, h: 320, hw: 'w7', room: 'r1'}],
-  '/api/rooms': [{id: 'r1', name: 'Kitchen room'}], '/api/panels/hw': [{hw: 'w7', label: 'W7', firmware: true, chip: 'ESP32-S3'}],
+  '/api/panels': [{name: 'hall', title: 'Hall', w: 800, h: 480, hw: 'android', fit_content: false},
+                  {name: 'kit', title: 'Kitchen', w: 480, h: 320, hw: 'w7', room: 'r1', fit_content: true},
+                  {name: 'knob', title: 'Knob', w: 240, h: 240, hw: 'k1', fit_content: false}],
+  '/api/rooms': [{id: 'r1', name: 'Kitchen room'}], '/api/panels/hw': [{hw: 'w7', label: 'W7', firmware: true, chip: 'ESP32-S3', kind: 'canvas'},
+                                                                     {hw: 'k1', label: 'Knob', firmware: true, chip: 'ESP32-C3', kind: 'list'}],
+  '/api/panels/fit-settings': {pad_px: 6, min_px: 12, max_px: 300, max_lines: 2, icon_pct: 40},
   '/plugins/panels/app': {code: 36, name: '3.32'}, '/api/panels/pairing': {},
   '/api/panels/launcher': {apk: true, apk_time: 1790000000, apk_name: '3.32', apk_code: 36, busy: true, progress: 50},
   '/api/panels/discovered': {pairing: 60, registered: [
@@ -14,11 +18,13 @@ const API = {
     {id: 'new', status: 'bound', panel: 'hall', caps: {app: '3.32', app_code: 36},
      watch: {on: false, after_min: 3, every_min: 15}, watch_last: {noadb: true}}]}};
 let modal = '';
+window.__fitPuts = [];
 window.__asked = []; window.confirm = m => { __asked.push(m); return false; };
 window.i18n = (k, ...a) => String(k).replace(/\{(\d)\}/g, (_, i) => a[i]);
 window.Home = {icon: () => '<svg></svg>', btnEdit: (t, a) => `<button class="${a.class}" data-name="${a['data-name'] || ''}" data-id="${a['data-id'] || ''}" title="${t}"></button>`,
   btnDelete: (t, a) => `<button class="${a.class}" data-name="${a['data-name'] || ''}" title="${t}"></button>`, escapeHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), when: t => 'WHEN',
-  api: u => u in API ? Promise.resolve(JSON.parse(JSON.stringify(API[u]))) : Promise.reject(new Error('404 ' + u)),
+  api: (u, o) => o && o.method === 'PUT' && u.endsWith('/fit') ? (__fitPuts.push([u, JSON.parse(o.body)]), Promise.resolve({ok: true}))
+    : u in API ? Promise.resolve(JSON.parse(JSON.stringify(API[u]))) : Promise.reject(new Error('404 ' + u)),
   refresh: () => {}, openModal: (h, id) => { modal = id; document.getElementById('modal').innerHTML = h; }, closeModal: () => {}, modalId: () => modal};
 window.HomePlugins = {addFlow: [], register: o => { window.__pn = o; }};
 window.PW = {};
@@ -48,7 +54,16 @@ const wait = (f, n = 100) => new Promise((ok, no) => { const t = setInterval(() 
       acts: [...c.querySelectorAll('.pnl-acts > *')].map(e => e.tagName === 'SELECT' ? 'room:' + e.value : e.className.split(' ').find(k => k.startsWith('pn-'))),
       titles: [...c.querySelectorAll('.pnl-acts button')].map(b => b.title),
       textButtons: [...c.querySelectorAll('button')].filter(b => b.textContent.trim()).map(b => b.textContent.trim()),
-      note: c.querySelector('.pnl-note').textContent.replace(/\s+/g, ' ').trim()}));
+      note: (n => { n.querySelectorAll('label:has(.pn-fit)').forEach(l => l.remove()); return n.textContent; })(
+        c.querySelector('.pnl-note').cloneNode(true)).replace(/\s+/g, ' ').trim(),
+      fit: c.querySelector('.pn-fit') ? [c.querySelector('.pn-fit').checked, c.querySelector('.pn-fit').closest('label').textContent.trim()] : null}));
+    await wait(() => document.getElementById('pn-fit-row').style.display === '');
+    out.fitRow = ['pn-fit-pad', 'pn-fit-min', 'pn-fit-max', 'pn-fit-lines', 'pn-fit-icon'].map(i => document.getElementById(i).value);
+    const fitBox = box.querySelector('.pnl-card[data-name="hall"] .pn-fit');
+    fitBox.click();                                      // a control of the card: the builder stays shut
+    await wait(() => __fitPuts.length === 1);
+    out.fitPuts = __fitPuts;
+    out.fitOnControl = !!document.getElementById('pnl-builder');
     box.querySelector('.pnl-card .pn-room').click();
     box.querySelector('.pnl-card .pn-del').click();
     out.builderOnControl = !!document.getElementById('pnl-builder');

@@ -1,0 +1,25 @@
+{"templates": [
+  {"id": "clock_weather_4", "name": "Clock + weather + 4 buttons",
+   "cells": [
+     {"type": "clock", "x": 0, "y": 0, "w": 1, "h": 0.3},
+     {"type": "weather", "x": 0, "y": 0.3, "w": 0.5, "h": 0.7},
+     {"type": "toggle", "x": 0.5, "y": 0.3, "w": 0.25, "h": 0.35},
+     {"type": "toggle", "x": 0.75, "y": 0.3, "w": 0.25, "h": 0.35},
+     {"type": "toggle", "x": 0.5, "y": 0.65, "w": 0.25, "h": 0.35},
+     {"type": "toggle", "x": 0.75, "y": 0.65, "w": 0.25, "h": 0.35}],
+   "portrait": [
+     {"type": "clock", "x": 0, "y": 0, "w": 1, "h": 0.2},
+     {"type": "weather", "x": 0, "y": 0.2, "w": 1, "h": 0.4},
+     {"type": "toggle", "x": 0, "y": 0.6, "w": 0.5, "h": 0.2},
+     {"type": "toggle", "x": 0.5, "y": 0.6, "w": 0.5, "h": 0.2},
+     {"type": "toggle", "x": 0, "y": 0.8, "w": 0.5, "h": 0.2},
+     {"type": "toggle", "x": 0.5, "y": 0.8, "w": 0.5, "h": 0.2}]},
+  {"id": "tv_remote", "name": "Remote + touchpad for TV",
+   "cells": [
+     {"type": "remote", "x": 0, "y": 0, "w": 0.4, "h": 1},
+     {"type": "touchmouse", "x": 0.4, "y": 0, "w": 0.6, "h": 1}],
+   "portrait": [
+     {"type": "remote", "x": 0, "y": 0, "w": 1, "h": 0.55},
+     {"type": "touchmouse", "x": 0, "y": 0.55, "w": 1, "h": 0.45}]},
+  {"id": "room", "name": "Room switches", "fill": true}
+]}

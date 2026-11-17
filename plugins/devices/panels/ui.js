@@ -10,7 +10,7 @@
   const esc = Home.escapeHtml;
   const showName = s => (Home.showName ? Home.showName(s) : s);     // for drawing only: a name stays the key everywhere else
   const J = body => ({method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  let panels = [], rooms = [], hwLabels = {}, hwFirmware = new Set(), hwChip = {}, tabBox = null, published = null;
+  let panels = [], rooms = [], hwLabels = {}, hwFirmware = new Set(), hwChip = {}, hwKind = {}, tabBox = null, published = null;
   const load = async () => {
     try { panels = await Home.api('/api/panels') || []; } catch(e){ panels = []; }
     try { published = await Home.api('/plugins/panels/app'); } catch(e){ published = null; }   // the launcher the tablets update to
@@ -20,7 +20,8 @@
       hwLabels = Object.fromEntries(hw.map(h => [h.hw, h.label]));
       hwFirmware = new Set(hw.filter(h => h.firmware).map(h => h.hw));
       hwChip = Object.fromEntries(hw.map(h => [h.hw, h.chip]));
-    } catch(e){ hwLabels = {}; hwFirmware = new Set(); }
+      hwKind = Object.fromEntries(hw.map(h => [h.hw, h.kind]));
+    } catch(e){ hwLabels = {}; hwFirmware = new Set(); hwKind = {}; }
   };
   const ago = t => !t ? '' : (Date.now() / 1000 - t < 120 ? i18n('online') : i18n('seen {0}', Home.ago(Date.now() / 1000 - t)));
 
@@ -28,6 +29,7 @@
   const TABLET_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M11 18.5h2" stroke-linecap="round"/></svg>';
   const CHIP_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3"/></svg>';
   const isAndroid = p => p.hw === 'android';
+  const isKnob = p => hwKind[p.hw] === 'list';
   const kindBadge = p => `<span class="pnl-kind ${isAndroid(p) ? 'k-android' : 'k-esp'}">${isAndroid(p) ? TABLET_SVG : CHIP_SVG}${esc(i18n(isAndroid(p) ? 'Android tablet' : 'ESP screen'))}</span>`;
   // a card's action: an icon button in the core's look (as its pen and trash), its title the tooltip
   const actBtn = (name, title, cls, p) => `<button type="button" class="renbtn ${cls}" data-name="${esc(p.name)}" title="${esc(i18n(title))}"
@@ -44,7 +46,8 @@
         <select class="askin pn-room" data-name="${esc(p.name)}" title="${esc(i18n('The room the panel is in.'))}" aria-label="${esc(i18n('Room'))}">${opts}</select>
         ${Home.btnDelete(i18n('Delete'), {class: 'pn-del', 'data-name': p.name})}</div>
       <div class="pnl-note">${isAndroid(p) ? `<div class="bindcaption">${esc(ago(p.seen) || i18n('never seen'))}</div>` : ''}
-        ${hwFirmware.has(p.hw) ? screenLine(p) : ''}<div class="bindcaption pn-build" data-name="${esc(p.name)}"></div></div>`;
+        ${hwFirmware.has(p.hw) ? screenLine(p) : ''}<div class="bindcaption pn-build" data-name="${esc(p.name)}"></div>
+        ${isKnob(p) ? '' : `<label class="bindcaption" title="${esc(i18n('Text, value and icon fill each widget of this panel; off: it looks as before'))}"><input type="checkbox" class="pn-fit" data-name="${esc(p.name)}"${p.fit_content ? ' checked' : ''}> ${esc(i18n('Fit content to widgets'))}</label>`}</div>`;
   }
 
   // A panel is flashed only at its MAC; one without a stored MAC is confirmed here by a human.
@@ -111,6 +114,17 @@
       <div class="row" style="gap:8px;margin:0 0 8px"><span class="rlabel">${esc(i18n('Panel launcher'))} (${esc(i18n('Android tablets'))}):
         <span id="pn-app">\u2014</span></span><button class="dlg-btn" id="pn-app-qr" hidden>QR</button>
         <button class="dlg-btn" id="pn-app-build">${esc(i18n('Build the app'))}</button></div>
+      <div class="row" id="pn-snap-row" style="gap:8px;margin:0 0 8px;display:none"><span class="rlabel">${esc(i18n('Builder: snap distance'))}:</span>
+        <select id="pn-snap">${[2, 4, 6, 8, 10, 12, 16, 20].map(n => `<option>${n}</option>`).join('')}</select> px</div>
+      <div class="row" id="pn-fill-row" style="gap:8px;margin:0 0 8px;display:none"><span class="rlabel">${esc(i18n('Builder: fill from a room'))}:</span>
+        ${esc(i18n('gap'))} <select id="pn-fill-gap">${[0, 4, 6, 8, 10, 12, 16, 20, 30, 40].map(n => `<option>${n}</option>`).join('')}</select> px
+        ${esc(i18n('tile width'))} <select id="pn-fill-tile">${[120, 150, 180, 220, 260, 300, 400].map(n => `<option>${n}</option>`).join('')}</select> px</div>
+      <div class="row" id="pn-fit-row" style="gap:8px;margin:0 0 8px;display:none"><span class="rlabel">${esc(i18n('Builder: content fit'))}:</span>
+        ${esc(i18n('padding'))} <select id="pn-fit-pad">${[0, 2, 4, 6, 8, 10, 12, 16, 20, 24].map(n => `<option>${n}</option>`).join('')}</select> px
+        ${esc(i18n('smallest font'))} <select id="pn-fit-min">${[10, 12, 14, 16, 18, 20, 24, 28, 32, 40].map(n => `<option>${n}</option>`).join('')}</select> px
+        ${esc(i18n('largest font'))} <select id="pn-fit-max">${[40, 48, 64, 80, 128, 160, 200, 240, 320, 480, 640, 800].map(n => `<option>${n}</option>`).join('')}</select> px
+        ${esc(i18n('lines for a name'))} <select id="pn-fit-lines">${[1, 2, 3].map(n => `<option>${n}</option>`).join('')}</select>
+        ${esc(i18n('icon'))} <select id="pn-fit-icon">${[25, 30, 35, 40, 45, 50, 55, 60].map(n => `<option>${n}</option>`).join('')}</select> %</div>
       <div id="pn-app-qrbox" hidden style="margin:0 0 8px"><img id="pn-app-qrimg" alt="" style="width:200px;height:200px;image-rendering:pixelated">
         <div class="bindcaption" id="pn-app-qrurl"></div></div>
       <div class="bindcaption" id="pn-app-log"></div>
@@ -127,6 +141,16 @@
     box.querySelector('#pn-app-build').onclick = buildApp;
     box.querySelector('#pn-app-qr').onclick = appQr;
     appState();
+    snapRow(box);
+    fillRow(box);
+    fitRow(box);
+    box.querySelectorAll('.pn-fit').forEach(c => c.onchange = async () => {
+      try {
+        await Home.api(`/api/panels/${encodeURIComponent(c.dataset.name)}/fit`, {...J({on: c.checked}), method: 'PUT'});
+        const p = panels.find(x => x.name === c.dataset.name);
+        if(p) p.fit_content = c.checked;
+      } catch(e){ c.checked = !c.checked; Home.toast(e.message || String(e)); }
+    });
     box.querySelectorAll('.pn-flash').forEach(b => b.onclick = () => flash(box, b.dataset.name));
     box.querySelectorAll('.pn-repair').forEach(b => b.onclick = pair);     // the tablet asks again with its own id
     box.querySelectorAll('.pn-del').forEach(b => b.onclick = async () => {
@@ -146,6 +170,60 @@
         render(box);
       } catch(e){ s.title = e.message || e; }
     });
+  }
+
+  // the builder's snap distance: how close a dragged widget must come to a guide to snap to it
+  async function snapRow(box){
+    const sel = box.querySelector('#pn-snap'), row = box.querySelector('#pn-snap-row');
+    let v;
+    try { v = (await Home.api('/api/panels/builder-settings')).snap_px; } catch(e){ return; }
+    if(!sel.isConnected) return;
+    row.style.display = ''; sel.value = String(v);
+    sel.onchange = async () => {
+      try { v = (await Home.api('/api/panels/builder-settings', {...J({snap_px: +sel.value}), method: 'PATCH'})).snap_px; }
+      catch(e){ Home.toast(e.message || String(e)); }
+      sel.value = String(v);
+    };
+  }
+
+  // the builder's fill: the space between the widgets it places and the tile width it aims at
+  async function fillRow(box){
+    const row = box.querySelector('#pn-fill-row'), sels = {gap_px: box.querySelector('#pn-fill-gap'), tile_px: box.querySelector('#pn-fill-tile')};
+    let v;
+    try { v = await Home.api('/api/panels/fill-settings'); } catch(e){ return; }
+    if(!row.isConnected) return;
+    row.style.display = '';
+    const show = () => { for(const k in sels){      // a value set elsewhere that is not in the list is added to it
+      const s = String(v[k]);
+      if(![...sels[k].options].some(o => o.value === s)) sels[k].append(new Option(s, s));
+      sels[k].value = s; } };
+    show();
+    for(const k in sels) sels[k].onchange = async () => {
+      try { v = await Home.api('/api/panels/fill-settings', {...J({[k]: +sels[k].value}), method: 'PATCH'}); }
+      catch(e){ Home.toast(e.message || String(e)); }
+      show();
+    };
+  }
+
+  // the content fit's tunables: padding, the font bounds, the lines a name may take, the icon share
+  async function fitRow(box){
+    const row = box.querySelector('#pn-fit-row'), sels = {pad_px: box.querySelector('#pn-fit-pad'),
+      min_px: box.querySelector('#pn-fit-min'), max_px: box.querySelector('#pn-fit-max'),
+      max_lines: box.querySelector('#pn-fit-lines'), icon_pct: box.querySelector('#pn-fit-icon')};
+    let v;
+    try { v = await Home.api('/api/panels/fit-settings'); } catch(e){ return; }
+    if(!row.isConnected) return;
+    row.style.display = '';
+    const show = () => { for(const k in sels){      // a value set elsewhere that is not in the list is added to it
+      const s = String(v[k]);
+      if(![...sels[k].options].some(o => o.value === s)) sels[k].append(new Option(s, s));
+      sels[k].value = s; } };
+    show();
+    for(const k in sels) sels[k].onchange = async () => {
+      try { v = await Home.api('/api/panels/fit-settings', {...J({[k]: +sels[k].value}), method: 'PATCH'}); }
+      catch(e){ Home.toast(e.message || String(e)); }
+      show();
+    };
   }
 
   const PHASE = {compiling: 'compiling', ready: 'compiled', safe_mode: 'restarting the panel in safe mode',
@@ -587,6 +665,15 @@
     // the help sheet and the header's dragged "?" (README "Help")
     help: [
       {id: 'panels.builder', screen: 'tab:p:panels', sel: '#pn-builder', title: 'Panel builder', text: 'Opens the editor of the panels\' layouts: pick a panel, place its widgets.'},
+      {id: 'panels.snap', screen: 'tab:p:panels', sel: '#pn-snap', title: 'Builder: snap distance', text: 'How close, in screen pixels, a dragged widget must come to an edge or centre of another widget or of the screen to snap to it (2-20, default 6). Alt while dragging, or Snap guides off, drags freely.'},
+      {id: 'panels.fillgap', screen: 'tab:p:panels', sel: '#pn-fill-gap', title: 'Builder: fill gap', text: 'The space in panel pixels between the widgets that Fill from a room and the templates place, and from the screen edges (0-40, default 10).'},
+      {id: 'panels.filltile', screen: 'tab:p:panels', sel: '#pn-fill-tile', title: 'Builder: fill tile width', text: 'The width Fill from a room aims at for each switch tile; the columns are the panel width divided by it (120-400 px, default 180).'},
+      {id: 'panels.fitpad', screen: 'tab:p:panels', sel: '#pn-fit-pad', title: 'Content fit: padding', text: 'The space inside a widget that has no padding of its own (0-24 px, default 8).'},
+      {id: 'panels.fitmin', screen: 'tab:p:panels', sel: '#pn-fit-min', title: 'Content fit: smallest font', text: 'Below this size a long text ends with an ellipsis instead (10-40 px, default 12).'},
+      {id: 'panels.fitmax', screen: 'tab:p:panels', sel: '#pn-fit-max', title: 'Content fit: largest font', text: 'The largest font of any widget: an Auto-size widget grows up to it, a fixed size above it is lowered to it; an ESP screen stops at 240 px, a caption at 80 px (40-800, default 800).'},
+      {id: 'panels.fitlines', screen: 'tab:p:panels', sel: '#pn-fit-lines', title: 'Content fit: lines for a name', text: 'How many lines a long name or prefix may take before its value (1-3, default 2).'},
+      {id: 'panels.fiticon', screen: 'tab:p:panels', sel: '#pn-fit-icon', title: 'Content fit: icon size', text: 'The icon side in percent of the widget\'s smaller inner side (25-60, default 40).'},
+      {id: 'panels.fit', screen: 'tab:p:panels', sel: '.pn-fit', title: 'Content fit: this panel', text: 'On: the panel\'s widgets are fitted to their boxes; off: it looks as saved before. A new panel starts on, the knob has none.'},
       {id: 'panels.back', screen: 'tab:p:panels', sel: '#pn-back', title: '\u2190 All panels', text: 'Back from the builder to the list of panels.'},
       {id: 'panels.pair', screen: 'tab:p:panels', sel: '#pn-pair', title: 'Pair a panel', text: 'A new panel with its screen: an Android tablet running the panel launcher, or an ESP screen.'},
       {id: 'pair.tablet', screen: 'panels-pair', screenName: 'Pair a panel', sel: '#pn-pair-tab', title: 'Android tablet', text: 'Opens the window where a new Android tablet running the panel launcher is bound by the code on its screen.'},

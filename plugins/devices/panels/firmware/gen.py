@@ -29,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import page_engine as pages  # noqa: E402  the one page engine of every panel (page_engine.py, next to this file)
+import fit_engine as fit  # noqa: E402,F401  the shared fit engine; the server reads it as gen.fit
 PROFILES_DIR = HERE.parent / "profiles"
 ICONS_DIR = HERE / "icons"
 

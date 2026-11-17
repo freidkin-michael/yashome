@@ -186,6 +186,24 @@ def test_a_new_screen_binds_by_its_code_and_gets_its_firmware(house):
 
 
 
+@pytest.mark.parametrize("hw,on", [("waveshare7", True), ("knob128", None)])
+def test_a_new_screen_starts_with_its_content_fit_on_and_a_bound_panel_keeps_its_record(house, hw, on):
+    c = TestClient(core.app)
+    ann = {"hw": hw, "code": "123456", "mac": "AA:BB", "node": "panel-new", "ip": "192.0.2.21"}
+    bind = lambda panel: c.post("/api/panels/bind_esp", headers=HOUSE, json={"mac": "a1b2c3d4e5f6",  # noqa: E731
+                                                                              "code": "123456", "panel": panel})
+    esp._on_mqtt(["panel", "_new", "A1B2C3D4E5F6"], json.dumps(ann).encode(), True)
+    r = bind("hall-1")
+    assert r.status_code == 200, r.text
+    assert me._layouts["hall-1"].get("fit_content") is on                  # the knob never has it
+    me._layouts.pop("hall-1")
+    prof = esp.gen.profiles()[hw]
+    me._layouts["hall-2"] = {"hw": hw, "w": prof["w"], "h": prof["h"], "widgets": [], "title": "Hall"}
+    esp._on_mqtt(["panel", "_new", "A1B2C3D4E5F6"], json.dumps(ann).encode(), True)
+    assert bind("hall-2").status_code == 200
+    assert "fit_content" not in me._layouts["hall-2"]
+
+
 def test_a_build_flashes_only_a_confirmed_mac_through_safe_mode(house):
     c = TestClient(core.app)
     me._layouts["p1"] = {"hw": "waveshare7", "w": 800, "h": 480, "widgets": []}

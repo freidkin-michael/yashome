@@ -774,6 +774,8 @@ def bind_esp(body: BindEspBody, request: Request):
     if old is not None and old.get("hw") != d["hw"]:
         raise HTTPException(409, f"panel {body.panel} exists for other hardware ({old.get('hw')})")
     lay = dict(old or {"hw": d["hw"], "w": prof["w"], "h": prof["h"], "widgets": [], "title": body.panel}, mac=mac)
+    if old is None and d["hw"] not in P._KNOB_HWS:
+        lay["fit_content"] = True                 # a new screen's content fits its widgets; an existing panel keeps its record
     starter = f"panel-{d['hw']}"
 
     def done():

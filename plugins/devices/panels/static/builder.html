@@ -56,6 +56,21 @@
   }
   /* the wide layout: the side panes scroll inside themselves, never the page */
   @media (min-width: 980px) { .palette, .props { max-height:calc(100vh - var(--hdrH,92px) - 28px); overflow-y:auto; } }
+  #fillBox { display:flex; flex-direction:column; gap:6px; border:1px solid var(--line); border-radius:6px; padding:6px; }
+  #fillBox[hidden], #fillAsk[hidden] { display:none; }
+  #fillBox select { width:100%; }
+  #fillRoomRow { display:flex; flex-direction:column; gap:2px; font-size:12px; }
+  #fillAsk { display:flex; flex-direction:column; gap:4px; }
+  #stage .w.pv { pointer-events:none; opacity:.6; outline:1px dashed var(--acc2); }
+  #stage .w.gone { opacity:.2; }
+  /* narrow: the open box takes a full row of the palette strip, in the flow, so it never lies over the canvas preview */
+  @media (max-width: 979px) {
+    .palette:has(> #fillBox:not([hidden])) { flex-wrap:wrap; max-height:none; overflow:visible; }
+    #fillBox { order:-1; flex:1 1 100%; box-sizing:border-box; flex-direction:row; flex-wrap:wrap; align-items:center; max-height:40vh; overflow:auto; }
+    #fillBox select { width:auto; max-width:100%; }
+    #fillRoomRow { flex-direction:row; align-items:center; gap:6px; }
+    #fillSum { flex:1 1 100%; }
+  }
   .stagewrap { flex:none; }
   #pageTabs { display:flex; align-items:center; gap:4px; margin-bottom:6px; }
   #pageTabs[hidden] { display:none; }
@@ -69,7 +84,8 @@
   #narrow { position:fixed; left:0; top:0; z-index:50; background:var(--bg); display:flex; flex-direction:column; align-items:center;
             justify-content:center; gap:12px; padding:24px; text-align:center; }
   #narrow[hidden], #limitNote[hidden] { display:none; }
-  #stage { position:relative; background:var(--bg); border:2px solid var(--line); overflow:hidden; touch-action:none; }
+  #stage { position:relative; background:var(--bg); border:2px solid var(--line); overflow:hidden; touch-action:pan-x pan-y; }
+  #stage .w { touch-action:none; }
   #statusBand { position:absolute; left:0; right:0; top:0; display:flex; align-items:center; justify-content:center; overflow:hidden; white-space:nowrap;
     font-size:12px; color:var(--mut); background:var(--panel); border-bottom:1px dashed var(--line); pointer-events:none; }
   #statusBand[hidden] { display:none; }
@@ -99,6 +115,29 @@
   #stage.clean #statusBand, #stage.clean #cornerBand { display:none!important; }
   #stage.clean .w { outline:none!important; border-color:transparent!important; }
   #stage.clean .handle { display:none!important; }
+  /* zoom: the stage scrolls inside its own view; touch pans the empty canvas, a widget is dragged */
+  #stageView { overflow:auto; }
+  #canvasBar { display:flex; gap:6px; align-items:center; height:30px; margin-bottom:6px; white-space:nowrap; overflow-x:auto; font-size:13px; }
+  #canvasBar[hidden] { display:none; }
+  #canvasBar button { padding:2px 9px; line-height:1.2; }
+  #canvasBar button[aria-pressed=true] { background:var(--acc); border-color:var(--acc2); }
+  #canvasBar select { padding:2px 6px; }
+  #canvasBar .sep { width:1px; align-self:stretch; background:var(--line); margin:3px 2px; flex:none; }
+  #canvasBar > * { flex:none; }
+  @media (max-width: 979px) { .stagewrap { max-width:100%; min-width:0; } }
+  #props.multi .single-only { display:none !important; }
+  #props.multi.nofont .font-row { display:none !important; }
+  #stage.multi .w .handle { display:none; }
+  #stage.multi .w.sel { outline-style:dashed; }
+  #stage.multi .w.prim { outline:3px solid var(--acc2); outline-offset:-2px; }
+  #selBox { position:absolute; border:1px dashed var(--acc2); z-index:3; pointer-events:none; }
+  #lasso { position:absolute; border:1px solid var(--acc2); background:rgba(60,194,184,.12); z-index:4; pointer-events:none; }
+  #guideX, #guideY { position:absolute; background:#ff4fa3; z-index:5; pointer-events:none; }
+  #guideX { width:1px; top:0; bottom:0; } #guideY { height:1px; left:0; right:0; }
+  #selBox[hidden], #lasso[hidden], #guideX[hidden], #guideY[hidden] { display:none; }
+  #stage.clean #selBox, #stage.clean #guideX, #stage.clean #guideY { display:none!important; }
+  #stage .w.dev-off { opacity:.4; }
+  .mixed { outline:1px dashed var(--mut); outline-offset:1px; }
   .props { width:330px; flex:none; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
   .props.hidden { display:none; }
   .fld { display:flex; align-items:center; gap:8px; margin:5px 0; }
@@ -190,6 +229,20 @@
 <div class="row">
   <div class="palette">
     <button id="addWidget"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span data-t>Add widget</span></button>
+    <button id="fillRoomBtn" class="ghost"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 7.5L8 2.5l6 5M3.5 6.5v7h9v-7"/></svg><span data-t>Fill from a room...</span></button>
+    <button id="tplBtn" class="ghost"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg><span data-t>Templates...</span></button>
+    <div id="fillBox" hidden>
+      <select id="tplSel" title="Template"></select>
+      <label id="fillRoomRow" class="muted"><span data-t>Room</span><select id="fillRoom"></select></label>
+      <div id="fillSum" class="muted"></div>
+      <div id="fillAsk" hidden>
+        <div class="muted" id="fillAskT"></div>
+        <button id="fillReplace"><span data-t>Replace them</span></button>
+        <button id="fillNewPage"><span data-t>On a new page</span></button>
+      </div>
+      <button id="fillApply" class="primary"><span data-t>Apply</span></button>
+      <button id="fillCancel"><span data-t>Cancel</span></button>
+    </div>
     <div class="ttl" data-t>Widgets</div>
     <div id="typePal"></div>
     <button id="cleanPv" class="ghost" aria-pressed="false" title="Hide grid, bands, frames and handles to see the panel as on the wall"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg><span data-t>Clean preview</span></button>
@@ -199,17 +252,31 @@
     <details id="tipsBox"><summary data-t>Tips</summary><div class="muted" id="paletteTips"></div></details>
   </div>
 
-  <div class="stagewrap"><div id="pageTabs" hidden></div><div id="stage"></div><div id="rowList" class="rowlist" hidden></div></div>
+  <div class="stagewrap">
+    <div id="canvasBar">
+      <label class="muted" title="Snap to the edges and centres of other widgets while dragging; hold Alt to drag freely"><input id="snapOn" type="checkbox" checked> <span data-t>Snap guides</span></label>
+      <span class="sep"></span>
+      <span class="muted" data-t>Zoom</span>
+      <button id="zoom50" class="ghost" aria-pressed="false">50%</button>
+      <button id="zoom100" class="ghost" aria-pressed="false">100%</button>
+      <button id="zoomFit" class="ghost" aria-pressed="true" data-t>Fit</button>
+      <span id="zoomPct" class="muted"></span>
+      <span class="sep"></span>
+      <label class="muted" for="testState" data-t>Test state</label>
+      <select id="testState" title="Only on the canvas: not saved and not sent to the panel"><option value="" data-t>Live values</option><option value="on" data-t>All on</option><option value="off" data-t>All off</option><option value="offline" data-t>Offline</option><option value="long" data-t>Long text</option></select>
+    </div>
+    <div id="pageTabs" hidden></div><div id="stageView"><div id="stage"></div></div><div id="rowList" class="rowlist" hidden></div></div>
 
   <div class="props hidden" id="props">
     <div class="ttl" data-t>Properties</div>
     <div class="sect">
-    <div class="fld"><label title="Changing the type keeps position, size and binding" data-t>Type</label><select id="ptype"></select></div>
-    <div class="fld" id="ppageRow"><label title="Moves the widget to another page of this panel" data-t>Page</label><select id="ppage"></select></div>
-    <div class="fld" id="prcvRow"><label title="The computer or player this touchpad controls" data-t>Touchmouse</label><select id="prcv"></select></div>
-    <div class="fld" id="pwmodeRow"><label title="What to show: auto by the tile size" data-t>Weather</label>
+    <div id="multiNote" class="muted" hidden></div>
+    <div class="fld single-only"><label title="Changing the type keeps position, size and binding" data-t>Type</label><select id="ptype"></select></div>
+    <div class="fld single-only" id="ppageRow"><label title="Moves the widget to another page of this panel" data-t>Page</label><select id="ppage"></select></div>
+    <div class="fld single-only" id="prcvRow"><label title="The computer or player this touchpad controls" data-t>Touchmouse</label><select id="prcv"></select></div>
+    <div class="fld single-only" id="pwmodeRow"><label title="What to show: auto by the tile size" data-t>Weather</label>
       <select id="pwmode"><option value="auto" data-t>auto by size</option><option value="now" data-t>now only</option><option value="hours" data-t>now + hours</option><option value="days" data-t>now + days</option><option value="both" data-t>now + hours + days</option></select></div>
-    <div class="fld" id="pfacingRow"><label data-t>Camera</label>
+    <div class="fld single-only" id="pfacingRow"><label data-t>Camera</label>
       <select id="pcam"></select></div>
     <div class="iconrow">
       <button id="alL" title="To the left edge"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2v12"/><rect x="5" y="4.5" width="8" height="3"/><rect x="5" y="9" width="5" height="3"/></svg></button>
@@ -220,9 +287,17 @@
       <button id="alM" title="Center vertically"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 8h12"/><rect x="4.5" y="3.5" width="3" height="9"/><rect x="9" y="5" width="3" height="6"/></svg></button>
       <button id="alB" title="To the bottom edge"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 13.5h12"/><rect x="4.5" y="3" width="3" height="8"/><rect x="9" y="6" width="3" height="5"/></svg></button>
       <span class="sep"></span>
+      <button id="alSW" title="Same width as the primary (the one with the thick frame)"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.5 3v10M13.5 3v10"/><path d="M5 8h6M5 8l1.8-1.8M5 8l1.8 1.8M11 8L9.2 6.2M11 8L9.2 9.8"/></svg></button>
+      <button id="alSH" title="Same height as the primary (the one with the thick frame)"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 2.5h10M3 13.5h10"/><path d="M8 5v6M8 5L6.2 6.8M8 5l1.8 1.8M8 11l-1.8-1.8M8 11l1.8-1.8"/></svg></button>
+      <button id="alDH" title="Equal horizontal gaps (3 or more)"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2v12M13.5 2v12"/><rect x="6.2" y="4.5" width="3.6" height="7"/></svg></button>
+      <button id="alDV" title="Equal vertical gaps (3 or more)"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 2.5h12M2 13.5h12"/><rect x="4.5" y="6.2" width="7" height="3.6"/></svg></button>
+      <span class="sep"></span>
       <button id="dup" title="Duplicate (Ctrl+D)"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="5.5" width="8" height="8" rx="1"/><path d="M5.5 5.5v-3h8v8h-3"/></svg></button>
+      <span class="sep"></span>
+      <button id="copyStyle" title="Copy style (Ctrl+Alt+C)"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 13l2.5-.5 7-7a1.4 1.4 0 00-2-2l-7 7z"/><path d="M9.2 4.8l2 2"/></svg></button>
+      <button id="pasteStyle" title="Paste style (Ctrl+Alt+V)" disabled><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3.5" width="10" height="10" rx="1"/><path d="M6 3.5v-1h4v1M6 8.5h4M6 11h2.5"/></svg></button>
     </div>
-    <div class="fld" id="layerRow"><label title="Which widget is drawn over which on this page" data-t>Layer</label>
+    <div class="fld single-only" id="layerRow"><label title="Which widget is drawn over which on this page" data-t>Layer</label>
       <span class="iconrow" style="margin:0">
       <button id="zTop" title="To the front"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M8 8.5l6 3-6 3-6-3z"/><path d="M8 2.5l6 3-6 3-6-3z" fill="currentColor"/></svg></button>
       <button id="zUp" title="One layer up"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M8 10l5 2.5-5 2.5-5-2.5z"/><path d="M8 8V1.5M5.5 4L8 1.5 10.5 4"/></svg></button>
@@ -235,30 +310,30 @@
       <div class="fld"><label data-t>Width</label><input id="pw" type="number"></div>
       <div class="fld"><label data-t>Height</label><input id="ph" type="number"></div>
     </div>
-    <div class="fld"><label id="ptextLbl" data-t>Text</label><input id="ptext" type="text"></div>
-    <div class="fld"><label data-t>After the value</label><input id="psuffix" type="text" placeholder="e.g. &deg;C room"></div>
-    <div class="fld" id="piconRow"><label data-t>Icon</label><select id="picon"><option value="" data-t>no icon</option><option value="bulb" data-t>bulb</option><option value="plug" data-t>socket</option><option value="thermo" data-t>thermometer</option><option value="drop" data-t>drop</option><option value="fan" data-t>fan</option><option value="tv" data-t>TV</option><option value="ac" data-t>AC</option></select></div>
-    <div class="fld"><label data-t>Word for "on"</label><input id="pton" type="text" placeholder="yes"></div>
-    <div class="fld"><label data-t>Word for "off"</label><input id="ptoff" type="text" placeholder="no"></div>
-    <div class="fld"><label data-t>Auto size</label><input id="pfit" type="checkbox" title="Pick the font size so the text fits the widget"><span class="muted" data-t>fit</span></div>
-    <div class="grid4" id="pfontGrid">
+    <div class="fld single-only"><label id="ptextLbl" data-t>Text</label><input id="ptext" type="text"></div>
+    <div class="fld single-only"><label data-t>After the value</label><input id="psuffix" type="text" placeholder="e.g. &deg;C room"></div>
+    <div class="fld single-only" id="piconRow"><label data-t>Icon</label><select id="picon"><option value="" data-t>no icon</option><option value="bulb" data-t>bulb</option><option value="plug" data-t>socket</option><option value="thermo" data-t>thermometer</option><option value="drop" data-t>drop</option><option value="fan" data-t>fan</option><option value="tv" data-t>TV</option><option value="ac" data-t>AC</option></select></div>
+    <div class="fld single-only"><label data-t>Word for "on"</label><input id="pton" type="text" placeholder="yes"></div>
+    <div class="fld single-only"><label data-t>Word for "off"</label><input id="ptoff" type="text" placeholder="no"></div>
+    <div class="fld font-row"><label data-t>Auto size</label><input id="pfit" type="checkbox" title="Pick the font size so the text fits the widget"><span class="muted" data-t>fit</span></div>
+    <div class="grid4 font-row" id="pfontGrid">
       <div class="fld"><label data-t>Size</label><input id="psize" type="number" placeholder="px"></div>
       <div class="fld"><label data-t>Padding</label><input id="ppad" type="number"></div>
     </div>
-    <div class="fld"><label data-t>Align</label>
+    <div class="fld font-row"><label data-t>Align</label>
       <select id="palign"><option value="center" data-t>center</option><option value="left" data-t>left</option><option value="right" data-t>right</option></select></div>
     <div class="fld colors">
       <span class="cpair"><span class="muted" data-t>background</span><input id="pbg" type="color"><button id="pbgClr" class="ghost" title="Remove the background">&times;</button></span>
       <span class="cpair"><span class="muted" data-t>text</span><input id="pfg" type="color"></span>
       <span class="cpair"><span class="muted" data-t>on</span><input id="paccent" type="color" title="Colour of the on state and of the dimmer fill"></span>
     </div>
-    <div class="ttl sub" id="bindTtl" data-t>Device binding</div>
-    <div class="muted" id="bindHint" style="margin:2px 0 5px"></div>
-    <div class="fld"><label data-t>Device</label><select id="pdev"></select></div>
-    <div class="fld"><label data-t>Channel</label><select id="pcode"></select></div>
-    <div class="muted" id="topicPreview" style="margin:3px 0"></div>
-    <div class="fld" id="pkeysRow" style="align-items:flex-start"><label title="Only these keys are drawn: the tile gets smaller" data-t>Keys</label><div id="pkeys"></div></div>
-    <details id="advTopics" style="margin:5px 0 0">
+    <div class="ttl sub single-only" id="bindTtl" data-t>Device binding</div>
+    <div class="muted single-only" id="bindHint" style="margin:2px 0 5px"></div>
+    <div class="fld single-only"><label data-t>Device</label><select id="pdev"></select></div>
+    <div class="fld single-only"><label data-t>Channel</label><select id="pcode"></select></div>
+    <div class="muted single-only" id="topicPreview" style="margin:3px 0"></div>
+    <div class="fld single-only" id="pkeysRow" style="align-items:flex-start"><label title="Only these keys are drawn: the tile gets smaller" data-t>Keys</label><div id="pkeys"></div></div>
+    <details id="advTopics" class="single-only" style="margin:5px 0 0">
       <summary class="muted" data-t>Advanced: MQTT topics</summary>
       <div class="fld"><label>state_topic</label><input id="pstate" type="text"></div>
       <div class="fld"><label>cmd_topic</label><input id="pcmd" type="text"></div>
@@ -309,18 +384,32 @@ function translateDom(root){
 const stage = document.getElementById('stage');
 let layout = [], sel = null, devices = [], curPanel = null;
 let curW = 800, curH = 480, SCALE = 1;
+// selection: sel is the primary id, selMore holds the others of a multi selection (used with 2+ ids)
+let selMore = new Set(), zoomMode = 'fit', testState = '', styleClip = null, BCFG = {snap_px: 6};
+const byId = id => document.getElementById(id);
+// fill from a room and templates: the plan shown before Apply (never part of layout), the apply mode, the data
+let TEMPLATES = [], FCFG = {gap_px: 10, tile_px: 180}, fillPlan = null, fillMode = 'here';
 // the canvas takes the room beside the palette and the properties (a wide window: one row), or the window's width
 // (a narrow one: the panes wrap); the layout itself stays in panel pixels, SCALE only draws it
-function fitStage(){
-  const hdr = document.querySelector('header'), am = document.getElementById('authMsg'), ln = document.getElementById('limitNote');
-  document.documentElement.style.setProperty('--hdrH', ((hdr ? hdr.offsetHeight : 92) + (am ? am.offsetHeight : 0) + (ln ? ln.offsetHeight : 0)) + 'px');
-  const pal = document.querySelector('.palette'), props = document.querySelector('.props'), head = document.querySelector('header');
+// the scale that fits the room beside the palette and the properties
+function fitScale(){
+  const head = document.querySelector('header'), bar = byId('canvasBar'), tabs = byId('pageTabs');
+  const pal = document.querySelector('.palette'), props = document.querySelector('.props');
   const side = (pal ? pal.offsetWidth : 140) + (props && props.offsetWidth ? props.offsetWidth : 330) + 2 * 18;
   let availW = innerWidth - 28 - 4 - side - 24;                       // 24: a scrollbar and rounding: never a sideways scroll
   if(availW < 320) availW = innerWidth - 28 - 4;                       // the panes wrap: the canvas gets a row of its own
-  const tabs = document.getElementById('pageTabs');
-  const availH = Math.max(240, innerHeight - (head ? head.offsetHeight : 120) - 28 - 4 - (tabs.offsetHeight ? tabs.offsetHeight + 6 : 0));
-  SCALE = Math.max(0.25, Math.min(availW / curW, availH / curH, 1.5));
+  const availH = Math.max(240, innerHeight - (head ? head.offsetHeight : 120) - 28 - 4 - (tabs.offsetHeight ? tabs.offsetHeight + 6 : 0) - (bar.offsetHeight ? bar.offsetHeight + 6 : 0));
+  fitStage.avail = [availW, availH];
+  return Math.max(0.25, Math.min(availW / curW, availH / curH, 1.5));
+}
+function fitStage(){
+  const hdr = document.querySelector('header'), am = document.getElementById('authMsg'), ln = document.getElementById('limitNote');
+  document.documentElement.style.setProperty('--hdrH', ((hdr ? hdr.offsetHeight : 92) + (am ? am.offsetHeight : 0) + (ln ? ln.offsetHeight : 0)) + 'px');
+  const fit = fitScale(), view = byId('stageView');
+  SCALE = zoomMode === 'fit' ? fit : zoomMode;
+  view.style.maxWidth = (fitStage.avail[0] + 4) + 'px'; view.style.maxHeight = (fitStage.avail[1] + 4) + 'px';
+  byId('zoomPct').textContent = Math.round(SCALE * 100) + '%';
+  for(const [id, m] of [['zoom50', 0.5], ['zoom100', 1], ['zoomFit', 'fit']]) byId(id).setAttribute('aria-pressed', String(zoomMode === m));
   stage.style.width = (curW*SCALE)+'px'; stage.style.height = (curH*SCALE)+'px';
   document.getElementById('panelW').value = curW;
   document.getElementById('panelH').value = curH;
@@ -391,6 +480,12 @@ const ICONS = {
   alT: '<path d="M2 2.5h12"/><rect x="4.5" y="5" width="3" height="8"/><rect x="9" y="5" width="3" height="5"/>',
   alM: '<path d="M2 8h12"/><rect x="4.5" y="3.5" width="3" height="9"/><rect x="9" y="5" width="3" height="6"/>',
   alB: '<path d="M2 13.5h12"/><rect x="4.5" y="3" width="3" height="8"/><rect x="9" y="6" width="3" height="5"/>',
+  sameW: '<path d="M2.5 3v10M13.5 3v10"/><path d="M5 8h6M5 8l1.8-1.8M5 8l1.8 1.8M11 8L9.2 6.2M11 8L9.2 9.8"/>',
+  sameH: '<path d="M3 2.5h10M3 13.5h10"/><path d="M8 5v6M8 5L6.2 6.8M8 5l1.8 1.8M8 11l-1.8-1.8M8 11l1.8-1.8"/>',
+  distH: '<path d="M2.5 2v12M13.5 2v12"/><rect x="6.2" y="4.5" width="3.6" height="7"/>',
+  distV: '<path d="M2 2.5h12M2 13.5h12"/><rect x="4.5" y="6.2" width="7" height="3.6"/>',
+  styleCopy: '<path d="M3 13l2.5-.5 7-7a1.4 1.4 0 00-2-2l-7 7z"/><path d="M9.2 4.8l2 2"/>',
+  stylePaste: '<rect x="3" y="3.5" width="10" height="10" rx="1"/><path d="M6 3.5v-1h4v1M6 8.5h4M6 11h2.5"/>',
   dup: '<rect x="2.5" y="5.5" width="8" height="8" rx="1"/><path d="M5.5 5.5v-3h8v8h-3"/>',
   chevUp: '<path d="M4 10l4-4 4 4"/>',
   chevDown: '<path d="M4 6l4 4 4-4"/>',
@@ -477,7 +572,10 @@ function stepHistory(from,to){
   const changed=layout.find(w=>JSON.stringify(w)!==JSON.stringify(before.find(o=>o.id===w.id)));
   if(changed && changed.page) curPage=changed.page;   // the step is seen on its own page
   if(!shown().some(w=>w.id===sel)) sel=null;  // the selected widget's creation was undone
-  setDirty(true); renderTabs(); render(); selectWidget(sel); updateHistButtons();
+  setDirty(true); renderTabs(); render();
+  const on = new Set(shown().map(w=>w.id)), keep = [...selMore].filter(id=>on.has(id));   // a multi selection survives Undo and Redo
+  if(keep.length > 1) selectMany(keep, keep.includes(sel) ? sel : null); else selectWidget(keep[0] || sel);
+  updateHistButtons();
 }
 const undo = ()=> stepHistory(undoStack, redoStack);
 const redo = ()=> stepHistory(redoStack, undoStack);
@@ -498,7 +596,8 @@ function usePages(list){
   renderTabs();
 }
 function showPage(id){
-  curPage = id;
+  cancelFill(true);
+  curPage = id; selMore.clear();                // the selection is per page
   if(!shown().some(w=>w.id===sel)) selectWidget(null);
   renderTabs(); render();
 }
@@ -631,6 +730,19 @@ function renderTabs(){
 
 // ---- Actions on the selected widget ----------------------------------------
 function duplicateWidget(){
+  const ids = new Set(selIds());
+  if(ids.size > 1 && !isKnob()){
+    const clones = [];
+    for(const w of layout.filter(o=>ids.has(o.id))){
+      const c=JSON.parse(JSON.stringify(w)); c.id=uid(c.type);
+      c.x=Math.max(0,Math.min(curW-c.w, c.x+10)); c.y+=10; belowStatus(c);
+      clones.push([w.id, c]);
+    }
+    layout.push(...clones.map(o=>o[1])); render();
+    const pc = clones.find(o=>o[0]===sel);
+    selectMany(clones.map(o=>o[1].id), pc ? pc[1].id : null); commit();
+    return;
+  }
   const w=cur(); if(!w) return;
   if(isKnob() && layout.length >= KNOB_MAX_ROWS){ setStatus(T('A knob has at most {0} rows', KNOB_MAX_ROWS), true); return; }
   const c=JSON.parse(JSON.stringify(w));
@@ -661,6 +773,16 @@ function syncLayer(w){
     document.getElementById(id).disabled = off || k<0;
 }
 function alignWidget(mode){
+  const list = selection();
+  if(list.length > 1){                       // relative to each other: the box of the selection
+    const B = bbox(list);
+    for(const w of list){
+      if(mode==='l') w.x=B.x; else if(mode==='r') w.x=B.r-w.w; else if(mode==='c') w.x=Math.round((B.x+B.r)/2-w.w/2);
+      else if(mode==='t') w.y=B.y; else if(mode==='b') w.y=B.b-w.h; else if(mode==='m') w.y=Math.round((B.y+B.b)/2-w.h/2);
+      belowStatus(w);
+    }
+    render(); syncProps(); commit(); return;
+  }
   const w=cur(); if(!w) return;
   if(mode==='l') w.x=0;
   else if(mode==='c') w.x=Math.round((curW-w.w)/2);
@@ -670,6 +792,33 @@ function alignWidget(mode){
   else if(mode==='b') w.y=curH-w.h;
   if('tmb'.includes(mode)) belowStatus(w);
   render(); syncProps(); commit();
+}
+// every member takes the primary's width or height
+function matchSize(dim){
+  const list = selection(), p = cur(); if(list.length < 2 || !p) return;
+  for(const w of list){ w[dim] = p[dim]; if(w.type==='remote') rmGrow(w); belowStatus(w); }
+  render(); syncProps(); commit();
+}
+// the first and the last stay; the gaps between neighbours become equal
+function distribute(axis){
+  const list = selection(); if(list.length < 3) return;
+  const k = axis==='x' ? 'x' : 'y', d = axis==='x' ? 'w' : 'h';
+  const order = list.map(w=>[w, layout.indexOf(w)]).sort((a,b)=>a[0][k]-b[0][k] || a[1]-b[1]).map(o=>o[0]);
+  const first = order[0], last = order[order.length-1];
+  const gap = (last[k]+last[d]-first[k]-order.reduce((t,w)=>t+w[d],0)) / (order.length-1);
+  let at = first[k]+first[d];
+  for(const w of order.slice(1, -1)){ w[k] = Math.round(at+gap); at += gap + w[d]; }
+  order.forEach(belowStatus);
+  render(); syncProps(); commit();
+}
+const ALIGN_TITLES = {alL:['To the left edge','Align left edges'], alC:['Center horizontally','Align horizontal centres'], alR:['To the right edge','Align right edges'],
+  alT:['To the top edge','Align top edges'], alM:['Center vertically','Align vertical centres'], alB:['To the bottom edge','Align bottom edges']};
+// the align buttons: to the screen for one widget, to each other for a selection; the group ones need 2 or 3
+function syncAlign(n){
+  for(const [id, t] of Object.entries(ALIGN_TITLES)) byId(id).title = T(t[n > 1 ? 1 : 0]);
+  byId('alSW').disabled = byId('alSH').disabled = n < 2;
+  byId('alDH').disabled = byId('alDV').disabled = n < 3;
+  byId('pasteStyle').disabled = !styleClip;
 }
 
 // Font size: EXACT clone of the firmware generator's fit_px() so the preview px ==
@@ -760,6 +909,9 @@ async function init(){
   narrowCheck();
   try { LIMITS = await api('GET','/api/panels/limits') || {}; } catch(e){ LIMITS = {}; }
   applyLimits();
+  try { BCFG = Object.assign({snap_px: 6}, await api('GET','/api/panels/builder-settings')); } catch(e){ /* a restricted house: the default 6 */ }
+  try { FCFG = Object.assign({gap_px: 10, tile_px: 180}, await api('GET','/api/panels/fill-settings')); } catch(e){ /* the defaults */ }
+  try { TEMPLATES = ((await (await fetch('/plugins/panels/static/templates.json')).json()) || {}).templates || []; } catch(e){ TEMPLATES = []; }
   fitStage();
   try { devices = await api('GET','/api/devices'); } catch(e){ devices=[]; }
   try { HW_LIST = await api('GET','/api/panels/hw'); } catch(e){ HW_LIST=[]; }
@@ -792,7 +944,9 @@ function iconHere(w, hw){ return hw==='android' || (!isKnob() && ESP_ICON_TYPES.
 function isKnob(){ const e = hwEntry(panelHw[curPanel]); return e ? e.kind === 'list' : panelHw[curPanel] === KNOB_HW; }
 const TIPS_CANVAS = () => T('Click a type on the left to add it, or drag it onto the canvas. Add widget adds a Text.') + '<hr>'
   + [T('Drag to move, corner to resize'), T('Click a selected widget again: the one under it'), T('Arrows: 1 px, with Shift: one grid step'), T('Ctrl+D: duplicate'),
-     T('Ctrl+Z: undo'), T('Del: delete, Esc: clear selection')].map(escapeHtml).join('<br>');
+     T('Ctrl+Z: undo'), T('Del: delete, Esc: clear selection'),
+     T('Shift+click, or drag on an empty spot: select several'), T('Alt while dragging: no snapping'), T('Ctrl+wheel: zoom'),
+     T('Ctrl+Alt+C / Ctrl+Alt+V: copy and paste style'), T('Fill from a room or a template: preview first, one Undo step')].map(escapeHtml).join('<br>');
 const TIPS_KNOB = () => T('Click a row type on the left to add it. Add widget adds a Dimmer.') + '<hr>'
   + [T('Up/down buttons or arrows: row order'), T('Ctrl+Z: undo'), T('Del: delete, Esc: clear selection')].map(escapeHtml).join('<br>');
 // Camera and microphone exist only on an Android panel (they cannot go into ESP
@@ -937,6 +1091,7 @@ async function loadPanels(){
   else { curPanel=null; layout=[]; usePages([]); render(); }
 }
 async function loadLayout(){
+  cancelFill(true);
   if(!curPanel){ layout=[]; usePages([]); render(); return; }
   const o = await api('GET','/api/panels/'+encodeURIComponent(curPanel)+'/layout');
   curW = o.w||800; curH = o.h||480; layout = o.widgets||[];
@@ -979,9 +1134,13 @@ function applyHwProfile(){
   document.getElementById('sizeWhyT').textContent = T('fixed');
   document.getElementById('sizeWhy').title = android ? T('Set by the tablet screen') : T('Set by the screen hardware');
   document.getElementById('tmHelp').hidden = !android;
+  cancelFill(true);
+  byId('fillRoomBtn').hidden = knob; byId('tplBtn').hidden = knob || !TEMPLATES.length;   // a knob is a list of 4 rows
   fillTypes();
   // A list instead of the canvas: a row needs no geometry, grid, alignment or font size
-  stage.hidden = knob;
+  stage.hidden = knob; byId('stageView').hidden = knob;
+  byId('canvasBar').hidden = knob;            // no zoom, guides or test states on a list
+  if(knob){ testState = ''; byId('testState').value = ''; selMore.clear(); }
   document.getElementById('rowList').hidden = !knob;
   document.getElementById('gridStep').parentElement.hidden = knob;
   document.getElementById('paletteTips').innerHTML = knob ? TIPS_KNOB() : TIPS_CANVAS();
@@ -1164,8 +1323,13 @@ function moveRow(i,dir){
 function render(){
   if(isKnob()){ renderRows(); return; }
   stage.querySelectorAll('.w').forEach(n=>n.remove());
-  for(const w of shown()){
-    const el=document.createElement('div'); el.className='w'+(w.id===sel?' sel':''); el.dataset.id=w.id;
+  const picked = new Set(selIds());
+  const pvList = fillPlan && fillPlan.pages[0] ? fillPlan.pages[0] : [];
+  for(const w of [...shown(), ...pvList]){
+    const isPv = pvList.includes(w);
+    const el=document.createElement('div'); el.className='w'+(!isPv && picked.has(w.id)?' sel':'')+(isPv?' pv':''); if(!isPv) el.dataset.id=w.id;
+    if(!isPv && fillPlan && fillPlan.gone) el.classList.add('gone');
+    if(testState==='offline' && (w.state_topic || w.cmd_topic || w.device || w.power_cmd || w.type==='weather')) el.classList.add('dev-off');
     el.style.left=(w.x*SCALE)+'px'; el.style.top=(w.y*SCALE)+'px';
     el.style.width=(w.w*SCALE)+'px'; el.style.height=(w.h*SCALE)+'px';
     const isTile = w.type==='toggle'||w.type==='dimmer'||w.type==='button';
@@ -1189,7 +1353,7 @@ function render(){
       pv.style.cssText='position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;background:'+(w.bg||'var(--tile)')
         +';font-size:'+((w.type==='weather'?PW.wxFs(sw):(w.type==='ac'?PW.acFs(sw):PW.rmFs(sw))).toFixed(1))+'px';
       pv.innerHTML = w.type==='weather' ? PW.wxHtml(sw, PW.sampleWeather(), '') : (w.type==='ac' ? PW.acMarkup(sw) : PW.rmHtml(sw));
-      if(w.type==='ac') PW.acApply(pv, sw, PW.SAMPLE_AC, false);
+      if(w.type==='ac') PW.acApply(pv, sw, testState ? Object.assign({}, PW.SAMPLE_AC, {power: testState !== 'off' && testState !== 'offline'}) : PW.SAMPLE_AC, false);
       el.appendChild(pv);
     } else {
     const ic = iconHere(w, panelHw[curPanel]) && PW.TILE_ICONS[w.icon], capd = ic && w.type==='sensor' && w.text;
@@ -1204,11 +1368,13 @@ function render(){
                 c.style.fontSize=(Math.max(10, Math.round(w.h*0.12))*SCALE)+'px'; el.appendChild(c); }
       lbl.style.fontSize = (fontPx({...w, h:w.h*(capd?0.38:0.5), text:capd?'':w.text})*SCALE)+'px';
     }
-    lbl.textContent = previewText(capd ? {...w, text:''} : w);
+    lbl.textContent = previewShown(capd ? {...w, text:''} : w);
     el.appendChild(lbl);
     }
-    const h=document.createElement('div'); h.className='handle'; el.appendChild(h);
-    el.addEventListener('pointerdown', e=> startDrag(e,w,el,h));
+    if(!isPv){
+      const h=document.createElement('div'); h.className='handle'; el.appendChild(h);
+      el.addEventListener('pointerdown', e=> startDrag(e,w,el,h));
+    }
     stage.appendChild(el);
   }
   // like the panel view: after layout shrink a label to its real width (same font stack)
@@ -1217,13 +1383,30 @@ function render(){
     const px=parseFloat(l.style.fontSize)||16, npx=Math.max(4, Math.floor(px*l.clientWidth/l.scrollWidth*0.98));
     l.style.fontSize=npx+'px';
   }
+  paintSel();
 }
 const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const MON=['January','February','March','April','May','June',
            'July','August','September','October','November','December'];
 const two = n => String(n).padStart(2,'0');
 let LIVE = {};           // dev_id -> {values:{code:value}, raw:{code:string as received}}
+// What the canvas shows under a test state; null is the widget's own sample. Nothing here is saved.
+function testVal(w, topic){
+  const t = w.type, on = testState === 'on';
+  if(testState === 'offline' || t === 'climate') return null;
+  if(testState === 'on' || testState === 'off'){
+    if(t === 'toggle' || t === 'button' || (t === 'sensor' && (w.text_on || w.text_off))) return on ? (w.state_on || 'ON') : 'OFF';
+    if(t === 'dimmer') return on ? (w.state_max || 100) : 0;
+    return null;
+  }
+  if(testState === 'long'){
+    if(t === 'dimmer') return w.state_max || 100;
+    if(t === 'sensor' || t === 'temp') return (w.text_on || w.text_off) ? null : -99.9;
+  }
+  return null;
+}
 function liveRaw(w){      // the text the device sent (a number loses its ".0" in JSON): the panel prints this one
+  if(testState){ const v = testVal(w); return v == null ? null : String(v); }
   const t = w.state_topic || '', m = t.match(/^home\/state\/([^/]+)\/(.+)$/);
   let id, code;
   if(m){ id = m[1]; code = m[2]; } else { const own = ownerOfTopic(t); if(!own) return null; id = own.dev.id; code = own.code; }
@@ -1231,6 +1414,7 @@ function liveRaw(w){      // the text the device sent (a number loses its ".0" i
   return r && r[code] != null ? String(r[code]) : null;
 }
 function liveVal(w, topic){
+  if(testState) return testVal(w, topic);
   const t = topic || w.state_topic || '';
   const m = t.match(/^home\/state\/([^/]+)\/(.+)$/);
   if(!m){
@@ -1291,6 +1475,12 @@ function boolWord(w, v){
   return isOnPayload(w,v) ? (w.text_on||T('yes')) : (w.text_off||T('no'));
 }
 
+const LONG_TYPES = ['label', 'toggle', 'button', 'dimmer', 'sensor', 'voice'];
+function previewShown(w){
+  if(testState === 'long' && w.type === 'date') return sampleText(w);                  // the longest date
+  const s = previewText(w);
+  return testState === 'long' && w.text && LONG_TYPES.includes(w.type) ? s + ' ' + T('Living room by the window') : s;
+}
 function previewText(w){
   const now = new Date();
   switch(w.type){
@@ -1316,10 +1506,45 @@ function previewText(w){
 }
 
 let drag=null;
+// the on-demand overlays of the stage (selection box, lasso, guide lines), like the status band
+function overlay(id){
+  let e = byId(id);
+  if(!e){ e = document.createElement('div'); e.id = id; e.hidden = true; stage.appendChild(e); }
+  return e;
+}
+function hideGuides(){ overlay('guideX').hidden = true; overlay('guideY').hidden = true; }
+// The nearest edge or centre of another widget (or of the screen) within the snap distance, per axis.
+// box is {x, y, w, h} in panel px; a resize looks at the right and bottom edges only.
+function snapGuides(box, resize, skip){
+  const tol = BCFG.snap_px / SCALE, xs = [0, curW], ys = [statusTop(), curH];
+  for(const o of shown()) if(!skip.has(o.id)){ xs.push(o.x, o.x+o.w/2, o.x+o.w); ys.push(o.y, o.y+o.h/2, o.y+o.h); }
+  const mx = resize ? [box.x+box.w] : [box.x, box.x+box.w/2, box.x+box.w];
+  const my = resize ? [box.y+box.h] : [box.y, box.y+box.h/2, box.y+box.h];
+  const best = (mine, cands) => {
+    let b = null;
+    for(const m of mine) for(const c of cands){ const d = c - m; if(Math.abs(d) <= tol && (!b || Math.abs(d) < Math.abs(b.d))) b = {d, at:c}; }
+    return b;
+  };
+  return {x: best(mx, xs), y: best(my, ys)};
+}
+function showGuides(g){
+  const gx = overlay('guideX'), gy = overlay('guideY');
+  gx.hidden = !g.x; gy.hidden = !g.y;
+  if(g.x) gx.style.left = (g.x.at*SCALE)+'px';
+  if(g.y) gy.style.top = (g.y.at*SCALE)+'px';
+}
 function startDrag(e,w,el,handle){
-  e.preventDefault(); const again = sel===w.id; selectWidget(w.id);
-  const resize = e.target===handle;
+  e.preventDefault();
+  if(e.shiftKey && !isKnob()){ toggleSelect(w.id); return; }
+  const inGroup = selIds().length > 1 && selIds().includes(w.id);
+  const again = !inGroup && sel===w.id;
+  if(!inGroup) selectWidget(w.id);
+  const resize = !inGroup && e.target===handle;
   drag={w,el,resize,again,sx:e.clientX,sy:e.clientY,ox:w.x,oy:w.y,ow:w.w,oh:w.h};
+  if(inGroup){          // each member moves its own node
+    drag.group = selection().map(o=>({w:o, el:stage.querySelector('.w[data-id="'+CSS.escape(o.id)+'"]'), ox:o.x, oy:o.y}));
+    drag.box = bbox(selection());
+  }
   el.setPointerCapture(e.pointerId);
   el.addEventListener('pointermove',onDrag); el.addEventListener('pointerup',endDrag);
 }
@@ -1328,14 +1553,53 @@ function onDrag(e){
   const dx=(e.clientX-drag.sx)/SCALE, dy=(e.clientY-drag.sy)/SCALE;
   const step=document.getElementById('gridOn').checked ? gridStep() : 5;
   const snap=v=>Math.round(v/step)*step;
-  if(drag.resize){ drag.w.w=Math.max(20,snap(drag.ow+dx)); drag.w.h=Math.max(16,snap(drag.oh+dy)); if(drag.w.type==='remote') rmGrow(drag.w); }
-  else { drag.w.x=snap(drag.ox+dx); drag.w.y=Math.abs(dy)<3 ? drag.oy : Math.max(statusTop(),snap(drag.oy+dy)); }   // a click's jitter moves nothing
+  const moved = Math.abs(e.clientX-drag.sx) >= 3 || Math.abs(e.clientY-drag.sy) >= 3;
+  const free = e.altKey || !byId('snapOn').checked || !moved;
+  if(drag.group){
+    const B = drag.box, box = {x:B.x, y:B.y, w:B.r-B.x, h:B.b-B.y};
+    let ddx = moved ? snap(drag.ox+dx)-drag.ox : 0, ddy = Math.abs(dy)<3 ? 0 : snap(drag.oy+dy)-drag.oy;
+    let g = {x:null, y:null};
+    if(!free){
+      g = snapGuides({x:box.x+ddx, y:box.y+ddy, w:box.w, h:box.h}, false, new Set(drag.group.map(m=>m.w.id)));
+      if(g.x) ddx += g.x.d;
+      if(g.y) ddy += g.y.d;
+    }
+    ddy = Math.max(ddy, statusTop()-box.y);
+    showGuides(g);
+    for(const m of drag.group){ m.w.x = m.ox+ddx; m.w.y = m.oy+ddy; if(m.el) positionEl(m.el, m.w); }
+    paintSel(); syncProps();
+    return;
+  }
+  let g = {x:null, y:null};
+  if(drag.resize){
+    drag.w.w=Math.max(20,snap(drag.ow+dx)); drag.w.h=Math.max(16,snap(drag.oh+dy));
+    if(!free) g = snapGuides({x:drag.w.x, y:drag.w.y, w:drag.w.w, h:drag.w.h}, true, new Set([drag.w.id]));
+    if(g.x) drag.w.w = Math.max(20, drag.w.w+g.x.d);
+    if(g.y) drag.w.h = Math.max(16, drag.w.h+g.y.d);
+    if(drag.w.type==='remote') rmGrow(drag.w);
+  }
+  else {
+    drag.w.x=snap(drag.ox+dx); drag.w.y=Math.abs(dy)<3 ? drag.oy : Math.max(statusTop(),snap(drag.oy+dy));   // a click's jitter moves nothing
+    if(!free) g = snapGuides({x:drag.w.x, y:drag.w.y, w:drag.w.w, h:drag.w.h}, false, new Set([drag.w.id]));
+    if(g.x) drag.w.x += g.x.d;
+    if(g.y) drag.w.y = Math.max(statusTop(), drag.w.y+g.y.d);
+  }
+  showGuides(g);
   positionEl(drag.el,drag.w); if(drag.w.id===sel) syncProps();
 }
 function endDrag(e){
   if(!drag) return;
   drag.el.removeEventListener('pointermove',onDrag); drag.el.removeEventListener('pointerup',endDrag);
   const d = drag, w = drag.w, el = drag.el; drag = null;
+  hideGuides();
+  if(d.group){
+    const still = d.group.every(m=>m.w.x===m.ox && m.w.y===m.oy);
+    d.group.forEach(m=>clearCorner(m.w));
+    render();                                  // a member pushed out of the corner is drawn again
+    if(still) selectWidget(w.id); else { paintSel(); syncProps(); }   // a plain click on one member picks it alone
+    commit();
+    return;
+  }
   const still = w.x===d.ox && w.y===d.oy && w.w===d.ow && w.h===d.oh;
   clearCorner(w); positionEl(el, w); if(w.id===sel) syncProps();   // dropped in the launcher's corner: put just out of it
   commit();
@@ -1351,17 +1615,58 @@ function selectBelow(w, e){
 }
 function positionEl(el,w){ el.style.left=(w.x*SCALE)+'px'; el.style.top=(w.y*SCALE)+'px'; el.style.width=(w.w*SCALE)+'px'; el.style.height=(w.h*SCALE)+'px'; }
 
+function selIds(){
+  if(selMore.size > 1 && selMore.has(sel)){ const on = new Set(shown().map(w=>w.id)); return [...selMore].filter(id=>on.has(id)); }
+  return sel ? [sel] : [];
+}
+// the selected widgets, in layout order (a lone selection is cur())
+function selection(){ const ids = new Set(selIds()); return layout.filter(w=>ids.has(w.id)); }
+function bbox(list){
+  return {x:Math.min(...list.map(w=>w.x)), y:Math.min(...list.map(w=>w.y)), r:Math.max(...list.map(w=>w.x+w.w)), b:Math.max(...list.map(w=>w.y+w.h))};
+}
+// classes, the primary's thick frame and the group box
+function paintSel(){
+  const ids = selIds(), multi = ids.length > 1, set = new Set(ids);
+  stage.classList.toggle('multi', multi);
+  stage.querySelectorAll('.w').forEach(n=>{ n.classList.toggle('sel', set.has(n.dataset.id)); n.classList.toggle('prim', multi && n.dataset.id===sel); });
+  const b = overlay('selBox');
+  b.hidden = !multi;
+  if(!multi) return;
+  const B = bbox(selection());
+  b.style.left = (B.x*SCALE)+'px'; b.style.top = (B.y*SCALE)+'px'; b.style.width = ((B.r-B.x)*SCALE)+'px'; b.style.height = ((B.b-B.y)*SCALE)+'px';
+}
 function selectWidget(id){
-  sel=id;
-  stage.querySelectorAll('.w').forEach(n=>n.classList.toggle('sel',n.dataset.id===id));
+  selMore.clear(); sel=id;
+  paintSel();
   if(isKnob()) renderRows();
   const p=document.getElementById('props');
   if(!id){ p.classList.add('hidden'); return; }
   p.classList.remove('hidden'); syncProps();
 }
+// ids of this page; the primary is prim or the last one
+function selectMany(ids, prim){
+  const on = new Set(shown().map(w=>w.id));
+  ids = [...new Set(ids)].filter(i=>on.has(i));
+  if(!ids.length){ selectWidget(null); return; }
+  if(ids.length === 1){ selectWidget(ids[0]); return; }
+  selMore = new Set(ids); sel = ids.includes(prim) ? prim : ids[ids.length-1];
+  paintSel();
+  byId('props').classList.remove('hidden'); syncProps();
+}
+// Shift+click: add or remove one widget; a new one becomes the primary
+function toggleSelect(id){
+  const ids = selIds();
+  if(!ids.length){ selectWidget(id); return; }
+  const set = new Set(ids);
+  if(set.has(id)){ set.delete(id); const rest = [...set]; selectMany(rest, id===sel ? rest[rest.length-1] : sel); }
+  else { set.add(id); selectMany([...set], id); }
+}
 function cur(){ return layout.find(w=>w.id===sel); }
 function syncProps(){
-  const w=cur(); if(!w) return;
+  if(selIds().length > 1){ syncMulti(); return; }
+  const P = byId('props'); P.classList.remove('multi','nofont'); byId('multiNote').hidden = true;
+  clearMixed();
+  const w=cur(); syncAlign(w ? 1 : 0); if(!w) return;
   px.value=w.x; py.value=w.y; pw.value=w.w; ph.value=w.h;
   ptext.value=w.text||''; palign.value=w.align||'center';
   const tsel=document.getElementById('ptype');
@@ -1397,6 +1702,41 @@ function syncProps(){
   bindSay('');
   fillCams(w);
 }
+// leave the mixed look of a multi selection: placeholders, colour pairs, the half-checked box
+function clearMixed(){
+  for(const f of byId('props').querySelectorAll('.mixed')){
+    f.classList.remove('mixed');
+    if(f.dataset.ph !== undefined) f.placeholder = f.dataset.ph;
+    if(f.classList.contains('cpair')) f.removeAttribute('title');
+  }
+  byId('pfit').indeterminate = false;
+}
+// the Properties of a selection: the common value of a field, or a mixed field that changes nothing until it is edited
+function syncMulti(){
+  const list = selection(), prim = cur() || list[list.length-1], P = byId('props');
+  P.classList.add('multi'); P.classList.toggle('nofont', !list.some(w=>FONT_ON.includes(w.type)));
+  const note = byId('multiNote'); note.textContent = T('{0} selected, size from "{1}"', list.length, prim.text || prim.type); note.hidden = false;
+  clearMixed(); syncAlign(list.length);
+  const B = bbox(list), fonts = list.filter(w=>FONT_ON.includes(w.type));
+  const common = (arr, get) => { const v = arr.length ? get(arr[0]) : undefined; return arr.every(w=>get(w)===v) ? v : undefined; };
+  const num = (f, v) => {
+    if(f.dataset.ph === undefined) f.dataset.ph = f.placeholder;
+    f.classList.toggle('mixed', v === undefined); f.value = v === undefined ? '' : v;
+    f.placeholder = v === undefined ? T('mixed') : f.dataset.ph;
+  };
+  px.value = B.x; py.value = B.y;
+  num(pw, common(list, w=>w.w)); num(ph, common(list, w=>w.h));
+  num(psize, common(fonts, w=>w.size||'')); num(ppad, common(fonts, w=>w.pad!=null ? w.pad : 8));
+  const fit = common(fonts, w=>widgetFit(w));
+  pfit.checked = fit === true; pfit.indeterminate = fit === undefined; psize.disabled = fit === true;
+  const al = common(fonts, w=>w.align||'center'); palign.value = al === undefined ? '' : al; palign.classList.toggle('mixed', al === undefined);
+  for(const [f, key, dflt] of [[pbg, 'bg', '#232a36'], [pfg, 'fg', '#ffffff'], [paccent, 'accent', '#177a75']]){
+    const v = common(list, w=>w[key]||dflt);
+    f.value = v === undefined ? (prim[key]||dflt) : v;
+    const pair = f.closest('.cpair'); pair.classList.toggle('mixed', v === undefined);
+    if(v === undefined) pair.title = T('Values differ');
+  }
+}
 // Camera widget: the panel's own camera or any camera of the home from /api/cameras.
 // The own one is stored as facing without cam_id (as old layouts have it), another one as cam_id.
 function fillCams(w){
@@ -1419,23 +1759,46 @@ document.getElementById('pcam').onchange=()=>{
 };
 document.getElementById('prcv').onchange=()=>{ const w=cur(); if(!w) return; w.receiver=document.getElementById('prcv').value; render(); commit(); };
 document.getElementById('pwmode').onchange=()=>{ const w=cur(); if(!w) return; w.mode=document.getElementById('pwmode').value; render(); commit(); };
+// a selection: a font field reaches only the members whose type draws a font
+const multiSel = () => selIds().length > 1;
+const fontOK = w => !multiSel() || FONT_ON.includes(w.type);
+const forSel = fn => selection().forEach(fn);
 ['px','py','pw','ph'].forEach(id=>{
   const f=document.getElementById(id);
-  f.oninput=()=>{ const w=cur(); if(!w) return; w.x=+px.value;if(id==='py') w.y=Math.max(statusTop(),+py.value);w.w=+pw.value;w.h=+ph.value; render(); };
+  f.oninput=()=>{
+    if(multiSel()){        // only the field that fired; an empty one changes nothing
+      if(f.value==='') return;
+      const v=+f.value, list=selection(), B=bbox(list);
+      if(id==='px'){ const d=v-B.x; list.forEach(w=>{ w.x+=d; }); }
+      else if(id==='py'){ const d=Math.max(statusTop(),v)-B.y; list.forEach(w=>{ w.y+=d; }); }
+      else if(id==='pw') list.forEach(w=>{ w.w=Math.max(20,v); });
+      else list.forEach(w=>{ w.h=Math.max(16,v); });
+      render(); return;
+    }
+    const w=cur(); if(!w) return; w.x=+px.value;if(id==='py') w.y=Math.max(statusTop(),+py.value);w.w=+pw.value;w.h=+ph.value; render(); };
   // out of the launcher's corner once the number is in (change), never while it is typed: 3, 30, 300 must not move it on the way
   // a typed y in the status bar: the box shows where it went (syncProps)
-  f.onchange=()=>{ const w=cur(); if(!w) return; const x=w.x, y=w.y, ww=w.w, hh=w.h; clearCorner(w); if(w.type==='remote') rmGrow(w); if(w.x!==x || w.y!==y || w.w!==ww || w.h!==hh) render(); syncProps(); };
+  f.onchange=()=>{
+    if(multiSel()){ for(const w of selection()){ if(w.type==='remote') rmGrow(w); belowStatus(w); } render(); syncProps(); return; }
+    const w=cur(); if(!w) return; const x=w.x, y=w.y, ww=w.w, hh=w.h; clearCorner(w); if(w.type==='remote') rmGrow(w); if(w.x!==x || w.y!==y || w.w!==ww || w.h!==hh) render(); syncProps(); };
 });
 ptext.oninput=()=>{ const w=cur(); if(w){ w.text=ptext.value; render(); } };
-pfit.onchange=()=>{ const w=cur(); if(w){ w.fit=pfit.checked; psize.disabled=pfit.checked; render(); } };
-psize.oninput=()=>{ const w=cur(); if(!w) return; const mx=FONT_MAX(w); let v=+psize.value; if(v>mx){ v=mx; psize.value=mx; } if(v>0) w.size=v; else delete w.size; render(); };
-ppad.oninput=()=>{ const w=cur(); if(w){ w.pad=Math.max(0,+ppad.value||0); render(); } };
-palign.onchange=()=>{ const w=cur(); if(w){ w.align=palign.value; render(); } };
+pfit.onchange=()=>{ forSel(w=>{ if(fontOK(w)) w.fit=pfit.checked; }); psize.disabled=pfit.checked; render(); };
+psize.oninput=()=>{
+  if(multiSel()){
+    if(psize.value==='') return;
+    const v=+psize.value;
+    forSel(w=>{ if(!fontOK(w)) return; const u=Math.min(v, FONT_MAX(w)); if(u>0) w.size=u; else delete w.size; });
+    render(); return;
+  }
+  const w=cur(); if(!w) return; const mx=FONT_MAX(w); let v=+psize.value; if(v>mx){ v=mx; psize.value=mx; } if(v>0) w.size=v; else delete w.size; render(); };
+ppad.oninput=()=>{ if(multiSel() && ppad.value==='') return; forSel(w=>{ if(fontOK(w)) w.pad=Math.max(0,+ppad.value||0); }); render(); };
+palign.onchange=()=>{ if(palign.value==='') return; forSel(w=>{ if(fontOK(w)) w.align=palign.value; }); render(); };
 document.getElementById('picon').onchange=()=>{ const w=cur(); if(!w) return; const v=document.getElementById('picon').value; if(v) w.icon=v; else delete w.icon; render(); };   // shown where the panel draws it (syncProps)
-pbg.oninput=()=>{ const w=cur(); if(w){ w.bg=pbg.value; render(); } };
-document.getElementById('pbgClr').onclick=()=>{ const w=cur(); if(w){ delete w.bg; render(); } };
-pfg.oninput=()=>{ const w=cur(); if(w){ w.fg=pfg.value; render(); } };
-paccent.oninput=()=>{ const w=cur(); if(w){ w.accent=paccent.value; render(); } };
+pbg.oninput=()=>{ forSel(w=>{ w.bg=pbg.value; }); render(); };
+document.getElementById('pbgClr').onclick=()=>{ forSel(w=>{ delete w.bg; }); render(); };
+pfg.oninput=()=>{ forSel(w=>{ w.fg=pfg.value; }); render(); };
+paccent.oninput=()=>{ forSel(w=>{ w.accent=paccent.value; }); render(); };
 [['pstate','state_topic'],['pcmd','cmd_topic'],['pcmdp','cmd_payload'],['pdim','dim_topic'],['psuffix','suffix'],['pton','text_on'],['ptoff','text_off']].forEach(([id,key])=>{
   document.getElementById(id).oninput=()=>{ const w=cur(); if(!w) return; const v=document.getElementById(id).value; if(v) w[key]=v; else delete w[key]; if(key==='suffix') render(); };
 });
@@ -1769,16 +2132,21 @@ function applyBinding(){
   const was=deviceById(boundDev);
   if(was && was.id!==d.id && w.text && (w.text===was.name || w.text.startsWith(was.name+' ')))
     w.text=d.name+w.text.slice(was.name.length);
+  if(w.type==='remote'){ rmBind(w, d); return; }   // the keys come from the server (a TV: its one remote)
+  const err=bindWidget(w, d, code);
+  if(err){ bindSay(String.fromCharCode(215)+' '+err); return; }
+  syncProps(); render();
+  bindSay(T('Bound to {0}', d.name), true);
+}
+// Binds widget w to channel `code` of device d; no DOM. Returns '' or the reason it cannot.
+function bindWidget(w, d, code){
   if(w.type==='dimmer'){
     // The 3-zone tile (left -10%, centre on/off, right +10%) needs a brightness
     // channel AND the on/off switch on the SAME gang, so a multi-gang dimmer gets
     // one tile per channel. Derive both from whichever of the pair was picked.
     const picked=(d.controls||[]).find(c=>c.code===code);
     const br=(picked && picked.kind==='bright') ? picked : ctlForCode(d, code, 'bright');
-    if(!br){
-      bindSay('\u00D7 '+T('This device has no brightness channel'));
-      return;
-    }
+    if(!br) return T('This device has no brightness channel');
     const sw=(picked && picked.kind==='switch') ? picked : ctlForCode(d, br.code, 'switch');
     if(d.transport==='mqtt' && br.state_topic && br.command_topic){
       // own topics and own scale (e.g. 0..255, ON/OFF): the dashboard does not mirror them
@@ -1803,14 +2171,12 @@ function applyBinding(){
       const ch=chanOf(br.code);
       w.text=d.name+(ch?' '+ch:'');
     }
-  } else if(w.type==='remote'){
-    rmBind(w, d); return;            // the keys come from the server (a TV: its one remote)
   } else if(w.type==='ac'){
     // all four AC channels + the room temperature from home/state (the server
     // mirrors it for this tile)
     const sw=(d.controls||[]).find(c=>c.code===code) || (d.controls||[]).find(c=>c.kind==='switch');
     const tp=(d.controls||[]).find(c=>c.code==='temp' && c.command_topic);
-    if(!sw || !tp){ bindSay('\u00D7 '+T('This device has no power or temperature')); return; }
+    if(!sw || !tp) return T('This device has no power or temperature');
     w.device=d.id; w.state_topic=sw.state_topic; w.cmd_topic=sw.command_topic;
     w.power_state=sw.state_topic; w.power_cmd=sw.command_topic; w.power_on=sw.payload_on||'ON'; w.power_off=sw.payload_off||'OFF';
     w.temp_state=tp.state_topic; w.temp_cmd=tp.command_topic;
@@ -1829,7 +2195,7 @@ function applyBinding(){
     // the range comes from the setting's enumerated values
     const sw=(d.controls||[]).find(c=>c.code===code) || (d.controls||[]).find(c=>c.kind==='switch');
     const tp=(d.controls||[]).find(c=>c.code==='temp' && c.command_topic);
-    if(!sw || !tp){ bindSay('\u00D7 '+T('This device has no power or temperature')); return; }
+    if(!sw || !tp) return T('This device has no power or temperature');
     w.onoff_topic=sw.state_topic; w.cmd_topic=sw.command_topic;
     w.cmd_on=sw.payload_on||'ON'; w.cmd_off=sw.payload_off||'OFF'; w.state_on=w.cmd_on;
     w.state_topic=tp.state_topic; w.dim_topic=tp.command_topic;
@@ -1864,17 +2230,218 @@ function applyBinding(){
     applySensorKind(w, (d.controls||[]).find(c=>c.code===code));
   }
   if(!w.text && (w.type==='toggle' || w.type==='climate' || w.type==='ac' || w.type==='remote')) w.text=d.name;
-  syncProps(); render();
-  bindSay(T('Bound to {0}', d.name), true);
+  return '';
 }
 
-document.getElementById('del').onclick=()=>{ if(!sel) return; layout=layout.filter(w=>w.id!==sel); selectWidget(null); render(); commit(); };
+// ---- Fill from a room and templates ------------------------------------------
+// The plan is built apart from layout and drawn by render() as dashed nodes; Apply moves it into layout in ONE commit.
+// Mirrors _ANDROID_ONLY in parts/02_layouts.py: the server refuses these on any other panel.
+const SERVER_ANDROID_ONLY = ['camera', 'voice', 'touchmouse'];
+const NOT_POWER = ['mute', 'muted', 'locked', 'lock', 'listen', 'mic'];     // core/rooms.py _NOT_POWER: an on/off that is not a power
+function panelSkips(t){ return !typeAllowed(t) || (SERVER_ANDROID_ONLY.includes(t) && panelHw[curPanel] !== 'android'); }
+const fillFree = () => Math.max(0, pagesMax() - Math.max(1, pages.length));
+const typeName = t => T((TYPES.find(x=>x[0]===t) || [0, 0, t])[2]);
+const itemName = it => it.text || typeName(it.type);
+function fillArea(){ const g = FCFG.gap_px, t = statusTop(); return {g, x: g, y: t + g, w: curW - 2*g, h: curH - t - 2*g}; }
+// the switches, lights, dimmers and the room's temperature and humidity, in the order the room shows them
+function roomItems(room){
+  const items = [], skipped = [];
+  const add = it => (panelSkips(it.type) ? skipped : items).push(it);
+  for(const id of (room.serves || room.devices || [])){
+    const d = deviceById(id);
+    if(!d || ['tv', 'media', 'climate'].includes(d.category)) continue;
+    const mine = [], used = new Set();
+    for(const c of codesFor(d, 'dimmer')){ mine.push({type: 'dimmer', c}); used.add(c.code); }
+    for(const c of codesFor(d, 'toggle'))
+      if(!used.has(c.code) && !c.aux && !c.card_toggle && !NOT_POWER.includes(c.code)) mine.push({type: 'toggle', c});
+    for(const m of mine)
+      add({type: m.type, dev: d.id, code: m.c.code, text: mine.length > 1 ? d.name + ' ' + (m.c.label || chanOf(m.c.code)) : d.name});
+  }
+  for(const kind of ['temperature', 'humidity']){
+    const src = (((room.sensors || {})[kind] || {}).order || [])[0] || '', i = src.indexOf('/');
+    if(i > 0 && deviceById(src.slice(0, i))) add({type: 'sensor', dev: src.slice(0, i), code: src.slice(i + 1), text: T(kind === 'temperature' ? 'Temperature' : 'Humidity')});
+  }
+  return {items, skipped};
+}
+// a title and one tile per item in a uniform grid inside the usable area: no overlaps by construction
+function planGrid(items, title, maxPages){
+  const A = fillArea(), g = A.g, out = {pages: [], left: [], skipped: []};
+  const cols = Math.max(1, Math.min(8, Math.round(A.w / FCFG.tile_px)));
+  const cw = Math.floor((A.w - (cols - 1) * g) / cols);
+  const ch = Math.min(A.h, Math.max(56, Math.min(160, Math.round(cw / 2))));
+  if(maxPages < 1 || A.w < 40 || cw < 20 || A.h < ch){ out.left = items.slice(); return out; }
+  const th = Math.min(A.h, Math.max(36, Math.min(72, Math.round(ch * 0.55))));
+  const cellsFrom = top => {
+    const r = [];
+    for(let y = top; y + ch <= curH - g; y += ch + g)
+      for(let c = 0; c < cols; c++){ const x = A.x + c * (cw + g); if(!inCornerBox(x, y, cw, ch)) r.push([x, y]); }
+    return r;
+  };
+  let queue = items.slice();
+  while(queue.length && out.pages.length < maxPages){
+    const page = [], first = !out.pages.length && !!title;
+    let top = A.y;
+    if(first){
+      const tx = inCornerBox(A.x, A.y, 10, th) ? CORNER.w + g : A.x;
+      page.push(Object.assign({id: uid('label'), type: 'label'}, DEFAULTS().label, {text: title, align: 'left', fit: true, x: tx, y: A.y, w: Math.max(20, curW - g - tx), h: th}));
+      top = A.y + th + g;
+      if(cornerOn() && top < CORNER.h) top = CORNER.h + g;
+    }
+    const cells = cellsFrom(top), rest = [];
+    for(const it of queue){
+      if(!cells.length){ rest.push(it); continue; }
+      const w = Object.assign({id: uid(it.type), type: it.type}, DEFAULTS()[it.type], {x: cells[0][0], y: cells[0][1], w: cw, h: ch});
+      if(it.text) w.text = it.text;
+      const err = bindWidget(w, deviceById(it.dev), it.code);
+      if(err){ out.skipped.push(Object.assign({}, it, {reason: err})); continue; }
+      cells.shift(); page.push(w);
+    }
+    if(!page.length || (first && page.length < 2 && rest.length === queue.length)) break;
+    out.pages.push(page); queue = rest;
+  }
+  out.left = queue;
+  return out;
+}
+const rectsTouch = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+// one template as one page: the fractions of the usable area, a gap g between neighbours, nothing in a protected zone
+function planTemplate(t, maxPages){
+  const A = fillArea(), g = A.g, out = {pages: [], left: [], skipped: []};
+  const cells = (curH > curW && t.portrait) ? t.portrait : (t.cells || []);
+  const mark = c => ({type: c.type, text: c.text ? T(c.text) : ''});
+  if(maxPages < 1){ out.left = cells.map(mark); return out; }
+  const page = [], off = Math.floor(g / 2);
+  for(const c of cells){
+    if(panelSkips(c.type)){ out.skipped.push(mark(c)); continue; }
+    const x0 = Math.round(c.x * A.w), x1 = Math.round((c.x + c.w) * A.w), y0 = Math.round(c.y * A.h), y1 = Math.round((c.y + c.h) * A.h);
+    const w = Object.assign({id: uid(c.type), type: c.type}, DEFAULTS()[c.type],
+      {x: A.x + x0 + off, w: Math.max(20, x1 - x0 - g), y: A.y + y0 + off, h: Math.max(20, y1 - y0 - g)});
+    if(c.text) w.text = T(c.text);
+    if(c.type === 'touchmouse'){
+      if(!tmReceivers.length){ out.skipped.push(Object.assign(mark(c), {reason: T('no touchmouse receiver')})); continue; }
+      w.receiver = tmReceivers[0].id;
+    }
+    if(c.type === 'remote') rmGrow(w);           // stays unbound: the user picks the TV
+    clearCorner(w); belowStatus(w);
+    w.w = Math.min(w.w, curW - w.x);
+    for(const p of page) if(rectsTouch(w, p)){       // shrink to the free part, else leave it out and say so
+      if(w.x < p.x && p.x - w.x >= 20) w.w = Math.min(w.w, p.x - w.x);
+      else if(w.y < p.y && p.y - w.y >= 20) w.h = Math.min(w.h, p.y - w.y);
+      else if(rectsTouch(w, p)){                     // a grown neighbour: step right of it
+        const nx = p.x + p.w + g, right = w.x + w.w;
+        const ny = p.y + p.h + g, bottom = w.y + w.h;
+        if(right - nx >= 20){ w.x = nx; w.w = right - nx; }
+        else if(bottom - ny >= 20){ w.y = ny; w.h = Math.min(bottom, curH - g) - ny; }
+      }
+    }
+    const ok = w.w >= 20 && w.h >= 20 && w.x >= 0 && w.y >= statusTop() && w.x + w.w <= curW && w.y + w.h <= curH
+      && !inCornerBox(w.x, w.y, w.w, w.h) && !page.some(p => rectsTouch(w, p));
+    if(ok) page.push(w); else out.skipped.push(mark(c));
+  }
+  if(page.length) out.pages.push(page);
+  return out;
+}
+function makePlan(){
+  const t = TEMPLATES.find(x => x.id === byId('tplSel').value);
+  const maxPages = (fillMode === 'new' ? 0 : 1) + fillFree();
+  if(!t) return {pages: [], left: [], skipped: []};
+  if(!t.fill) return planTemplate(t, maxPages);
+  const room = ROOMS.find(r => r.id === byId('fillRoom').value);
+  if(!room) return {pages: [], left: [], skipped: []};
+  const ri = roomItems(room), p = planGrid(ri.items, room.name, maxPages);
+  p.skipped = ri.skipped.concat(p.skipped);
+  return p;
+}
+function fillUi(){
+  const p = fillPlan, n = p.pages[0] ? p.pages[0].length : 0, more = p.pages.slice(1).reduce((a, x) => a + x.length, 0);
+  const cur = shown().length, parts = [];
+  parts.push(T('{0} widgets on this page', n));
+  if(more) parts.push(T('{0} more on new pages', more));
+  if(p.left.length) parts.push(T('Not placed: {0}', p.left.map(itemName).join(', ')));
+  if(p.skipped.length) parts.push(T('Not on this panel: {0}', p.skipped.map(it => itemName(it) + (it.reason ? ' (' + it.reason + ')' : '')).join(', ')));
+  if(!n) parts.push(T('Nothing to add'));
+  byId('fillSum').textContent = parts.join('. ');
+  byId('fillAsk').hidden = !cur;
+  byId('fillAskT').textContent = T('This page has {0} widgets.', cur);
+  byId('fillNewPage').hidden = fillFree() < 1;
+  byId('fillApply').hidden = !!cur;
+  byId('fillApply').disabled = !n;
+  byId('fillReplace').disabled = !n; byId('fillNewPage').disabled = !n;
+}
+function replanFill(){ fillPlan = makePlan(); fillUi(); render(); }
+function previewFill(){
+  const tpl = TEMPLATES.find(x => x.id === byId('tplSel').value);
+  byId('fillRoomRow').hidden = !(tpl && tpl.fill);
+  fillMode = shown().length ? 'replace' : 'here';
+  replanFill();
+}
+function openFill(tplId){
+  if(isKnob() || !TEMPLATES.length) return;
+  byId('tplSel').innerHTML = TEMPLATES.map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(T(t.name))}</option>`).join('');
+  byId('tplSel').value = tplId;
+  const keep = byId('fillRoom').value, pr = byId('panelRoom').value;
+  byId('fillRoom').innerHTML = ROOMS.length ? ROOMS.map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)}</option>`).join('')
+    : `<option value="">${escapeHtml(T('- no rooms -'))}</option>`;
+  byId('fillRoom').value = ROOMS.some(r => r.id === keep) ? keep : ROOMS.some(r => r.id === pr) ? pr : (ROOMS[0] ? ROOMS[0].id : '');
+  byId('fillBox').hidden = false;
+  previewFill();
+}
+function cancelFill(quiet){
+  const had = !!fillPlan;
+  fillPlan = null; byId('fillBox').hidden = true;
+  if(had && !quiet) render();
+}
+function applyFill(mode){
+  if(!fillPlan) return;
+  if(mode !== fillMode){ fillMode = mode; fillPlan = makePlan(); }
+  const plan = fillPlan, lim = fillFree() + (mode === 'new' ? 0 : 1);
+  let pg = plan.pages.slice();
+  if(pg.length > lim){      // the pages that can no longer be made (the limit changed meanwhile) are named, not dropped
+    for(const p of pg.slice(lim)) for(const w of p) plan.left.push({type: w.type, text: w.text});
+    pg = pg.slice(0, lim);
+  }
+  if(!pg.length || !pg[0].length) return;
+  if(mode === 'replace'){ const gone = new Set(shown().map(w => w.id)); layout = layout.filter(w => !gone.has(w.id)); }
+  const mkPage = () => {
+    if(!pages.length){ pages = [{id: uid('p'), name: T('Page {0}', 1)}]; layout.forEach(w => { w.page = pages[0].id; }); if(!curPage) curPage = pages[0].id; }
+    const p = {id: uid('p'), name: pageName(pages.length + 1)}; pages.push(p); return p.id;
+  };
+  const put = (ws, pid) => { for(const w of ws){ if(pid) w.page = pid; layout.push(w); } };
+  let first = curPage;
+  if(mode === 'new'){ first = mkPage(); put(pg[0], first); } else put(pg[0], pages.length ? curPage : null);
+  for(let i = 1; i < pg.length; i++) put(pg[i], mkPage());
+  const rm = pg[0].find(w => w.type === 'remote' && !w.device && !w.buttons);
+  const total = pg.reduce((a, p) => a + p.length, 0), rest = plan.left.concat(plan.skipped);
+  showPage(first || curPage);            // also clears the plan and closes the box
+  commit();
+  if(rm){ selectWidget(rm.id); bindSay(T('Pick the TV for the remote')); }
+  setStatus(T('Added {0} widgets', total) + (rest.length ? '. ' + T('Not placed: {0}', rest.map(itemName).join(', ')) : ''));
+}
+byId('fillRoomBtn').onclick = () => openFill('room');
+byId('tplBtn').onclick = () => openFill((TEMPLATES.find(t => !t.fill) || TEMPLATES[0] || {}).id);
+byId('tplSel').onchange = previewFill;
+byId('fillRoom').onchange = previewFill;
+byId('fillApply').onclick = () => applyFill('here');
+byId('fillCancel').onclick = () => cancelFill();
+byId('fillReplace').onclick = () => applyFill('replace');
+byId('fillNewPage').onclick = () => applyFill('new');
+for(const [id, mode] of [['fillReplace', 'replace'], ['fillNewPage', 'new']]){
+  const peek = () => { if(fillPlan && fillMode !== mode){ fillMode = mode; replanFill(); } if(fillPlan){ fillPlan.gone = mode === 'replace'; render(); } };
+  byId(id).addEventListener('pointerenter', peek); byId(id).addEventListener('focus', peek);
+  const unpeek = () => { if(fillPlan && fillPlan.gone){ fillPlan.gone = false; render(); } };
+  byId(id).addEventListener('pointerleave', unpeek); byId(id).addEventListener('blur', unpeek);
+}
+byId('fillBox').addEventListener('keydown', e => { if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); cancelFill(); } });
+
+document.getElementById('del').onclick=()=>{ if(!sel) return; const gone=new Set(selIds()); layout=layout.filter(w=>!gone.has(w.id)); selectWidget(null); render(); commit(); };
 const NUDGE={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
 document.addEventListener('keydown',e=>{
   const t=e.target;
   // nothing is caught in input fields: they have their own Ctrl+Z and arrows
+  if(e.key==='Escape' && fillPlan){ cancelFill(); return; }
   if(['INPUT','SELECT','TEXTAREA'].includes(t.tagName) || t.isContentEditable) return;
   const mod=e.ctrlKey||e.metaKey;
+  if(mod && e.altKey && e.code==='KeyC'){ e.preventDefault(); copyStyle(); return; }   // by code: the same on the ru layout
+  if(mod && e.altKey && e.code==='KeyV'){ e.preventDefault(); pasteStyle(); return; }
   if(mod && e.key.toLowerCase()==='z'){ e.preventDefault(); e.shiftKey?redo():undo(); return; }
   if(mod && e.key.toLowerCase()==='y'){ e.preventDefault(); redo(); return; }
   if(mod && e.key.toLowerCase()==='d'){ e.preventDefault(); duplicateWidget(); return; }
@@ -1887,6 +2454,12 @@ document.addEventListener('keydown',e=>{
       const i=layout.findIndex(w=>w.id===sel);
       if(e.key==='ArrowUp') moveRow(i,-1); else if(e.key==='ArrowDown') moveRow(i,1);
       return;
+    }
+    if(multiSel()){                         // the group moves together; one step into the launcher's corner refuses all
+      const list=selection(), s=e.shiftKey?gridStep():1, dx=NUDGE[e.key][0]*s, dy=Math.max(NUDGE[e.key][1]*s, statusTop()-bbox(list).y);
+      if(list.some(w=>inCornerBox(w.x+dx,w.y+dy,w.w,w.h) && !inCornerBox(w.x,w.y,w.w,w.h))) return;
+      for(const w of list){ w.x+=dx; w.y+=dy; }
+      render(); syncProps(); commitSoon(); return;
     }
     const w=cur(); if(!w) return;
     const s=e.shiftKey?gridStep():1, ox=w.x, oy=w.y;
@@ -1914,7 +2487,83 @@ for(const [id,mode] of [['alL','l'],['alC','c'],['alR','r'],['alT','t'],['alM','
 // size, rotation, panel name and the status bar go to the server with the layout
 for(const id of ['panelW','panelH','panelRot','panelTitle','barTm'])
   document.getElementById(id).addEventListener('change',()=>setDirty(true));
-stage.addEventListener('pointerdown',e=>{ if(e.target===stage) selectWidget(null); });
+for(const [id,fn] of [['alSW',()=>matchSize('w')],['alSH',()=>matchSize('h')],['alDH',()=>distribute('x')],['alDV',()=>distribute('y')],
+                      ['copyStyle',()=>copyStyle()],['pasteStyle',()=>pasteStyle()]])
+  byId(id).onclick=fn;
+
+// ---- copy / paste style: colours, font, size and padding; never the widget's own binding or place ----
+const STYLE_KEYS = ['bg','fg','accent','font','size','fit','pad','align'];
+const FONT_KEYS = ['font','size','fit','pad','align'];
+function copyStyle(){
+  const w = cur(); if(!w) return;
+  const keys = {}; for(const k of STYLE_KEYS) if(w[k] !== undefined) keys[k] = w[k];
+  styleClip = {from: w.id, keys};
+  byId('pasteStyle').disabled = false;
+  setStatus(T('Style copied from "{0}"', w.text || w.type));
+}
+function pasteStyle(){
+  if(!styleClip) return;
+  const list = selection().filter(w=>w.id !== styleClip.from);
+  for(const w of list) for(const k of STYLE_KEYS){
+    if(FONT_KEYS.includes(k) && !FONT_ON.includes(w.type)) continue;
+    if(styleClip.keys[k] === undefined) delete w[k];
+    else w[k] = k==='size' ? Math.min(styleClip.keys[k], FONT_MAX(w)) : styleClip.keys[k];
+  }
+  if(!list.length) return;
+  render(); syncProps(); commit();
+  setStatus(T('Style pasted to {0} widgets', list.length));
+}
+
+// ---- zoom: 50% / 100% / Fit and Ctrl+wheel; the layout stays in panel pixels ----
+function setZoom(m){ zoomMode = m; fitStage(); render(); }
+byId('zoom50').onclick = () => setZoom(0.5);
+byId('zoom100').onclick = () => setZoom(1);
+byId('zoomFit').onclick = () => setZoom('fit');
+byId('stageView').addEventListener('wheel', e=>{
+  if(!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  const old = SCALE, r = stage.getBoundingClientRect(), px = (e.clientX-r.left)/old, py = (e.clientY-r.top)/old;
+  const ns = Math.max(0.25, Math.min(3, old * (e.deltaY < 0 ? 1.1 : 1/1.1)));
+  zoomMode = ns; fitStage(); render();
+  const v = byId('stageView'), r2 = stage.getBoundingClientRect();     // the point under the cursor stays put
+  v.scrollLeft += r2.left + px*ns - e.clientX; v.scrollTop += r2.top + py*ns - e.clientY;
+}, {passive:false});
+byId('testState').onchange = () => { testState = byId('testState').value; render(); };   // the canvas only: no step, not dirty
+
+// ---- a lasso on the empty canvas (mouse, pen); a finger pans the canvas instead ----
+stage.addEventListener('pointerdown',e=>{
+  if(e.target!==stage) return;
+  if(e.pointerType==='touch'){
+    const x0=e.clientX, y0=e.clientY;
+    const up=ev=>{ stage.removeEventListener('pointerup',up); stage.removeEventListener('pointercancel',off);
+      if(Math.hypot(ev.clientX-x0, ev.clientY-y0) <= 4) selectWidget(null); };
+    const off=()=>{ stage.removeEventListener('pointerup',up); stage.removeEventListener('pointercancel',off); };
+    stage.addEventListener('pointerup',up); stage.addEventListener('pointercancel',off);
+    return;
+  }
+  const r0 = stage.getBoundingClientRect(), p0 = {x:(e.clientX-r0.left)/SCALE, y:(e.clientY-r0.top)/SCALE};   // in panel px: the view may scroll
+  const shift = e.shiftKey, base = shift ? selIds() : [], box = overlay('lasso');
+  let moved = false, rect = null;
+  try { stage.setPointerCapture(e.pointerId); } catch(err){}
+  const move = ev=>{
+    if(!moved && Math.hypot(ev.clientX-e.clientX, ev.clientY-e.clientY) <= 4) return;
+    moved = true;
+    const r = stage.getBoundingClientRect(), x = (ev.clientX-r.left)/SCALE, y = (ev.clientY-r.top)/SCALE;
+    rect = {x0:Math.min(p0.x,x), y0:Math.min(p0.y,y), x1:Math.max(p0.x,x), y1:Math.max(p0.y,y)};
+    box.hidden = false; box.style.left = (rect.x0*SCALE)+'px'; box.style.top = (rect.y0*SCALE)+'px';
+    box.style.width = ((rect.x1-rect.x0)*SCALE)+'px'; box.style.height = ((rect.y1-rect.y0)*SCALE)+'px';
+  };
+  const done = ()=>{ stage.removeEventListener('pointermove',move); stage.removeEventListener('pointerup',up); stage.removeEventListener('pointercancel',cancel); box.hidden = true; };
+  const cancel = done;
+  const up = ()=>{
+    done();
+    if(!moved){ if(!shift) selectWidget(null); return; }
+    const hits = shown().filter(w=>w.x < rect.x1 && w.x+w.w > rect.x0 && w.y < rect.y1 && w.y+w.h > rect.y0).map(w=>w.id);   // layout order: the last is in front
+    if(shift){ if(hits.length) selectMany(base.concat(hits), sel); }
+    else selectMany(hits, hits[hits.length-1]);
+  };
+  stage.addEventListener('pointermove',move); stage.addEventListener('pointerup',up); stage.addEventListener('pointercancel',cancel);
+});
 
 // an older layout may still have widgets in the launcher's corner: Save says how many
 const inCorner=()=>layout.filter(w=>inCornerBox(w.x, w.y, w.w, w.h)).length;

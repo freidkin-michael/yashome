@@ -1,0 +1,16 @@
+{
+  "panels_builder": {
+    "snap_px": 6
+  },
+  "panels_fill": {
+    "gap_px": 10,
+    "tile_px": 180
+  },
+  "panels_fit": {
+    "pad_px": 8,
+    "min_px": 12,
+    "max_px": 800,
+    "max_lines": 2,
+    "icon_pct": 40
+  }
+}

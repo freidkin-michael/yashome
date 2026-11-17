@@ -27,8 +27,12 @@ def test_the_launcher_row_names_its_version_and_a_tablet_behind_it_shows_the_ste
     assert got["row"] == "panel.apk · 3.33 (37) · WHEN"              # the build that ended while the tab was open   # i18n
     assert got["qrHidden"] is False and got["qr"] == [True, True] and got["qrToggled"] is True
     assert got["details"] == 0                                                   # no "Manage panels" list: the cards carry it
-    hall, kit = got["cards"]
+    hall, kit, knob = got["cards"]
     assert hall["acts"] == ["pn-edit", "pn-float", "pn-repair", "room:", "pn-del"] and hall["note"] == "never seen"   # i18n
+    assert hall["fit"] == [False, "Fit content to widgets"] and kit["fit"] == [True, "Fit content to widgets"]   # i18n
+    assert knob["fit"] is None and knob["acts"] == ["pn-edit", "pn-float", "pn-flash", "room:", "pn-del"]
+    assert got["fitRow"] == ["6", "12", "300", "2", "40"]                    # a stored value not in the list is added
+    assert got["fitPuts"] == [["/api/panels/hall/fit", {"on": True}]] and got["fitOnControl"] is False
     assert kit["acts"] == ["pn-edit", "pn-float", "pn-flash", "room:r1", "pn-del"]
     assert kit["note"] == "The screen is not on the network: switch it on"       # i18n
     assert hall["titles"] == ["Open in the builder", "Open beside", "Pair again", "Delete"]   # i18n

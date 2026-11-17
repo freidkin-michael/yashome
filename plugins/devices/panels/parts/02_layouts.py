@@ -75,7 +75,7 @@ def list_panels():
                  "seen": _live(p.get("device"), live.get(p.get("device")) or {}).get("beat"),
                  "can": p.get("can") or list(_HW.get(p.get("hw", "waveshare7"), {}).get("can") or []),
                  "pages_max": _pages_max(p.get("hw", "waveshare7")),
-                 "mac": p.get("mac"),
+                 "mac": p.get("mac"), "fit_content": p.get("fit_content") is True,
                  "candidate": None if p.get("mac") or p.get("hw") not in _esp.gen.profiles() else _esp.candidate(n),
                  "widgets": len(p.get("widgets", []))} for n, p in _layouts.items()]
 
@@ -102,7 +102,15 @@ def clock_page(hw: str, w: int, h: int, top: int = 0, date_chars: int = 16):
 @core.app.get("/api/panels/{name}/layout")
 def get_layout(name: str):
     with _lock:
-        return {**_need(_resolve(name)), "page_rules": _pages().RULES}     # view.html turns pages by the engine's rules
+        lay = _need(_resolve(name))
+        out = {**lay, "page_rules": _pages().RULES}     # view.html turns pages by the engine's rules
+        hw = lay.get("hw")
+        on = _fit().fit_on(lay, hw in _KNOB_HWS)        # the content fit, only when the panel's switch is on; never stored
+        ws = json.loads(json.dumps(lay.get("widgets") or [])) if on else []
+    if on:                                              # planned on a copy, outside the lock
+        out["fit"] = _plans(ws, hw)
+        out["fit_cfg"] = dict(_fit_cfg)
+    return out
 
 
 class BarItem(core.Body):
@@ -128,6 +136,7 @@ class LayoutBody(core.Body):
     rotation: Optional[int] = None
     bar: Optional[List[BarItem]] = Field(None, max_length=4)
     pages: Optional[list] = None       # one page or none is no pages at all; None on a panel with pages: an old builder tab, refused
+    fit_content: Optional[StrictBool] = None     # None keeps the stored value
 
 
 def _pages():
@@ -245,6 +254,197 @@ def builder_limits():
     return BUILDER_LIMITS
 
 
+SNAP_MIN, SNAP_MAX, SNAP_DEFAULT = 2, 20, 6
+_builder_cfg = {"snap_px": SNAP_DEFAULT}    # how close, in screen px, a dragged widget snaps to a guide (Panels page)
+
+
+def _load_builder_cfg() -> None:
+    raw = core.cfg_section("panels_builder", {})
+    v = raw.get("snap_px") if isinstance(raw, dict) else None
+    _builder_cfg["snap_px"] = v if isinstance(v, int) and not isinstance(v, bool) and SNAP_MIN <= v <= SNAP_MAX else SNAP_DEFAULT
+
+
+_load_builder_cfg()
+core.SETTINGS_SECTIONS["panels_builder"] = lambda: _builder_cfg
+
+
+from pydantic import StrictInt   # noqa: E402  (this part shares the plug-in's globals)
+
+
+class BuilderBody(core.Body):
+    snap_px: StrictInt
+
+
+@core.app.get("/api/panels/builder-settings")
+def builder_settings():
+    return dict(_builder_cfg)
+
+
+@core.app.patch("/api/panels/builder-settings")
+def set_builder_settings(body: BuilderBody, request: Request):
+    core.house_token_only(request)
+    if not SNAP_MIN <= body.snap_px <= SNAP_MAX:
+        raise HTTPException(400, f"snap_px: {SNAP_MIN}-{SNAP_MAX} px")
+    _builder_cfg["snap_px"] = body.snap_px
+    core.save_settings()
+    return dict(_builder_cfg)
+
+
+FILL_GAP = (0, 40, 10)        # min, max, default: the space the builder's fill and templates leave, in panel px
+FILL_TILE = (120, 400, 180)   # the width Fill from a room aims at for one switch tile
+_fill_cfg = {"gap_px": FILL_GAP[2], "tile_px": FILL_TILE[2]}
+
+
+def _load_fill_cfg() -> None:
+    raw = core.cfg_section("panels_fill", {})
+    raw = raw if isinstance(raw, dict) else {}
+    for key, (lo, hi, dflt) in (("gap_px", FILL_GAP), ("tile_px", FILL_TILE)):
+        v = raw.get(key)
+        _fill_cfg[key] = v if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi else dflt
+
+
+_load_fill_cfg()
+core.SETTINGS_SECTIONS["panels_fill"] = lambda: _fill_cfg
+
+
+class FillBody(core.Body):
+    gap_px: Optional[StrictInt] = None
+    tile_px: Optional[StrictInt] = None
+
+
+@core.app.get("/api/panels/fill-settings")
+def fill_settings():
+    return dict(_fill_cfg)
+
+
+@core.app.patch("/api/panels/fill-settings")
+def set_fill_settings(body: FillBody, request: Request):
+    core.house_token_only(request)
+    new = {k: v for k, v in (("gap_px", body.gap_px), ("tile_px", body.tile_px)) if v is not None}
+    if not new:
+        raise HTTPException(400, "nothing to set")
+    if "gap_px" in new and not FILL_GAP[0] <= new["gap_px"] <= FILL_GAP[1]:
+        raise HTTPException(400, f"gap_px: {FILL_GAP[0]}-{FILL_GAP[1]} px")
+    if "tile_px" in new and not FILL_TILE[0] <= new["tile_px"] <= FILL_TILE[1]:
+        raise HTTPException(400, f"tile_px: {FILL_TILE[0]}-{FILL_TILE[1]} px")
+    _fill_cfg.update(new)
+    core.save_settings()
+    return dict(_fill_cfg)
+
+
+# The content fit (firmware/fit_engine.py): how a widget's text, value and icon fill its box. Its tunables are
+# section panels_fit; a panel's switch is its layout's fit_content (true only; absent = off, never on a knob).
+FIT_DEFAULTS = {"pad_px": 8, "min_px": 12, "max_px": 800, "max_lines": 2, "icon_pct": 40}
+FIT_BATCH = 200               # widgets one POST /api/panels/fit plans; a caller sends more in batches
+_fit_cfg = dict(FIT_DEFAULTS)
+core.SETTINGS_SECTIONS["panels_fit"] = lambda: _fit_cfg
+
+
+def _fit():
+    """The fit engine, as gen.py imports it; _esp comes in 07_views, so only at request time or from there."""
+    return _esp.gen.fit
+
+
+def _load_fit_cfg() -> None:
+    _fit_cfg.update(_fit().clean_cfg(core.cfg_section("panels_fit", {})))
+
+
+def _fit_kind(hw) -> str:
+    return "android" if hw == "android" else "esp"
+
+
+def _date_sample() -> str:
+    """The date the fit measures: the generator's own widest sample, for both kinds."""
+    return _esp.gen.sample_text({"type": "date"})
+
+
+def _plan_of(w, hw):
+    if hw in _KNOB_HWS:
+        return None
+    return _fit().plan(w, _fit_kind(hw), dict(_fit_cfg), _date_sample())
+
+
+def _plans(widgets: list, hw) -> dict:
+    """{id: plan} of the widgets that have one (a dict with a string id and a plan)."""
+    out = {}
+    for w in widgets:
+        if isinstance(w, dict) and isinstance(w.get("id"), str):
+            p = _plan_of(w, hw)
+            if p is not None:
+                out[w["id"]] = p
+    return out
+
+
+class FitCfgBody(core.Body):
+    pad_px: Optional[StrictInt] = None
+    min_px: Optional[StrictInt] = None
+    max_px: Optional[StrictInt] = None
+    max_lines: Optional[StrictInt] = None
+    icon_pct: Optional[StrictInt] = None
+
+
+@core.app.get("/api/panels/fit-settings")
+def fit_settings():
+    return dict(_fit_cfg)
+
+
+@core.app.patch("/api/panels/fit-settings")
+def set_fit_settings(body: FitCfgBody, request: Request):
+    core.house_token_only(request)
+    new = {k: v for k, v in body.model_dump().items() if v is not None}
+    if not new:
+        raise HTTPException(400, "nothing to set")
+    for k, v in new.items():
+        lo, hi = _fit().BOUNDS[k]
+        if not lo <= v <= hi:
+            raise HTTPException(400, f"{k}: {lo}-{hi}")
+    _fit_cfg.update(new)
+    core.save_settings()
+    return dict(_fit_cfg)
+
+
+class FitReq(core.Body):
+    hw: str
+    widgets: list = []
+
+
+@core.app.post("/api/panels/fit")
+def fit_plans(body: FitReq):
+    """The plans of a batch of widgets (the builder's canvas): by id, null where a widget has none."""
+    if body.hw != "android" and body.hw not in _HW:
+        raise HTTPException(400, f"unknown hardware '{body.hw}'")
+    if len(body.widgets) > FIT_BATCH:
+        raise HTTPException(400, f"at most {FIT_BATCH} widgets a request")
+    seen = set()
+    for w in body.widgets:
+        if not isinstance(w, dict):
+            raise HTTPException(400, "widget must be an object")
+        i = w.get("id")
+        if not i or not isinstance(i, str):
+            raise HTTPException(400, "widget id missing")
+        if i in seen:
+            raise HTTPException(400, "widget id duplicated")
+        seen.add(i)
+    return {"plans": {w["id"]: _plan_of(w, body.hw) for w in body.widgets}, "cfg": dict(_fit_cfg)}
+
+
+class FitOnBody(core.Body):
+    on: StrictBool
+
+
+@core.app.put("/api/panels/{name}/fit")
+@_locked
+def set_fit(name: str, body: FitOnBody):
+    """A panel's content fit on or off (its card on the Panels page)."""
+    p = _need(name)
+    if p.get("hw") in _KNOB_HWS:
+        raise HTTPException(400, "the knob has no content fit")
+    p["fit_content"] = body.on
+    _save_layouts()
+    _publish(name)
+    return {"ok": True, "panel": name, "fit_content": body.on}
+
+
 @core.app.put("/api/panels/{name}/layout")
 def put_layout(name: str, body: LayoutBody):
     core.check_topic_name(name, "panel name")
@@ -302,6 +502,11 @@ def put_layout(name: str, body: LayoutBody):
             upd["rotation"] = body.rotation
         if body.bar is not None:
             upd["bar"] = [b.model_dump() for b in body.bar]
+        if hw not in _KNOB_HWS:                       # the content fit: as sent; a new panel starts on; never on a knob
+            if body.fit_content is not None:
+                upd["fit_content"] = body.fit_content
+            elif name not in _layouts:
+                upd["fit_content"] = True
         _layouts.setdefault(name, {}).update(upd)
         if len(pages) > 1:
             _layouts[name]["pages"] = pages
