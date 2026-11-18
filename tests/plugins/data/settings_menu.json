@@ -108,7 +108,8 @@
    "tabs": [
     "devices:Devices",
     "pair:Pairing",
-    "gateway:Gateway"
+    "gateway:Gateway",
+    "reach:Not answering"
    ]
   },
   {

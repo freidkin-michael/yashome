@@ -42,6 +42,41 @@ Routes (token needed): `POST /api/zigbee/pair/start|stop`, `GET /api/zigbee/pair
 coordinator and its network from bridge/info, else configuration.yaml and the coordinator backup; the connection and adapter
 are saved through the helper as Z2M_SERIAL / Z2M_ADAPTER and applied).
 
+## Not answering and Open for pairing
+
+A device that drops out of the network (after a power cut a plug may never rejoin by itself) is shown,
+reported and can be let back in from the dashboard:
+
+- **Detection.** Every `/get` the house sends opens an ask; no live frame within 30 s, or zigbee2mqtt's log line
+  `Publish 'get'|'set' ... to '<name>' failed` (topic `zigbee2mqtt/bridge/logging`), counts one failure. After
+  `fails` failures in a row (default 2) with zigbee2mqtt online the device is marked offline: `availability`
+  offline, `online` false and `no_reply` true. The card and its window say "not answering since HH:MM"; panels,
+  the map and favourites show it offline; a command gets 409 instead of going nowhere. A device that failed is asked
+  again every 2 min. Any live frame, an `online` availability (not a retained one) or a `device_announce` (which asks
+  it) brings it back. zigbee2mqtt's own `availability: offline` marks it the same way (the only way for a battery device).
+- **Notice.** After `notify_min` (default 15) the owners get one notice (core.owner_notice, key `zigbee.<ieee>`) with
+  the device, its room and what to do: hold the plug's button about 5 s until it blinks fast, then press Open for
+  pairing; and one more when it answers again. While zigbee2mqtt itself is offline there is no notice per device, only
+  one for the bridge (`zigbee.bridge`); devices count from its return. A short drop says nothing.
+- **Open for pairing** in the device's window and in Settings -> Zigbee -> Not answering (`POST /api/zigbee/reach/pair`):
+  joining opens for `window_s` (default 180 s) with a countdown and is closed after
+  (`zigbee2mqtt/bridge/request/permit_join` `{"time": 180}`, then `{"time": 0}`). The device comes back with the same
+  ieee and keeps its name, room, bindings and rules. A window opened by hand (Add Zigbee, or extended in zigbee2mqtt's
+  page) is never shortened or closed.
+- **Self-heal** (secondary, not proven to help: on 17.11 the plugs needed a hand on their button). A mains device
+  (router) down `heal_min` (default 10) with zigbee2mqtt online makes the house open joining for `window_s` itself, at
+  most once per `every_min` (default 30); never for a battery device; off with Self-heal. Every window is logged and
+  listed on the page with the devices back, missing and any new one that joined.
+- **Settings**: Settings -> Zigbee -> Not answering (`zigbee.reach` in plugin-data/zigbee/settings.json). The marks and
+  the window are kept in plugin-state/zigbee/reach.json: a window open when home stops is closed at the next start.
+
+**zigbee2mqtt availability** (a step for the owner, in the house's own configuration, not done by an update): turn it on in
+config/zigbee2mqtt/configuration.yaml as the template does: `availability: {enabled: true, active: {timeout: 10},
+passive: {timeout: 1500}}` (routers pinged every 10 min, battery devices offline after 25 h of silence), then restart
+zigbee2mqtt (Settings -> Zigbee -> Gateway -> Save and restart Zigbee, or `docker compose restart zigbee2mqtt`). The house
+reads it through `zigbee2mqtt/<name>/availability`; its own asks are still needed: availability may be off, a failed
+command is caught at once.
+
 ## Setup
 
 `make install` / `make update` of the core run `setup/`:

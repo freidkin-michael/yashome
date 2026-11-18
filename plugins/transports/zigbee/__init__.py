@@ -3,6 +3,7 @@ devices of transport "z2m" (their friendly_name is the id), controlled via zigbe
 state from zigbee2mqtt/<name>. Pairing, renaming the key and removing are routes under /api/zigbee/.
 The zigbee2mqtt container, its broker account and secret.yaml come from setup/."""
 import asyncio
+import collections
 import json
 import os
 import queue
@@ -12,6 +13,7 @@ import secrets
 import socket
 import threading
 import time
+from typing import Optional
 
 import urllib.error
 import urllib.parse
@@ -59,6 +61,32 @@ _pairing = {"active": False, "until": 0.0}
 _pairing_found: dict = {}
 _pairing_lock = threading.Lock()
 PERMIT_JOIN_SEC = 254
+
+# A device that stops answering (Settings -> Zigbee -> Not answering): asks and set/get failures counted per device,
+# one owner notice with the steps, Open for pairing on its card, and a rate-limited join window for a lost router.
+ASK_ANSWER_S = 30        # a /get with no live frame within this long failed (z2m: a 10 s ZCL timeout plus retries)
+DOWN_ASK_S = 120         # the re-ask period of a device that failed (GET_SKIP_SEC < this < GET_BACKOFF_SEC)
+HUMAN_EXTEND_S = 10      # z2m's permit_join_end later than our window by more than this: someone extended it
+REACH_PATH = core.plugin_state("zigbee") / "reach.json"
+REACH_DEFAULTS = {"fails": 2, "notify": True, "notify_min": 15, "heal": True, "heal_min": 10, "window_s": 180, "every_min": 30}
+REACH_BOUNDS = {"fails": (1, 10), "notify_min": (1, 1440), "heal_min": (1, 1440), "window_s": (30, PERMIT_JOIN_SEC),
+                "every_min": (5, 1440)}
+_FAIL_RE = re.compile(r"Publish '(set|get)' '[^']*' to '(.+?)' failed")
+ZB_LOST_ROUTER = ("{0} ({1}) is not answering for {2} min. Hold the plug's button about 5 s until it blinks fast, then press "
+                  "Open for pairing on its card or in Settings - Zigbee - Not answering.")
+ZB_LOST_END = ("{0} ({1}) is not answering for {2} min. Press its button (or replace the battery) until it blinks fast, then "
+               "press Open for pairing on its card or in Settings - Zigbee - Not answering.")
+ZB_BACK = "{0} ({1}) answers again."
+ZB_BRIDGE_LOST = "Zigbee is offline for {0} min: no device of it can be reached."
+ZB_BRIDGE_BACK = "Zigbee is back."
+_reach_lock = threading.RLock()
+_cfg: dict = {"reach": dict(REACH_DEFAULTS)}
+_reach: dict = {}        # did -> {fails, ask (wall), down (wall), by: home | z2m, told}
+_heal = {"until": 0.0, "last": 0.0, "for": [], "open": False, "why": ""}     # our one join window (card or heal)
+_heals = collections.deque(maxlen=20)                                         # the last windows, for the page
+_bridge_told = False
+_restart_close = False   # a window of ours was open when home stopped: the first tick closes it
+_reach_saved = None
 
 _SENSOR_LABELS = {
     "occupancy":   ("Motion", ""),
@@ -241,7 +269,7 @@ def device_from_z2m(z) -> "dict | None":
             "ieee": z.get("ieee_address"), "model": defn.get("model"), "vendor": defn.get("vendor"),
             "description": defn.get("description"),
             "category": category, "controls": controls, "unsupported": unsupported,
-            "z2m_kind": kind_name(defn.get("exposes")), "_skip_get": skip_get}
+            "z2m_kind": kind_name(defn.get("exposes")), "_skip_get": skip_get, "_z2m_router": z.get("type") == "Router"}
 
 
 def _register(z) -> bool:
@@ -364,6 +392,10 @@ async def _sweep_loop():
         await asyncio.sleep(60)
         if _loaded:                                       # a record restored at start waits for the first device list
             await asyncio.to_thread(_sweep_gone)          # a sync may hold the lock: not on the event loop
+        try:
+            await asyncio.to_thread(_reach_tick)
+        except Exception as e:                            # noqa: BLE001  the loop must go on
+            log.error(f"[z2m] reach tick: {type(e).__name__}: {e}")
 
 
 def _mark_loaded():
@@ -434,7 +466,7 @@ def wait_devices(pred, timeout: float = 8.0) -> bool:
 
 def on_message(parts, payload, retain):
     if len(parts) == 3 and parts[2] == "availability":
-        on_availability(parts[1], payload)
+        on_availability(parts[1], payload, retain)
     elif len(parts) >= 2 and parts[1] == "bridge":
         on_bridge(parts, payload)
     else:
@@ -465,6 +497,8 @@ def _ingest(name, cfg, d, retain):
     st = {"online": online, "values": {**prev_vals, **values}, "raw": {**(prev.get("raw") or {}), **raw}}
     if avail:
         st["availability"] = avail
+    if not online and prev.get("no_reply"):          # still the house's own "not answering" mark
+        st["no_reply"] = True
     if online:
         # a z2m frame carries every exposed channel: only the ones that changed answer a command in flight
         core.store_status(name, st, codes={c for c in values if values[c] != prev_vals.get(c)})
@@ -503,6 +537,8 @@ def on_state(parts, payload, retain=False):
     if not retain:
         _seen[name] = time.monotonic()
     _ingest(name, cfg, d, retain)
+    if not retain:
+        _note_ok(name, time.time())
     action = d.get("action")
     if not action or retain:
         return
@@ -521,9 +557,10 @@ def on_state(parts, payload, retain=False):
     core.bg.submit(core.safe_execute_binding, name, "action", str(action))
 
 
-def on_availability(name: str, payload: bytes):
+def on_availability(name: str, payload: bytes, retain: bool = False):
     """z2m 2.x: {"state": "online"|"offline"}; older: a bare word. zigbee2mqtt saying a device is
-    gone is not a guess: stored without the grace period."""
+    gone is not a guess: stored without the grace period. A retained "online" is old news: it
+    does not lift the house's own "not answering" mark."""
     if (core.DEVICES.get(name) or {}).get("transport") != TRANSPORT:
         return
     raw = payload.decode("utf-8", "replace").strip()
@@ -538,7 +575,23 @@ def on_availability(name: str, payload: bytes):
     cur["availability"] = "online" if said else "offline"
     cur["online"] = said and _bridge_online is not False     # its bridge down: its own word does not reach
     cur.pop("stale", None)
+    now, keep = time.time(), False
+    if said:
+        cur.pop("no_reply", None)
+        with _reach_lock:
+            r = _reach.get(name)
+            keep = bool(retain and r and r["down"] and r["by"] == "home")
+        if keep:
+            cur.update(availability="offline", online=False, no_reply=True)
     core.store_status_exact(name, cur)
+    if said and not keep:
+        _note_ok(name, now)
+    elif not said:
+        fx = []
+        with _reach_lock:
+            if not _rec(name)["down"]:
+                _mark_down(name, now, "z2m", "zigbee2mqtt availability", fx)
+        _flush(fx)
 
 
 def _z2m_ids():
@@ -569,6 +622,9 @@ def _on_bridge_state(raw):
                 core.store_status_exact(did, cur)
         log.info("[z2m] zigbee2mqtt is back online")
     if _bridge_online is False:
+        with _reach_lock:                                # an ask that went into an outage says nothing of its device
+            for r in _reach.values():
+                r["ask"] = None
         for did in _z2m_ids():
             cur = core.status_copy(did, {"values": {}, "raw": {}})
             if cur.get("online") or cur.get("waiting"):     # a device waiting since the start too
@@ -612,6 +668,15 @@ def on_bridge(parts, payload):
     if topic == "bridge" and sub == "state":
         _on_bridge_state(raw)
         return
+    if topic == "bridge" and sub == "logging":          # busy: only a failure line is decoded
+        if b"failed" in payload:
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                return
+            if isinstance(data, dict):
+                _on_logging(str(data.get("message") or ""))
+        return
     try:
         data = json.loads(raw)
     except ValueError:                            # a plain-text bridge topic: nothing to read
@@ -620,7 +685,8 @@ def on_bridge(parts, payload):
         cfg = data.get("config") or {}
         _bridge_info.clear()
         _bridge_info.update({"coordinator": data.get("coordinator") or {}, "network": data.get("network") or {},
-                             "serial": cfg.get("serial") or {}, "version": data.get("version") or "", "at": time.time()})
+                             "serial": cfg.get("serial") or {}, "version": data.get("version") or "", "at": time.time(),
+                             "permit_join": data.get("permit_join"), "permit_join_end": data.get("permit_join_end")})
         return
     if topic == "bridge" and sub == "devices" and isinstance(data, list):
         with _sync_lock:
@@ -631,6 +697,10 @@ def on_bridge(parts, payload):
             _devices_cv.notify_all()
     elif topic == "bridge" and sub == "event" and isinstance(data, dict):
         _on_join_event(data)
+        _on_heal_join(data)
+        name = (data.get("data") or {}).get("friendly_name")
+        if data.get("type") == "device_announce" and name in _z2m_ids():
+            ask(name)                                   # back on the network: its answer lifts the mark
 
 
 def publish_set(cfg, code, val, kind):
@@ -682,6 +752,7 @@ def ask(did: str) -> bool:
         return False
     cli.publish(f"{NS}/{did}/get", json.dumps({code: "" for code in codes}))
     _asked[did] = time.monotonic()
+    _note_ask(did, time.time())
     return True
 
 
@@ -700,12 +771,14 @@ def get_all(cli, force=False) -> int:
         seen, asked = _seen.get(did), _asked.get(did)      # None = never (monotonic may be small after boot)
         if not force and seen is not None and time.monotonic() - seen < GET_SKIP_SEC:
             continue
+        limit = DOWN_ASK_S if _reach_hot(did) else GET_BACKOFF_SEC    # one that failed is asked sooner
         if not force and asked is not None and (seen is None or seen < asked) \
-                and time.monotonic() - asked < GET_BACKOFF_SEC:
+                and time.monotonic() - asked < limit:
             continue
         try:
             cli.publish(f"{NS}/{did}/get", json.dumps({code: "" for code in codes}))
             _asked[did] = time.monotonic()
+            _note_ask(did, time.time())
             n += 1
         except Exception as e:                    # noqa: BLE001  one device's ask must not stop the others
             core.log.warning(f"[z2m] state ask {did}: {type(e).__name__}: {e}")
@@ -716,6 +789,384 @@ def on_rename(old, new):
     for d in (_seen, _asked, _last_action):
         if old in d:
             d.setdefault(new, d.pop(old))
+    with _reach_lock:
+        if old in _reach:
+            _reach.setdefault(new, _reach.pop(old))
+        swap = lambda xs: [new if x == old else x for x in xs or []]     # noqa: E731
+        _heal["for"] = swap(_heal["for"])
+        for h in _heals:
+            for k in ("for", "back", "missing"):
+                h[k] = swap(h.get(k))
+    _save_reach()
+
+
+# ---- not answering: detection, the notice, the join window ----
+def _rs(key):
+    return _cfg["reach"][key]
+
+
+def _dname(did) -> str:
+    return (core.DEVICES.get(did) or {}).get("name") or did
+
+
+def _is_router(did) -> bool:
+    return bool((core.DEVICES.get(did) or {}).get("_z2m_router"))
+
+
+def _room_name(did) -> str:
+    """The room the device stands in (as on the map and in its window); '-' for none."""
+    return next((r.get("name") or r["id"] for r in core.get_rooms() if did in (r.get("devices") or [])), "-")
+
+
+def _rec(did) -> dict:
+    return _reach.setdefault(did, {"fails": 0, "ask": None, "down": None, "by": "", "told": False})
+
+
+def _reach_hot(did) -> bool:
+    with _reach_lock:
+        r = _reach.get(did)
+        return bool(r and (r["fails"] or r["down"]))
+
+
+def _flush(fx) -> None:
+    """The side effects gathered under _reach_lock (publishes, notices, status writes), run after it is let go."""
+    for fn in fx:
+        try:
+            fn()
+        except Exception as e:                    # noqa: BLE001  one effect must not stop the others
+            log.warning(f"[z2m] {type(e).__name__}: {e}")
+    _save_reach()
+
+
+def _note_ask(did, now) -> None:
+    with _reach_lock:
+        if _bridge_online is True:
+            r = _rec(did)
+            if r["ask"] is None:
+                r["ask"] = now
+
+
+def _note_fail(did, now, why, fx) -> None:
+    """One failed try (under the lock): `fails` of them in a row with the bridge online mark it down."""
+    r = _rec(did)
+    r["fails"] += 1
+    r["ask"] = None
+    if r["fails"] >= _rs("fails") and _bridge_online is True and not r["down"]:
+        _mark_down(did, now, "home", why, fx)
+
+
+def _mark_down(did, now, by, why, fx) -> None:
+    """Under the lock. by home: the house writes the offline mark; by z2m: its availability already did."""
+    r = _rec(did)
+    r["down"], r["by"] = now, by
+    if by == "home":
+        fx.append(lambda: _write_down(did, why))
+
+
+def _write_down(did, why) -> None:
+    with _reach_lock:
+        r = _reach.get(did)
+        if not r or not r["down"] or r["by"] != "home":        # it answered meanwhile
+            return
+    cur = core.status_copy(did, {"values": {}, "raw": {}})
+    cur.update(availability="offline", online=False, no_reply=True)
+    for k in ("stale", "waiting", "waiting_since"):     # nothing may count it back to live but its own answer
+        cur.pop(k, None)
+    core.store_status_exact(did, cur)
+    log.warning(f"[z2m] {_dname(did)} does not answer ({why}): marked offline")
+
+
+def _write_up(did, home) -> None:
+    """Back: the mark goes (a frame with no control value did not store online by itself)."""
+    cur = core.status_copy(did, {"values": {}, "raw": {}})
+    if _bridge_online is False or (not cur.get("no_reply") and (cur.get("online") or not home)):
+        return
+    cur.pop("no_reply", None)
+    cur.update(availability="online", online=True)
+    core.store_status(did, cur)
+
+
+def _note_ok(did, now) -> None:
+    """A live frame or an online word: the count starts again, a marked device is back, a told one is told back."""
+    fx = []
+    with _reach_lock:
+        r = _reach.get(did)
+        if r is None:
+            return
+        if r["down"]:
+            fx.append(lambda h=(r["by"] == "home"): _write_up(did, h))
+            fx.append(lambda: log.info(f"[z2m] {_dname(did)} answers again"))
+        if r["told"]:
+            args = (_dname(did), _room_name(did))
+            fx.append(lambda: core.owner_notice(_notice_key(did), "Zigbee", ZB_BACK, args))
+        _reach.pop(did, None)
+    _flush(fx)
+
+
+def _notice_key(did) -> str:
+    ieee = (core.DEVICES.get(did) or {}).get("ieee") or did
+    return "zigbee." + re.sub(r"[^A-Za-z0-9_.-]", "_", str(ieee))[:48]
+
+
+def _on_logging(msg: str) -> None:
+    """zigbee2mqtt's log: "Publish 'set' 'state' to 'AC light' failed: ... Delivery failed". A get counts once (it
+    closes its ask), a get with no ask of ours nothing, a set one."""
+    m = _FAIL_RE.search(msg)
+    if not m or m.group(2) not in _z2m_ids():
+        return
+    did, fx = m.group(2), []
+    with _reach_lock:
+        r = _rec(did)
+        if m.group(1) == "set" or r["ask"] is not None:
+            _note_fail(did, time.time(), f"{m.group(1)} failed", fx)
+    _flush(fx)
+
+
+def _since(r) -> float:
+    """Down since; a device missing through an outage counts from the bridge's return."""
+    return max(r["down"], _bridge_since or 0.0) if _bridge_online is True else r["down"]
+
+
+def _reach_tick(now=None) -> None:
+    """Every minute: unanswered asks count, notices go out, the join window opens or closes."""
+    now = time.time() if now is None else now
+    fx = []
+    with _reach_lock:
+        if _restart_close:
+            _heal_close(now, "restart", fx)
+        if _loaded:
+            for did in [d for d in _reach if d not in core.DEVICES]:
+                _reach.pop(did, None)
+            for did, r in list(_reach.items()):
+                if r["ask"] is None:
+                    continue
+                if _bridge_online is not True:
+                    r["ask"] = None
+                elif now - r["ask"] >= ASK_ANSWER_S:
+                    _note_fail(did, now, "no reply", fx)
+            _tell(now, fx)
+            _heal_tick(now, fx)
+    _flush(fx)
+
+
+def _tell(now, fx) -> None:
+    """Under the lock: one notice per device after notify_min (none while the bridge is down: one for the bridge)."""
+    global _bridge_told
+    if not _rs("notify"):
+        return
+    after = _rs("notify_min") * 60
+    if _bridge_online is False and not _bridge_told and _bridge_since and now - _bridge_since >= after:
+        mins = int((now - _bridge_since) / 60)
+        fx.append(lambda: core.owner_notice("zigbee.bridge", "Zigbee", ZB_BRIDGE_LOST, (mins,)))
+        _bridge_told = True
+    elif _bridge_online is True and _bridge_told:
+        fx.append(lambda: core.owner_notice("zigbee.bridge", "Zigbee", ZB_BRIDGE_BACK))
+        _bridge_told = False
+    if _bridge_online is not True:
+        return
+    for did, r in list(_reach.items()):
+        if r["down"] and not r["told"] and now - _since(r) >= after:
+            text = ZB_LOST_ROUTER if _is_router(did) else ZB_LOST_END
+            args = (_dname(did), _room_name(did), int((now - _since(r)) / 60))
+            fx.append(lambda k=_notice_key(did), t=text, a=args: core.owner_notice(k, "Zigbee", t, a))
+            r["told"] = True
+
+
+def _pj_end():
+    """z2m 2.x bridge/info permit_join_end: epoch ms -> seconds; None when not given."""
+    v = _bridge_info.get("permit_join_end")
+    return v / 1000.0 if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _human_join(now) -> str:
+    """Joining someone else opened: 'pairing' (Add Zigbee), 'extended' (ours, made longer elsewhere), 'info' (open, not by us)."""
+    if _pairing.get("active") and _pairing.get("until", 0) > now:
+        return "pairing"
+    if _heal["open"]:
+        end = _pj_end()
+        return "extended" if end is not None and end > _heal["until"] + HUMAN_EXTEND_S else ""
+    return "info" if _bridge_info.get("permit_join") is True else ""
+
+
+def _human_until(now, how) -> float:
+    return _pairing.get("until", now) if how == "pairing" else (_pj_end() or now)
+
+
+def _start_timer(sec, fn):
+    t = threading.Timer(sec, fn)
+    t.daemon = True
+    t.start()
+    return t
+
+
+_timer = _start_timer      # tests put a recorder here
+
+
+def _publish_join(sec):
+    """permit_join for sec seconds (0 closes); None when the broker is away, else the publish's rc."""
+    cli = _cli()
+    if cli is None or not cli.is_connected():
+        return None
+    return getattr(cli.publish(f"{NS}/bridge/request/permit_join", json.dumps({"time": int(sec)})), "rc", 0)
+
+
+def _heal_tick(now, fx) -> None:
+    """Under the lock: our window ends; or a router down heal_min opens one (at most once per every_min)."""
+    if _heal["open"]:
+        if now >= _heal["until"]:
+            _heal_close(now, "window", fx)
+        return
+    cli = _cli()
+    if (not _rs("heal") or _bridge_online is not True or cli is None or not cli.is_connected() or _human_join(now)
+            or now - _heal["last"] < _rs("every_min") * 60):
+        return
+    dids = [d for d, r in _reach.items() if r["down"] and _is_router(d) and now - _since(r) >= _rs("heal_min") * 60]
+    if dids:
+        w = _heal_open(now, dids, "heal", fx)
+        fx.append(lambda: _publish_join(w))
+        fx.append(lambda: _timer(w, _heal_close_due))
+
+
+def _heal_open(now, dids, why, fx) -> int:
+    """Under the lock: our window is open from now (the caller publishes); -> its length."""
+    w = _rs("window_s")
+    mins = int((now - min(_since(_reach[d]) for d in dids)) / 60) if all(_reach.get(d, {}).get("down") for d in dids) else 0
+    _heal.update(until=now + w, last=now, open=True, why=why, **{"for": list(dids)})
+    _heals.append({"ts": now, "for": list(dids), "why": why, "window": w, "closed": None, "end": "",
+                   "back": [], "missing": [], "joined": []})
+    names = ", ".join(_dname(d) for d in dids)
+    fx.append(lambda: log.warning(f"[z2m] joining open {w} s for {names} ({why}: no answer for {mins} min)"))
+    return w
+
+
+def _heal_close_due() -> None:
+    """The window's timer: the same close as the tick's; whichever comes second finds it closed."""
+    fx = []
+    with _reach_lock:
+        now = time.time()
+        if _heal["open"] and now >= _heal["until"] - 1:
+            _heal_close(now, "window", fx)
+    _flush(fx)
+
+
+def _heal_close(now, why, fx) -> None:
+    """Under the lock: our window ends; joining someone else holds open (Add Zigbee, extended) is left alone."""
+    global _restart_close
+    if not _heal["open"] and not _restart_close:
+        return
+    human = _human_join(now) in ("pairing", "extended")
+    _heal["open"] = False
+    _restart_close = False
+    rec = _heals[-1] if _heals else None
+    if rec is not None and rec.get("closed") is None:
+        rec["closed"], rec["end"] = now, why
+        rec["back"] = [d for d in rec.get("for") or [] if not (_reach.get(d) or {}).get("down")]
+        rec["missing"] = [d for d in rec.get("for") or [] if d not in rec["back"]]
+    if human:
+        fx.append(lambda: log.info("[z2m] joining stays open: it was opened or extended by hand"))
+        return
+    w = (rec or {}).get("window") or _rs("window_s")
+
+    def send():
+        if _publish_join(0) is None:
+            log.warning(f"[z2m] joining: close not sent (broker down); z2m closes it after {w} s")
+        else:
+            log.info(f"[z2m] joining closed ({why})")
+    fx.append(send)
+
+
+def _on_heal_join(data) -> None:
+    """A device that joined while our window is open: a new one (an ieee the house does not know) is listed."""
+    if data.get("type") != "device_joined":
+        return
+    ieee = (data.get("data") or {}).get("ieee_address")
+    if not ieee or any(d.get("ieee") == ieee for d in list(core.DEVICES.values())):
+        return
+    with _reach_lock:
+        if _heal["open"] and _heals and ieee not in _heals[-1]["joined"]:
+            _heals[-1]["joined"].append(ieee)
+    _save_reach()
+
+
+def _reach_snap() -> dict:
+    return {"reach": {d: {"down": r["down"], "by": r["by"], "told": r["told"]} for d, r in _reach.items() if r["down"] or r["told"]},
+            "heal": {k: _heal[k] for k in ("until", "last", "open", "for", "why")}, "heals": list(_heals),
+            "bridge_told": _bridge_told}
+
+
+def _save_reach() -> None:
+    """reach.json when it changed: the marks, the window and its history survive a restart."""
+    global _reach_saved
+    with _reach_lock:
+        snap = _reach_snap()
+        text = json.dumps(snap, sort_keys=True, default=str)
+        if text == _reach_saved:
+            return
+        try:
+            core.atomic_json_dump(REACH_PATH, snap, ensure_ascii=False, default=str)
+            _reach_saved = text
+        except OSError as e:
+            log.warning(f"[z2m] {REACH_PATH.name} not saved: {e}")
+
+
+def _load_reach() -> None:
+    """At start: the last run's marks and window; a window left open is closed by the first tick."""
+    global _bridge_told, _restart_close, _reach_saved
+    try:
+        snap = json.loads(REACH_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as e:
+        log.warning(f"[z2m] {REACH_PATH.name} unreadable, ignored: {e}")
+        return
+    if not isinstance(snap, dict):
+        return
+    num = lambda v: float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None     # noqa: E731
+    with _reach_lock:
+        for did, r in (snap.get("reach") if isinstance(snap.get("reach"), dict) else {}).items():
+            if isinstance(r, dict):
+                _reach[str(did)] = {"fails": 0, "ask": None, "down": num(r.get("down")),
+                                    "by": str(r.get("by") or ""), "told": bool(r.get("told"))}
+        h = snap.get("heal") if isinstance(snap.get("heal"), dict) else {}
+        _heal.update(until=num(h.get("until")) or 0.0, last=num(h.get("last")) or 0.0, open=h.get("open") is True,
+                     why=str(h.get("why") or ""), **{"for": [str(x) for x in h.get("for") or [] if isinstance(x, str)]})
+        _heals.clear()
+        _heals.extend(x for x in snap.get("heals") or [] if isinstance(x, dict))
+        _bridge_told = snap.get("bridge_told") is True
+        _restart_close = _heal["open"]
+        _reach_saved = json.dumps(_reach_snap(), sort_keys=True, default=str)
+
+
+def _reach_value(key, v):
+    d = REACH_DEFAULTS[key]
+    if isinstance(d, bool):
+        return v if isinstance(v, bool) else d
+    lo, hi = REACH_BOUNDS[key]
+    return v if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi else d
+
+
+def _load_cfg() -> None:
+    """Settings -> Zigbee (plugin-data/zigbee/settings.json): a bad or out-of-range value is its default."""
+    raw = core.cfg_section("zigbee", {})
+    r = raw.get("reach") if isinstance(raw.get("reach"), dict) else {}
+    with _reach_lock:
+        _cfg["reach"] = {k: _reach_value(k, r.get(k)) for k in REACH_DEFAULTS}
+
+
+def reach_view(now=None) -> dict:
+    """What Settings -> Zigbee -> Not answering and a device window show."""
+    now = time.time() if now is None else now
+    with _reach_lock:
+        down = [{"id": d, "name": _dname(d), "room": _room_name(d), "router": _is_router(d), "since": _since(r),
+                 "by": r["by"], "told": r["told"]} for d, r in _reach.items() if r["down"]]
+        how = _human_join(now)
+        ours = _heal["open"]
+        until = _heal["until"] if ours else (_human_until(now, how) if how else 0.0)
+        heal = {"open": bool(ours or how), "until": until, "remaining": max(0, int(round(until - now))) if (ours or how) else 0,
+                "last": _heal["last"], "why": _heal["why"] if ours else ("human" if how else ""), "human": bool(how) and not ours}
+        return {"settings": dict(_cfg["reach"]), "defaults": dict(REACH_DEFAULTS),
+                "bounds": {k: list(v) for k, v in REACH_BOUNDS.items()}, "down": down, "heal": heal,
+                "heals": [dict(h) for h in reversed(_heals)]}
 
 
 class PairAdd(core.Body):
@@ -934,10 +1385,13 @@ def device_remove(body: RemoveBody):
 
 
 _load_gone()
+_load_cfg()
+core.SETTINGS_SECTIONS["zigbee"] = lambda: _cfg
+_load_reach()
 core.MQTT_NAMESPACES.add(NS)
 # in this order: the broker replays retained messages in subscription order, registry first
 core.MQTT_SUBSCRIPTIONS.extend([f"{NS}/bridge/state", f"{NS}/bridge/info", f"{NS}/bridge/devices", f"{NS}/bridge/event",
-                                f"{NS}/+/availability", f"{NS}/+"])
+                                f"{NS}/bridge/logging", f"{NS}/+/availability", f"{NS}/+"])
 core.MQTT_HANDLERS.append(((NS,), on_message))
 core.TRANSPORTS[TRANSPORT] = publish_set
 core.TRANSPORT_BINDINGS[TRANSPORT] = binding
@@ -1000,6 +1454,75 @@ def api_gateway_key(request: Request):
     if not key:
         raise HTTPException(404, "no network key in zigbee2mqtt's coordinator backup")
     return {"key": key}
+
+
+class ReachBody(core.Body):
+    fails: Optional[int] = Field(None, ge=REACH_BOUNDS["fails"][0], le=REACH_BOUNDS["fails"][1])
+    notify: Optional[bool] = None
+    notify_min: Optional[int] = Field(None, ge=REACH_BOUNDS["notify_min"][0], le=REACH_BOUNDS["notify_min"][1])
+    heal: Optional[bool] = None
+    heal_min: Optional[int] = Field(None, ge=REACH_BOUNDS["heal_min"][0], le=REACH_BOUNDS["heal_min"][1])
+    window_s: Optional[int] = Field(None, ge=REACH_BOUNDS["window_s"][0], le=REACH_BOUNDS["window_s"][1])
+    every_min: Optional[int] = Field(None, ge=REACH_BOUNDS["every_min"][0], le=REACH_BOUNDS["every_min"][1])
+
+
+class ReachPairBody(core.Body):
+    id: str = Field(max_length=200)
+
+
+@core.app.get("/api/zigbee/reach")
+def api_reach(request: Request):
+    core.house_token_only(request)
+    return reach_view()
+
+
+@core.app.put("/api/zigbee/reach")
+def api_reach_set(body: ReachBody, request: Request):
+    core.house_token_only(request)
+    with _reach_lock:
+        _cfg["reach"].update({k: v for k, v in body.model_dump().items() if v is not None})
+    core.save_settings()
+    return reach_view()
+
+
+@core.app.post("/api/zigbee/reach/pair")
+def api_reach_pair(body: ReachPairBody, request: Request):
+    """Open for pairing on a device that does not answer: joining opens window_s once (shared with the
+    self-heal window), the tick or a timer closes it; a window someone else holds is left as it is."""
+    core.house_token_only(request)
+    cli = _cli()
+    if cli is None or not cli.is_connected():
+        raise HTTPException(503, "MQTT bridge not connected")
+    if not ENABLED:
+        raise HTTPException(503, "no zigbee2mqtt configured (Z2M_SERIAL)")
+    if _bridge_online is not True:
+        raise HTTPException(503, "zigbee2mqtt is offline: joining cannot open")
+    if body.id not in _z2m_ids():
+        raise HTTPException(404, "no such Zigbee device")
+    now, fx = time.time(), []
+    with _reach_lock:
+        if not (_reach.get(body.id) or {}).get("down"):
+            raise HTTPException(409, "this device answers: nothing to pair")
+        if _heal["open"]:
+            return {"open": True, "until": _heal["until"], "remaining": max(0, int(round(_heal["until"] - now))), "by": "house"}
+        how = _human_join(now)
+        if how:
+            until = _human_until(now, how)
+            return {"open": True, "until": until, "remaining": max(0, int(round(until - now))), "by": "human"}
+        last = _heal["last"]
+        w = _heal_open(now, [body.id], "card", fx)
+    rc = _publish_join(w)
+    if rc != 0:
+        with _reach_lock:
+            if _heal["open"] and _heal["why"] == "card" and _heal["until"] == now + w:
+                _heal.update(open=False, last=last)
+                if _heals and _heals[-1].get("closed") is None:
+                    _heals[-1].update(closed=now, end="failed", missing=list(_heals[-1]["for"]))
+        _save_reach()
+        raise HTTPException(503, "broker not reachable: joining not opened")
+    _timer(w, _heal_close_due)
+    _flush(fx)
+    return {"open": True, "until": now + w, "remaining": w, "by": "house"}
 
 
 class GatewayCheckBody(core.Body):

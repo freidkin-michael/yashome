@@ -61,7 +61,7 @@ function stDevices(box, quiet){
   const room = id => (ROOMS.find(r => (r.devices || []).includes(id)) || {}).name || '';
   const row = d => { const st = STATE[d.id], on = !(st && st.online === false);
     return `<div class="row stx-dev" data-id="${escapeHtml(d.id)}" style="cursor:pointer"><span class="rlabel"><span style="color:${on ? 'var(--ok)' : 'var(--bad)'}">\u25cf</span> ${escapeHtml(showName(d.name))}<br>
-      <span class="bindcaption">${escapeHtml([stKind(d), stVia(d), showName(room(d.id)) || i18n('no room')].filter(Boolean).join(' \u00b7 '))}</span></span><span class="rval">${escapeHtml(on ? '' : i18n('offline'))}</span></div>`; };
+      <span class="bindcaption">${escapeHtml([stKind(d), stVia(d), showName(room(d.id)) || i18n('no room')].filter(Boolean).join(' \u00b7 '))}</span></span><span class="rval">${escapeHtml(on ? '' : offlineShort(st))}</span></div>`; };
   const draw = () => {
     const q = sc.querySelector('.stx-dq').value.trim().toLowerCase();
     const list = DEVICES.filter(d => !q || [d.name, showName(d.name), d.id, room(d.id), showName(room(d.id)), stKind(d), stVia(d)].join(' ').toLowerCase().includes(q))

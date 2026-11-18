@@ -20,7 +20,8 @@
       const sts = chans.map(c => ({...c, st: Home.state(c.dev)})).filter(c => c.st);
       if(sts.length && sts.every(c => c.st.online === false)){          // offline: grey, a "!" and when it was last heard
         const seen = Math.max(0, ...sts.map(c => c.st.last_seen || 0));
-        V.tone = '#555b66'; V.bad = true; V.tip += ' - ' + i18n('no contact') + (seen ? ' ' + i18n('since') + ' ' + clock(seen) : '');
+        const word = sts.some(c => c.st.no_reply) ? 'not answering' : 'no contact';      // asked in vain by its transport
+        V.tone = '#555b66'; V.bad = true; V.tip += ' - ' + i18n(word) + (seen ? ' ' + i18n('since') + ' ' + clock(seen) : '');
         return V;
       }
       const seen = Math.max(0, ...sts.map(c => c.st.last_seen || 0));

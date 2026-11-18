@@ -221,6 +221,12 @@ GET    /api/zigbee/gateway                      {port, adapter, coordinator, fir
                                                 key_set, version, online, since, info_at} (house token)
 GET    /api/zigbee/gateway/key                  {key}: the network key (house token)
 POST   /api/zigbee/gateway/check                {port?} -> {ok, how, args}: a TCP connect to a network coordinator (house token)
+GET    /api/zigbee/reach                        {settings, defaults, bounds, down: [{id, name, room, router, since, by, told}],
+                                                heal: {open, until, remaining, last, why, human}, heals} (house token)
+PUT    /api/zigbee/reach                        {fails?, notify?, notify_min?, heal?, heal_min?, window_s?, every_min?} -> the view;
+                                                422 out of bounds (house token)
+POST   /api/zigbee/reach/pair                   {id} -> {open, until, remaining, by}: Open for pairing for a device not answering
+                                                (permit_join {"time": window_s}, closed after); 404, 409 it answers, 503 (house token)
 POST   /api/zigbee/ui                           {url}: a pass (a cookie for /plugins/zigbee/ui, 12 h) to zigbee2mqtt's page (house token)
 ```
 

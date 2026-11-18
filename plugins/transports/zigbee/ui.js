@@ -236,7 +236,112 @@
     };
   }
 
+  // A device that does not answer: Open for pairing in its window and on Settings -> Zigbee -> Not answering. One
+  // countdown per box; the buttons are off while joining is open, back on when it closed.
+  const STEPS_ROUTER = 'Hold the plug\'s button about 5 s until it blinks fast, then press Open for pairing.';
+  const STEPS_END = 'Press its button (or replace the battery) until it blinks fast, then press Open for pairing.';
+  const mss = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  const hmOf = t => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  function countdown(box, secs, done){
+    clearInterval(box._zrTimer);
+    let left = Math.max(0, Math.round(secs));
+    const out = () => box.querySelector('.zr-left'), btns = () => box.querySelectorAll('.zr-pair');
+    const draw = () => {
+      if(out()) out().textContent = H.i18n('Joining open: {0}', mss(left));
+      btns().forEach(b => { b.disabled = true; b.textContent = T('Joining is open'); });
+    };
+    const end = () => {
+      clearInterval(box._zrTimer); box._zrTimer = null;
+      if(out()) out().textContent = T('Joining closed');
+      btns().forEach(b => { b.disabled = false; b.textContent = T('Open for pairing'); });
+      if(done) done();
+    };
+    if(left <= 0){ end(); return; }
+    draw();
+    box._zrTimer = setInterval(() => {
+      if(!document.body.contains(box)){ clearInterval(box._zrTimer); box._zrTimer = null; return; }
+      left -= 1;
+      if(left > 0) draw(); else end();
+    }, 1000);
+  }
+  async function pairNow(id, box, done){
+    try{ const r = await post('/api/zigbee/reach/pair', {id}); countdown(box, r.remaining || 0, done); }
+    catch(e){ H.toast(String(e.message || e)); }
+  }
+  // the device window: shown only for a z2m device the house marked as not answering
+  async function reachFill(box, d){
+    let v;
+    try{ v = await H.api('/api/zigbee/reach'); }catch(e){ box.hidden = true; return; }       // a guest: nothing here
+    const row = (v.down || []).find(x => x.id === d.id);
+    box.hidden = !row;
+    if(!row){ clearInterval(box._zrTimer); box._zrTimer = null; return; }
+    const st = box.querySelector('.zr-steps');
+    if(st) st.textContent = T(row.router ? STEPS_ROUTER : STEPS_END);
+    if(v.heal && v.heal.open && v.heal.remaining > 0 && !box._zrTimer) countdown(box, v.heal.remaining, () => reachFill(box, d));
+  }
+  const reachSect = {
+    match: d => d.transport === 'z2m',
+    html: () => `<div class="zr-reach"><div class="bindcaption zr-steps"></div>
+      <button class="dlg-btn primary zr-pair" type="button">${esc(T('Open for pairing'))}</button> <span class="bindcaption zr-left"></span></div>`,
+    wire(box, d){
+      box.hidden = true;
+      const b = box.querySelector('.zr-pair');
+      if(b) b.onclick = ev => { ev.stopPropagation(); pairNow(d.id, box, () => reachFill(box, d)); };
+    },
+    // a fetch only when its online word changes, not per state frame
+    update(box, d, st){
+      const off = String(!!(st && st.online === false));
+      if(box.dataset.off === off) return;
+      box.dataset.off = off;
+      reachFill(box, d);
+    },
+  };
+
+  // Settings -> Zigbee -> Not answering: the thresholds, the devices not answering now, the join windows
+  async function reachPage(box){
+    const E = esc;
+    box.innerHTML = `<div class="bindcaption">${E(T('Loading\u2026'))}</div>`;
+    let v;
+    try{ v = await H.api('/api/zigbee/reach'); }catch(e){ box.innerHTML = `<div class="bindcaption">${E(e.message || String(e))}</div>`; return; }
+    const s = v.settings || {}, bd = v.bounds || {}, h = v.heal || {};
+    const label = (k, t) => `<span class="rlabel">${E(T(t))}</span>`;
+    const num = (k, t) => `<div class="row">${label(k, t)}<input class="askin" type="number" data-zr="${k}" min="${(bd[k] || [])[0]}" max="${(bd[k] || [])[1]}" value="${E(String(s[k]))}" style="width:90px"></div>`;
+    const chk = (k, t) => `<div class="row">${label(k, t)}<input type="checkbox" data-zr="${k}"${s[k] ? ' checked' : ''}></div>`;
+    const why = w => T(w === 'card' ? 'Open for pairing' : w === 'heal' ? 'self-heal' : 'by hand');
+    const names = ids => (ids || []).map(id => showName((H.devices().find(d => d.id === id) || {}).name || id)).join(', ');
+    const down = (v.down || []).map(x => `<div class="row" style="flex-wrap:wrap;gap:8px"><span class="rlabel">${E(showName(x.name))}
+        <br><span class="bindcaption">${E(x.room === '-' ? T('No room') : showName(x.room))} \u00b7 ${E(T(x.router ? 'mains' : 'battery'))} \u00b7 ${E(H.i18n('since {0}', hmOf(x.since)))}${x.told ? ' \u00b7 ' + E(T('reported')) : ''}</span></span>
+        <button class="dlg-btn primary zr-pair" type="button" data-zr="pair" data-id="${E(x.id)}">${E(T('Open for pairing'))}</button></div>`).join('')
+      || `<div class="bindcaption">${E(T('Every Zigbee device answers.'))}</div>`;
+    const past = (v.heals || []).map(x => `<div class="row"><span class="rlabel">${E(hmOf(x.ts))} \u00b7 ${E(why(x.why))} \u00b7 ${E(names(x.for))}</span>
+        <span class="rval bindcaption">${E([x.closed ? '' : T('open'), (x.back || []).length ? H.i18n('back: {0}', names(x.back)) : '',
+          (x.missing || []).length ? H.i18n('missing: {0}', names(x.missing)) : '', (x.joined || []).length ? H.i18n('new: {0}', x.joined.join(', ')) : '']
+          .filter(Boolean).join(' \u00b7 '))}</span></div>`).join('') || `<div class="bindcaption">${E(T('No join window yet.'))}</div>`;
+    box.innerHTML = `<section>
+      <div class="bindcaption">${E(T('A Zigbee device that keeps failing to answer is shown as not answering; the house tells you once and lets it join again.'))}</div>
+      ${num('fails', 'Failed tries in a row')}${chk('notify', 'Tell me')}${num('notify_min', 'Tell me after, min')}
+      ${chk('heal', 'Self-heal')}${num('heal_min', 'Self-heal after, min')}${num('window_s', 'Join window, s')}${num('every_min', 'Self-heal at most every, min')}
+      <div class="stx-actions"><button class="dlg-btn primary" type="button" data-zr="save">${E(T('Save'))}</button></div>
+      <div class="bindcaption" data-zr="out"></div></section>
+      <section><h3>${E(T('Not answering now'))}</h3>${down}
+      <div class="bindcaption" id="zr-left">${h.open ? E(H.i18n('Joining open: {0}', mss(h.remaining))) + ' \u00b7 ' + E(why(h.why)) : ''}</div></section>
+      <section><h3>${E(T('Join windows'))}</h3>${past}</section>`;
+    const out = box.querySelector('[data-zr="out"]');
+    box.querySelector('[data-zr="save"]').onclick = async () => {
+      const body = {};
+      box.querySelectorAll('input[data-zr]').forEach(el => { body[el.dataset.zr] = el.type === 'checkbox' ? el.checked : Number(el.value); });
+      try{ await H.api('/api/zigbee/reach', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); out.textContent = T('Saved.'); }
+      catch(e){ out.textContent = e.message || String(e); }
+    };
+    const left = box.querySelector('#zr-left');
+    left.classList.add('zr-left');
+    const again = () => reachPage(box);
+    box.querySelectorAll('[data-zr="pair"]').forEach(b => { b.onclick = ev => { ev.stopPropagation(); pairNow(b.dataset.id, box, again); }; });
+    if(h.open && h.remaining > 0) countdown(box, h.remaining, again);
+  }
+
   HomePlugins.register({
+    modalSections: [reachSect],
     foldSettings: [d => d.transport === 'z2m'],      // a Zigbee device's own settings (power-on state, switch type...): technical
     help: [
       {id: 'zigbee.name', screen: 'zigbee', screenName: 'Add Zigbee', sel: '.zb-name', title: 'Device name', text: 'The name the device gets; what it is (a button, a light) is the default.'},
@@ -249,6 +354,16 @@
       {id: 'zigbee.gwsave', screen: 'settings:zigbee/gateway', sel: '[data-zg="save"]', title: 'Save and restart Zigbee', text: 'Writes the connection and adapter and applies them: Zigbee restarts, the devices come back by themselves.'},
       {id: 'zigbee.gwopen', screen: 'settings:zigbee/gateway', sel: '[data-zg="z2m"]', title: 'Open zigbee2mqtt', text: 'zigbee2mqtt\'s own page in a new tab, through the dashboard: no address and no login to remember.'},
       {id: 'zigbee.gwshow', screen: 'settings:zigbee/gateway', sel: '[data-zg="show"]', title: 'Show', text: 'Shows the network key, kept in zigbee2mqtt\'s coordinator backup.'},
+      {id: 'zigbee.rfails', screen: 'settings:zigbee/reach', sel: '[data-zr="fails"]', title: 'Failed tries in a row', text: 'How many asks or commands in a row may go unanswered before a device is shown as not answering.'},
+      {id: 'zigbee.rnotify', screen: 'settings:zigbee/reach', sel: '[data-zr="notify"]', title: 'Tell me', text: 'One notice to the owners when a device does not answer, with what to do, and one when it is back.'},
+      {id: 'zigbee.rnotifymin', screen: 'settings:zigbee/reach', sel: '[data-zr="notify_min"]', title: 'Tell me after, min', text: 'How long a device stays not answering before the notice goes out; a short drop says nothing.'},
+      {id: 'zigbee.rheal', screen: 'settings:zigbee/reach', sel: '[data-zr="heal"]', title: 'Self-heal', text: 'For a mains device (a plug, a relay) that does not answer the house opens joining for a short while by itself. Not sure to help: the notice says what to do.'},
+      {id: 'zigbee.rhealmin', screen: 'settings:zigbee/reach', sel: '[data-zr="heal_min"]', title: 'Self-heal after, min', text: 'How long a mains device stays not answering before the house opens joining by itself.'},
+      {id: 'zigbee.rwindow', screen: 'settings:zigbee/reach', sel: '[data-zr="window_s"]', title: 'Join window, s', text: 'How long joining stays open, for Open for pairing and for self-heal; then it closes by itself.'},
+      {id: 'zigbee.revery', screen: 'settings:zigbee/reach', sel: '[data-zr="every_min"]', title: 'Self-heal at most every, min', text: 'Self-heal opens joining no more often than this; Open for pairing is not limited.'},
+      {id: 'zigbee.rsave', screen: 'settings:zigbee/reach', sel: '[data-zr="save"]', title: 'Save', text: 'Keeps these settings; they apply at once.'},
+      {id: 'zigbee.rpairpage', screen: 'settings:zigbee/reach', sel: '[data-zr="pair"]', title: 'Open for pairing', text: 'Opens the Zigbee network for 3 minutes so a device that dropped out can join again under the same name; hold its button about 5 s until it blinks fast first. It closes by itself.'},
+      {id: 'zigbee.rpair', screen: 'device', sel: '.zr-pair', title: 'Open for pairing', text: 'Opens the Zigbee network for 3 minutes so a device that dropped out can join again under the same name; hold its button about 5 s until it blinks fast first. It closes by itself.'},
     ],
     settings: [{subject: 'zigbee', title: 'Zigbee', tabs: [                 // Settings -> Zigbee: its devices, pairing, the gateway
       {id: 'devices', title: 'Devices', render: box => {
@@ -259,6 +374,7 @@
         box.innerHTML = `<div class="bindcaption">${Home.escapeHtml(i18n('Lets new Zigbee devices join for about 4 minutes: each one that joins is listed and gets a name.'))}</div>`;
         const b = Home.el('button', 'dlg-btn primary', Home.escapeHtml(i18n('Pairing'))); b.onclick = openPair; box.append(b); }},
       {id: 'gateway', title: 'Gateway', needs: ['GET /api/zigbee/gateway'], render: gatewayPage},
+      {id: 'reach', title: 'Not answering', needs: ['GET /api/zigbee/reach'], render: reachPage},
     ]}],
     addMenu: [{label: 'Zigbee', hint: 'Lets a new Zigbee device join', button: 'Pairing', onClick: openPair, scan: true}],
   });

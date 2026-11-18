@@ -7,7 +7,7 @@ READ = ("/api/weather", "/api/ir/remotes", "/api/ir/appliances", "/api/player", 
 HIDDEN = ("/api/weather/settings", "/api/weather/geocode", "/api/switchbot", "/api/switchbot/found", "/api/map",
           "/api/map/phones", "/api/thread", "/api/thread/marks", "/api/matter/commission", "/api/watchdog",
           "/api/tizen", "/api/webos/tvs", "/api/androidtv", "/api/cameras", "/api/camera/x/snapshot",
-          "/api/family", "/api/history", "/api/voice/status", "/api/zigbee/gateway", "/api/panels", "/api/stats",
+          "/api/family", "/api/history", "/api/voice/status", "/api/zigbee/gateway", "/api/zigbee/reach", "/api/zigbee/reach/pair", "/api/panels", "/api/stats",
           "/api/computers", "/api/nfc", "/api/pair", "/api/touchmouse", "/api/fwgen/builds/x", "/api/build/server",
           "/plugins/cameras/x", "/plugins/cameras/__init__.py", "/plugins/zigbee/ui/", "/plugins/zigbee/ui/index.html",
           "/api/health/report", "/api/devices/forgotten", "/api/devices/merge-plan")

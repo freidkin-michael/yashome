@@ -1,0 +1,13 @@
+{
+  "zigbee": {
+    "reach": {
+      "fails": 2,
+      "notify": true,
+      "notify_min": 15,
+      "heal": true,
+      "heal_min": 10,
+      "window_s": 180,
+      "every_min": 30
+    }
+  }
+}

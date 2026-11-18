@@ -38,6 +38,7 @@ def test_an_led_strip_is_drawn_edited_and_cancelled_in_the_screen(query, banner,
     assert "state badges: \u25cf\u25cb | 27\u00b0C&nbsp;&nbsp;45% | 22\u00b0" in log and "ac cool border: true" in log                    # the live state on the icons
     assert "only the changed thing repainted: true true true" in log and "offline: true" in log
     assert "on pip: true false true" in log and "pip offline: false" in log and "legend on row: true" in log      # on is a shape too, not only a colour
+    assert "not answering: true pip false" in log                     # asked in vain (no_reply): not answering, not on/off
     assert 'zones: ["Alpha","Gamma","Narrowcorridor"]' in log and "clash: true" in log and 'renamed: ["Beta","Gamma","Narrowcorridor"]' in log      # zones: named, a clash refused, renamed by its label
     assert 'merged: ["Beta","Beta","Narrowcorridor"] labels: Beta,Narrowcorridor' in log and "edit mode: true" in log                         # one name = one room: one label
     assert 'drives: [[true,"state_right"]]' in log and "turns on: true" in log and "new lamp: 2 true" in log        # what a switch turns on

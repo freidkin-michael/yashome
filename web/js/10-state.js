@@ -26,6 +26,9 @@ function lifeOf(id){
 }
 const DEVOFF_ACTS = '[data-act="toggle"], [data-act="set_bool"], [data-act="bright"], [data-act="set_enum"], [data-act="set_int"]';
 function hhmm(sec){ return sec ? new Date(sec * 1000).toTimeString().slice(0, 5) : ''; }
+// the word of an offline device: one its transport asked in vain (no_reply) is "not answering", not just offline
+function offlineWord(st){ return i18n(st && st.no_reply ? 'not answering since' : 'offline since'); }
+function offlineShort(st){ return i18n(st && st.no_reply ? 'not answering' : 'offline'); }
 // Commands to a confirm channel (a dimmer, its switch, a lock): nothing is shown as done until the
 // device says so. The core lists them in the status (cmd_wait) until an echo, a settled other value
 // or 5 s; here: what this screen sent, to say "No answer" when the wait ends without it.

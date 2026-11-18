@@ -167,7 +167,7 @@ function updateCards(){
     if(!st || !st.online){
       if(fc) fc.classList.add('offline');
       dot.classList.remove('on');
-      if(sw) sw.textContent = i18n('offline');
+      if(sw) sw.textContent = offlineShort(st);
       continue;
     }
     if(fc) fc.classList.remove('offline');
@@ -197,7 +197,7 @@ function updateCards(){
       card.dataset.lastReport = '1';
     }
     if(life === 'offline' && st && st.offline_since)
-      card.style.setProperty('--offline-txt', JSON.stringify(`${i18n('offline since')} ${hhmm(st.offline_since)}`));
+      card.style.setProperty('--offline-txt', JSON.stringify(`${offlineWord(st)} ${hhmm(st.offline_since)}`));
     if(life === 'waiting') card.style.setProperty('--waiting-txt', JSON.stringify(st && st.last_seen ? i18n('no data since {0}', hhmm(st.last_seen)) : i18n('waiting for report')));
     if(st) settleWaits(d);
     if(card._face){

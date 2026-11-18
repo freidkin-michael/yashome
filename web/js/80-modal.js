@@ -521,7 +521,7 @@ function updateModal(){
     ? `<span style="color:var(--ok)">${i18n('online')}</span>`
     : life === 'waiting'
     ? `<span style="color:var(--dim)">${i18n('waiting for report')}</span>`
-    : `<span style="color:var(--bad)">${st.offline_since ? i18n('offline since') + ' ' + hhmm(st.offline_since) : i18n('offline')}</span>`);
+    : `<span style="color:var(--bad)">${st.offline_since ? offlineWord(st) + ' ' + hhmm(st.offline_since) : offlineShort(st)}</span>`);
 
   for(const ctl of d.controls){
     const val = v[ctl.code];

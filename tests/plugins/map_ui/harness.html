@@ -313,6 +313,9 @@ function press(el){
   __p.onState[0](); await sleep(50);
   log('offline: ' + (icon('ac1').textContent.includes('!') && /no contact/.test(icon('ac1').title)));
   log('pip offline: ' + !!icon('ac1').querySelector('.mp'));
+  window.STATE.ac1 = {online: false, no_reply: true, offline_since: Date.now() / 1000 - 60, values: {power: true}, last_seen: Date.now() / 1000 - 600};
+  __p.onState[0](); await sleep(50);
+  log('not answering: ' + (icon('ac1').textContent.includes('!') && /not answering/.test(icon('ac1').title) && !/no contact/.test(icon('ac1').title)) + ' pip ' + !!icon('ac1').querySelector('.mp'));
   // zones: drawn, named, renamed by their label, a clash refused, merged (one name = one room), deleted
   const tapLabel = async name => { const t = [...box.querySelectorAll('svg text')].find(e => e.textContent === name); const b = t.getBoundingClientRect(); ptr(view, b.left + b.width / 2, b.top + b.height / 2); await sleep(60); };
   log('zones: ' + JSON.stringify(mapData.rooms.map(z => z.name)));

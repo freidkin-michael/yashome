@@ -294,6 +294,8 @@ const I18N = {
     "waiting for report": "нет данных",
     "no data since {0}": "нет данных с {0}",
     "offline since": "без связи с",
+    "not answering since": "не отвечает с",
+    "not answering": "не отвечает",
     "last report": "последний отклик",
     "No answer from": "Нет ответа от",
     "Schedules": "Расписания",

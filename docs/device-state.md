@@ -38,7 +38,9 @@ Status fields (`GET /api/devices/{id}/status`, the WebSocket frame): `online` is
 live; `last_seen` (time of the last report), `offline_since`, `waiting` (`"start"` or
 `"return"`), `waiting_since` (the online word it waits after) and `cmd_wait` (`{code: value sent}`
 while a command to a confirm channel waits for the device; not stored, added when the status is
-read). The mirror's `home/state/<device>/online` follows `online`: false while waiting or offline.
+read), `no_reply` (true only while a transport marked the device offline because it does not answer
+its asks or commands: a Zigbee device, see plugins/transports/zigbee/README.md; the card says "not answering
+since"). The mirror's `home/state/<device>/online` follows `online`: false while waiting or offline.
 The channel values in the mirror stay the last reported ones.
 
 ## Commands that wait for the device
