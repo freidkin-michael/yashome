@@ -132,6 +132,7 @@ async function loadI18n() {
 
 const stage = document.getElementById('stage');
 let layout = [], devices = [], LIVE = {}, W = 800, H = 480, PANEL_DEV = '';
+let FITS = {};          // the content fit plans by widget id (GET layout, only when the panel's fit is on)
 let lastOk = 0, lastTry = 0;
 
 // The timeout is required: a hung request holds its connection forever, and a
@@ -819,15 +820,20 @@ function render() {
       f.style.background = w.accent || 'var(--acc)';
       el.appendChild(f);
     }
-    const ic = PW.TILE_ICONS[w.icon], capd = ic && w.type === 'sensor' && w.text;   // a value tile with an icon: its text is the caption
+    // the content fit plan of the server, when the panel's fit is on: the nodes go to its boxes
+    const p = FITS[w.id] || null;
+    let ic = PW.TILE_ICONS[w.icon];
+    if (p) ic = p.icon ? ic : null;               // a plan without an icon: none is drawn (an ESP label)
+    const capd = ic && w.type === 'sensor' && w.text && (!p || p.cap);   // a value tile with an icon: its text is the caption
+    let iconNode = null, capNode = null;
     if (ic) {                                     // the icon over the name: lit while the tile is on
       el.classList.add('withicon'); el.style.borderRadius = '12px';   // a tile with an icon reads as a tile
       const i = document.createElement('div'), s = Math.round(Math.min(w.h * 0.36, w.w * 0.36));
       i.className = 'ticon'; i.style.width = i.style.height = s + 'px';
       i.style.color = on || (w.type === 'dimmer' && dimLit(w)) ? '#FFD54A' : w.type === 'sensor' ? '#7FC4FF' : '#8A94A6';
       i.innerHTML = '<svg viewBox="0 0 24 24">' + ic + '</svg>';
-      el.appendChild(i);
-      if (capd) { const c = document.createElement('div'); c.className = 'tcap'; c.textContent = w.text; c.style.fontSize = Math.max(10, Math.round(w.h * 0.12)) + 'px'; el.appendChild(c); }
+      el.appendChild(i); iconNode = i;
+      if (capd) { const c = document.createElement('div'); c.className = 'tcap'; c.textContent = w.text; c.style.fontSize = Math.max(10, Math.round(w.h * 0.12)) + 'px'; el.appendChild(c); capNode = c; }
     }
     const l = document.createElement('div');
     l.className = 'lbl';
@@ -838,8 +844,9 @@ function render() {
     l.style.fontWeight = w.font === 'clock' ? '700' : '500';
     l.textContent = w.type === 'voice'
       ? (Date.now() < voiceUntil ? '\u{1F3A4} ' + T('listening') + '\u2026' : (w.text || '\u{1F3A4} ' + T('Voice')))
-      : textOf(capd ? {...w, text: ''} : w);
+      : p ? PW.fitText(p, fitValue(w, p)) : textOf(capd ? {...w, text: ''} : w);
     el.appendChild(l);
+    if (p) PW.fitApply(el, l, iconNode, capNode, p, 1, 0);
     if (w.type === 'voice') { el.classList.add('tap'); el.onclick = () => voiceTap(w); }
     else if (tile) { el.classList.add('tap'); el.onclick = e => tap(w, e, el); }
     const life = lifeClass(w);
@@ -862,8 +869,14 @@ function render() {
 }
 // The 0.56 formula and the canvas measure are estimates; only layout knows the truth.
 // After insertion into the DOM, shrink the font to the real line width.
+// the live value a plan joins to its head: the clock and the date whole, a name-only widget none
+function fitValue(w, p) {
+  if (w.type === 'clock' || w.type === 'date') return textOf(w);
+  if (p.variant === 'one') return '';
+  return textOf({...w, text: ''});
+}
 function fitLabels(rootEl) {
-  for (const l of rootEl.querySelectorAll('.lbl')) {
+  for (const l of rootEl.querySelectorAll('.lbl:not([data-fit])')) {
     if (l.scrollWidth <= l.clientWidth + 1) continue;
     const px = parseFloat(l.style.fontSize) || 16;
     const npx = Math.max(8, Math.floor(px * l.clientWidth / l.scrollWidth * 0.98));
@@ -934,7 +947,7 @@ async function pollOnce() {
   if (Object.keys(SENT).length) soon(500);       // a command waits: look again soon
 }
 let ticks = 0, layoutSig = '', loaded = false;
-const sigOf = o => JSON.stringify([o.w, o.h, o.widgets, o.bar, o.pages]);
+const sigOf = o => JSON.stringify([o.w, o.h, o.widgets, o.bar, o.pages, o.fit_content === true, o.fit || null]);
 // The page code changed on the server (plug-in update): reload once the stamp
 // differs from the first one seen.
 let uiStamp = null;
@@ -958,7 +971,7 @@ async function refreshLayout() {
     if (sig === layoutSig) { if (!TM) await refreshTm(o); return; }   // receivers may load later
     layoutSig = sig;
     await refreshTm(o);
-    layout = o.widgets || []; loaded = true; setPages(o);
+    layout = o.widgets || []; FITS = o.fit || {}; loaded = true; setPages(o);
     W = o.w || 800; H = o.h || 480; HW = o.hw || ''; PANEL_DEV = o.device || PANEL_DEV; setLite(o);
     if (!WX && layout.some(w => w.type === 'weather')) await refreshWeather();
     fit(); render();
@@ -970,7 +983,7 @@ async function boot() {
     devices = await api('/api/devices');
     if (!Array.isArray(devices)) devices = devices.devices || [];
     const o = await api('/api/panels/' + encodeURIComponent(PANEL) + '/layout');
-    layout = o.widgets || []; loaded = true; setPages(o);
+    layout = o.widgets || []; FITS = o.fit || {}; loaded = true; setPages(o);
     W = o.w || 800; H = o.h || 480; HW = o.hw || ''; PANEL_DEV = o.device || ''; setLite(o);
     layoutSig = sigOf(o);
     await refreshTm(o);
@@ -1000,7 +1013,7 @@ function tick() {
   for (const w of layout) {
     if (w.type !== 'clock' && w.type !== 'date') continue;
     const l = stage.querySelector('.lbl[data-wid="' + w.id + '"]');
-    if (l) { const t = textOf(w); if (l.textContent !== t) l.textContent = t; }
+    if (l) { const t = l.dataset.fit && FITS[w.id] ? PW.fitText(FITS[w.id], textOf(w)) : textOf(w); if (l.textContent !== t) l.textContent = t; }
   }
   backToFirst();
 }

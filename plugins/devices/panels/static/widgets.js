@@ -578,5 +578,65 @@ const TILE_ICONS = {
   "ac": "<path fill=\"currentColor\" d=\"M3 5h18a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm2 4v1h14V9H5zm1 7h2v4H6v-4zm5 0h2v5h-2v-5zm5 0h2v4h-2v-4z\"/>"
  };
 const irIconSets = () => IR_ICON_SETS.map(([g, ks]) => [g, ks.filter(k => IR_ICON[k])]);
-window.PW = {TILE_ICONS, dimPercent, irKey, irGroup, irVisible, irIconSets, wxHtml, wxMode, wxFs, wxSvg, wxKind, acMarkup, acApply, acSlide, acFs, acIcon, irIcon, remoteHtml, rmHtml, rmFs, rmMin, rmPress, sampleWeather, SAMPLE_AC};
+// The content fit plan (fit_engine.py) on the page: the text a plan shows and the nodes at its boxes.
+// fitPre and fitJoin mirror the engine's pre() and join() line for line.
+function fitPre(p) {
+  const head = p.head || [];
+  if (!head.length) return '';
+  return head.join('\n') + (p.value_line ? '\n' : ' ');
+}
+function fitJoin(p, v) {
+  if (v === '') return (p.head || []).join('\n');
+  return fitPre(p) + v;
+}
+// a live text broken where the planned sample broke: line i takes as many words as it had, the rest the last line
+function fitRebreak(s, lines) {
+  const words = String(s).split(' ').filter(x => x !== ''), out = [];
+  let at = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const n = i === lines.length - 1 ? words.length - at : String(lines[i]).split(' ').filter(x => x !== '').length;
+    out.push(words.slice(at, at + n).join(' '));
+    at += n;
+  }
+  return out.filter(x => x !== '').join('\n');
+}
+// what the widget shows by its plan: v is the live value (or the live clock or date)
+function fitText(p, v) {
+  if (p.variant === 'one') return p.text.lines.join('\n');
+  if (p.variant === 'clock') return v;
+  if (p.variant === 'date') return fitRebreak(v, p.text.lines);
+  return fitJoin(p, v);
+}
+// Puts the text, the icon and the caption at the plan's boxes, scale times; off is the box border (the origin of an
+// absolute child). The widget box itself is already absolute (a containing block) and is not touched; a caption
+// the plan dropped is removed.
+function fitApply(el, lbl, icon, cap, p, scale, off) {
+  const at = (n, x, y, w, h) => {
+    n.style.position = 'absolute'; n.style.margin = '0';
+    n.style.left = (x * scale - off) + 'px'; n.style.top = (y * scale - off) + 'px';
+    n.style.width = (w * scale) + 'px'; n.style.height = (h * scale) + 'px';
+  };
+  const t = p.text;
+  at(lbl, t.x, t.y, t.w, t.h);
+  lbl.style.padding = '0';
+  lbl.style.fontSize = (p.px * scale) + 'px';
+  lbl.style.lineHeight = (t.h / t.lines.length * scale) + 'px';
+  lbl.style.fontWeight = p.bold ? '700' : '500';
+  lbl.style.textAlign = p.align;
+  lbl.style.whiteSpace = 'pre'; lbl.style.overflow = 'hidden'; lbl.style.textOverflow = 'ellipsis';
+  lbl.dataset.fit = '1';
+  if (icon && p.icon) at(icon, p.icon.x, p.icon.y, p.icon.s, p.icon.s);
+  if (p.cap && cap) {
+    const c = p.cap;
+    at(cap, c.x, c.y, c.w, c.h);
+    cap.style.fontSize = (c.px * scale) + 'px';
+    cap.style.lineHeight = (c.h * scale) + 'px';
+    cap.style.textAlign = p.align;
+    cap.style.whiteSpace = 'pre'; cap.style.overflow = 'hidden'; cap.style.textOverflow = 'ellipsis';
+    cap.textContent = c.lines[0];
+    cap.dataset.fit = '1';
+  }
+  if (!p.cap) for (const n of Array.prototype.slice.call(el.querySelectorAll('.tcap'))) n.remove();
+}
+window.PW = {TILE_ICONS, fitApply, fitPre, fitJoin, fitText, fitRebreak, dimPercent, irKey, irGroup, irVisible, irIconSets, wxHtml, wxMode, wxFs, wxSvg, wxKind, acMarkup, acApply, acSlide, acFs, acIcon, irIcon, remoteHtml, rmHtml, rmFs, rmMin, rmPress, sampleWeather, SAMPLE_AC};
 })();

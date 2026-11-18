@@ -264,6 +264,8 @@
       <span class="sep"></span>
       <label class="muted" for="testState" data-t>Test state</label>
       <select id="testState" title="Only on the canvas: not saved and not sent to the panel"><option value="" data-t>Live values</option><option value="on" data-t>All on</option><option value="off" data-t>All off</option><option value="offline" data-t>Offline</option><option value="long" data-t>Long text</option></select>
+      <span class="sep" id="fitSep"></span>
+      <label id="fitBox" class="muted" title="Text, value and icon fill each widget of this panel; off: it looks as before"><input id="panelFit" type="checkbox"> <span data-t>Fit content to widgets</span></label>
     </div>
     <div id="pageTabs" hidden></div><div id="stageView"><div id="stage"></div></div><div id="rowList" class="rowlist" hidden></div></div>
 
@@ -538,7 +540,12 @@ const uid = t => t+'_'+Math.random().toString(36).slice(2,7);
 // the history. Property fields are caught by delegation on #props: input -> delayed
 // (typing and colour dragging become one step), change -> at once.
 let undoStack=[], redoStack=[], histBase='{"w":[],"p":[]}', histTimer=null, dirty=false, saveError='';
-const serialize = () => JSON.stringify({w:layout, p:pages});
+// the content fit (fit_engine.py on the server): the switch, whether the loaded layout had it, the tunables of the
+// last reply, a generation per load, the plans by content key, the misses waiting for a POST and those in flight
+let fitOn = false, fitHad = false, fitCfg = null, fitGen = 0, planTimer = null, fitStale = false;
+const fitPlans = new Map(), fitQueue = new Map(), fitAsked = new Set();
+// the panel's content fit switch is part of a step only while on: an off snapshot is the same string as before
+const serialize = () => JSON.stringify(fitOn ? {w:layout, p:pages, f:true} : {w:layout, p:pages});
 function setDirty(v){
   dirty=v;
   const b=document.getElementById('save'); if(b) b.classList.toggle('dirty',v);
@@ -568,6 +575,7 @@ function stepHistory(from,to){
   histBase=from.pop();
   const before=layout, snap=JSON.parse(histBase);
   layout=snap.w; pages=snap.p;
+  fitOn = snap.f === true && !isKnob(); byId('panelFit').checked = fitOn;
   if(!pages.some(p=>p.id===curPage)) curPage=pages.length ? pages[0].id : null;
   const changed=layout.find(w=>JSON.stringify(w)!==JSON.stringify(before.find(o=>o.id===w.id)));
   if(changed && changed.page) curPage=changed.page;   // the step is seen on its own page
@@ -852,6 +860,55 @@ function sampleText(w){               // mirror of the generator's sample_text()
     default:      return w.text||'Ag';
   }
 }
+// ---- content fit plans: asked from the server (POST /api/panels/fit) by a key of what the engine reads, so the
+// canvas draws what the panel draws; a miss is drawn as before until its reply
+const FIT_BATCH = 200;                // the server's limit of one request
+const W_BORDER = 1;                   // the .w border: the origin of an absolute child
+const FIT_KEYS = ['type','w','h','pad','fit','size','font','align','text','suffix','text_on','text_off','icon'];
+function fitBody(w){ const o = {}; for(const k of FIT_KEYS) if(w[k] !== undefined) o[k] = w[k]; return o; }
+function fitHw(){ return pendingHw[curPanel] || panelHw[curPanel]; }
+function fitKey(w, hw){ return (hw || fitHw()) + '|' + JSON.stringify(fitBody(w)); }
+// the widget as the canvas shows it: the long-text test state plans the longer name
+function fitWidget(w){
+  return testState === 'long' && w.text && LONG_TYPES.includes(w.type) ? {...w, text: w.text + ' ' + T('Living room by the window')} : w;
+}
+function planFor(w){
+  if(!fitOn || isKnob()) return null;
+  const fw = fitWidget(w), hw = fitHw(), k = fitKey(fw, hw);
+  if(fitPlans.has(k)) return fitPlans.get(k);
+  if(!fitAsked.has(k)){ fitQueue.set(k, {w: fw, hw}); if(!planTimer) planTimer = setTimeout(flushFit, 60); }
+  return null;
+}
+async function flushFit(){
+  planTimer = null;
+  const gen = fitGen, all = [...fitQueue.entries()];
+  fitQueue.clear();
+  for(const [k] of all) fitAsked.add(k);
+  const hws = [...new Set(all.map(e => e[1].hw))];
+  for(const hw of hws){
+    const mine = all.filter(e => e[1].hw === hw);
+    for(let i = 0; i < mine.length; i += FIT_BATCH){
+      const chunk = mine.slice(i, i + FIT_BATCH);
+      let r = null;
+      try { r = await api('POST', '/api/panels/fit', {hw, widgets: chunk.map((e, j) => Object.assign(fitBody(e[1].w), {id: 'k' + j}))}); }
+      catch(e){ r = null; }                   // drawn as before until the next load: no retry loop
+      if(gen !== fitGen) return;              // another panel or a reload: the reply is old
+      if(r && r.cfg){
+        if(fitCfg !== null && JSON.stringify(r.cfg) !== JSON.stringify(fitCfg)) fitPlans.clear();   // the tunables changed
+        fitCfg = r.cfg;
+      }
+      chunk.forEach((e, j) => { fitAsked.delete(e[0]); fitPlans.set(e[0], r && r.plans ? (r.plans['k' + j] || null) : null); });
+    }
+  }
+  if(drag) fitStale = true; else render();
+}
+// the live value a plan joins to its head (the long date: the planned sample)
+function fitValue(w, p){
+  if(w.type === 'date' && testState === 'long') return p.text.lines.join(' ');
+  if(w.type === 'clock' || w.type === 'date') return previewText(w);
+  if(p.variant === 'one') return '';
+  return previewText({...w, text: ''});
+}
 function fontPx(w){
   const pad = (w.pad!=null?w.pad:8);
   const ih = Math.max(6, w.h - 2*pad), iw = Math.max(6, w.w - 2*pad);
@@ -1051,6 +1108,7 @@ function layoutBody(){
   const o={w:curW,h:curH,widgets,pages,title:curTitle()};
   if(pendingHw[curPanel]) o.hw=pendingHw[curPanel]; const r=curRotation(); if(r!==undefined) o.rotation=r;
   if(panelHw[curPanel]==='android'){ const v=document.getElementById('barTm').value; o.bar = v ? [{type:'touchmouse', receiver:v}] : []; }
+  if(!isKnob() && (fitOn || fitHad)) o.fit_content = fitOn;   // a panel never saved with the switch sends none
   return o; }
 // touchmouse receivers (/api/touchmouse) for the status-bar select of an Android panel
 var tmReceivers = [];   // var: the canvas labels may read it before this line runs
@@ -1090,11 +1148,23 @@ async function loadPanels(){
   else if(panels.length){ curPanel = want || panels[0].name; sel.value=curPanel; await loadLayout().catch(e=> setStatus(T('Layout did not load: {0}', e.message), true)); }
   else { curPanel=null; layout=[]; usePages([]); render(); }
 }
+// a load starts the content fit afresh: the switch as stored, the plans of GET layout under their keys
+function fitReset(o){
+  fitGen++; fitPlans.clear(); fitQueue.clear(); fitAsked.clear(); clearTimeout(planTimer); planTimer = null; fitStale = false;
+  fitCfg = o && o.fit_cfg || null;
+  fitOn = !!o && o.fit_content === true && !isKnob();
+  fitHad = !!o && Object.prototype.hasOwnProperty.call(o, 'fit_content');
+  if(o && o.fit && typeof o.fit === 'object')
+    for(const w of o.widgets || []) if(w && typeof w.id === 'string') fitPlans.set(fitKey(w), o.fit[w.id] || null);
+  byId('panelFit').checked = fitOn;
+}
 async function loadLayout(){
   cancelFill(true);
+  fitReset(null);
   if(!curPanel){ layout=[]; usePages([]); render(); return; }
   const o = await api('GET','/api/panels/'+encodeURIComponent(curPanel)+'/layout');
   curW = o.w||800; curH = o.h||480; layout = o.widgets||[];
+  fitReset(o);                       // before the migrations below: a widget they change misses and is asked again
   document.getElementById('panelTitle').value = o.title || curPanel;
   document.getElementById('panelRoom').value = ROOMS.some(r=>r.id===o.room) ? o.room : '';
   labelRotations();
@@ -1140,6 +1210,7 @@ function applyHwProfile(){
   // A list instead of the canvas: a row needs no geometry, grid, alignment or font size
   stage.hidden = knob; byId('stageView').hidden = knob;
   byId('canvasBar').hidden = knob;            // no zoom, guides or test states on a list
+  byId('fitBox').hidden = byId('fitSep').hidden = knob;   // a knob draws no fitted content
   if(knob){ testState = ''; byId('testState').value = ''; selMore.clear(); }
   document.getElementById('rowList').hidden = !knob;
   document.getElementById('gridStep').parentElement.hidden = knob;
@@ -1165,6 +1236,7 @@ function applyHwProfile(){
 }
 
 document.getElementById('panelSel').onchange = e=>{ curPanel=e.target.value; loadLayout(); };
+byId('panelFit').onchange = e=>{ fitOn = e.target.checked && !isKnob(); render(); commit(); };   // one Undo step
 document.getElementById('reload').onclick = loadLayout;
 document.getElementById('panelRoom').onchange = async e=>{
   try{
@@ -1322,6 +1394,7 @@ function moveRow(i,dir){
 }
 function render(){
   if(isKnob()){ renderRows(); return; }
+  fitStale = false;
   stage.querySelectorAll('.w').forEach(n=>n.remove());
   const picked = new Set(selIds());
   const pvList = fillPlan && fillPlan.pages[0] ? fillPlan.pages[0] : [];
@@ -1356,20 +1429,25 @@ function render(){
       if(w.type==='ac') PW.acApply(pv, sw, testState ? Object.assign({}, PW.SAMPLE_AC, {power: testState !== 'off' && testState !== 'offline'}) : PW.SAMPLE_AC, false);
       el.appendChild(pv);
     } else {
-    const ic = iconHere(w, panelHw[curPanel]) && PW.TILE_ICONS[w.icon], capd = ic && w.type==='sensor' && w.text;
+    const p = planFor(w);                    // the content fit plan, null: drawn as before
+    let ic = iconHere(w, panelHw[curPanel]) && PW.TILE_ICONS[w.icon];
+    if(p) ic = p.icon ? ic : null;
+    const capd = ic && w.type==='sensor' && w.text && (!p || p.cap);
+    let iconNode = null, capNode = null;
     if(ic){                                  // as view.html: the icon over the text, lit while the tile is on
       el.classList.add('withicon'); el.style.borderRadius='12px';
       const i=document.createElement('div'), s=Math.round(Math.min(w.h, w.w)*0.36*SCALE), dv=liveVal(w);
       i.className='ticon'; i.style.width=i.style.height=s+'px';
       i.style.color = tOn || (w.type==='dimmer' && (dv==null || +dv>0)) ? '#FFD54A' : w.type==='sensor' ? '#7FC4FF' : '#8A94A6';
       i.innerHTML='<svg viewBox="0 0 24 24">'+ic+'</svg>';
-      el.appendChild(i);
+      el.appendChild(i); iconNode = i;
       if(capd){ const c=document.createElement('div'); c.className='tcap'; c.textContent=w.text;
-                c.style.fontSize=(Math.max(10, Math.round(w.h*0.12))*SCALE)+'px'; el.appendChild(c); }
+                c.style.fontSize=(Math.max(10, Math.round(w.h*0.12))*SCALE)+'px'; el.appendChild(c); capNode = c; }
       lbl.style.fontSize = (fontPx({...w, h:w.h*(capd?0.38:0.5), text:capd?'':w.text})*SCALE)+'px';
     }
-    lbl.textContent = previewShown(capd ? {...w, text:''} : w);
+    lbl.textContent = p ? PW.fitText(p, fitValue(w, p)) : previewShown(capd ? {...w, text:''} : w);
     el.appendChild(lbl);
+    if(p) PW.fitApply(el, lbl, iconNode, capNode, p, SCALE, W_BORDER);
     }
     if(!isPv){
       const h=document.createElement('div'); h.className='handle'; el.appendChild(h);
@@ -1378,7 +1456,7 @@ function render(){
     stage.appendChild(el);
   }
   // like the panel view: after layout shrink a label to its real width (same font stack)
-  for(const l of stage.querySelectorAll('.w .lbl')){
+  for(const l of stage.querySelectorAll('.w .lbl:not([data-fit])')){
     if(l.scrollWidth <= l.clientWidth + 1) continue;
     const px=parseFloat(l.style.fontSize)||16, npx=Math.max(4, Math.floor(px*l.clientWidth/l.scrollWidth*0.98));
     l.style.fontSize=npx+'px';
@@ -1602,6 +1680,7 @@ function endDrag(e){
   }
   const still = w.x===d.ox && w.y===d.oy && w.w===d.ow && w.h===d.oh;
   clearCorner(w); positionEl(el, w); if(w.id===sel) syncProps();   // dropped in the launcher's corner: put just out of it
+  if(fitStale || (fitOn && d.resize && !still)) render();          // a plan came during the drag, or the size changed
   commit();
   if(still && d.again && !d.resize) selectBelow(w, e);
 }
@@ -1800,7 +1879,8 @@ document.getElementById('pbgClr').onclick=()=>{ forSel(w=>{ delete w.bg; }); ren
 pfg.oninput=()=>{ forSel(w=>{ w.fg=pfg.value; }); render(); };
 paccent.oninput=()=>{ forSel(w=>{ w.accent=paccent.value; }); render(); };
 [['pstate','state_topic'],['pcmd','cmd_topic'],['pcmdp','cmd_payload'],['pdim','dim_topic'],['psuffix','suffix'],['pton','text_on'],['ptoff','text_off']].forEach(([id,key])=>{
-  document.getElementById(id).oninput=()=>{ const w=cur(); if(!w) return; const v=document.getElementById(id).value; if(v) w[key]=v; else delete w[key]; if(key==='suffix') render(); };
+  document.getElementById(id).oninput=()=>{ const w=cur(); if(!w) return; const v=document.getElementById(id).value; if(v) w[key]=v; else delete w[key];
+    if(key==='suffix' || (fitOn && (key==='text_on' || key==='text_off'))) render(); };   // a fit plan reads the words too
 });
 
 function deviceById(id){ return devices.find(d=>d.id===id); }
@@ -2572,7 +2652,9 @@ document.getElementById('save').onclick=async()=>{
   if(panelHw[curPanel]!=='android' && JSON.stringify(layout).includes('$')){ setStatus(T('A text on this screen cannot hold $'),true); return; }
   try{
     setStatus(T('Saving')+'\u2026');
-    const r=await api('PUT','/api/panels/'+encodeURIComponent(curPanel)+'/layout',layoutBody());
+    const body=layoutBody();
+    const r=await api('PUT','/api/panels/'+encodeURIComponent(curPanel)+'/layout',body);
+    if(body.fit_content !== undefined) fitHad = true;          // stored now: an off later is sent as false
     const under=layout.filter(w=>w.y<statusTop()).length;   // the status row, and with pages the names, lie over them
     const corner=inCorner();
     const cut=(r.names_cut||[]).length;                     // the server counts them: it knows the screen's room

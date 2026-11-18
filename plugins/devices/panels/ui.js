@@ -149,6 +149,7 @@
         await Home.api(`/api/panels/${encodeURIComponent(c.dataset.name)}/fit`, {...J({on: c.checked}), method: 'PUT'});
         const p = panels.find(x => x.name === c.dataset.name);
         if(p) p.fit_content = c.checked;
+        reloadFrames(c.closest('.pnl-card') || box);            // that card's preview draws by the switch now
       } catch(e){ c.checked = !c.checked; Home.toast(e.message || String(e)); }
     });
     box.querySelectorAll('.pn-flash').forEach(b => b.onclick = () => flash(box, b.dataset.name));
@@ -220,10 +221,14 @@
       sels[k].value = s; } };
     show();
     for(const k in sels) sels[k].onchange = async () => {
-      try { v = await Home.api('/api/panels/fit-settings', {...J({[k]: +sels[k].value}), method: 'PATCH'}); }
+      try { v = await Home.api('/api/panels/fit-settings', {...J({[k]: +sels[k].value}), method: 'PATCH'}); reloadFrames(box); }
       catch(e){ Home.toast(e.message || String(e)); }
       show();
     };
+  }
+  // the card previews (/panel-view) load their layout and plans again: a switch or a tunable changed them
+  function reloadFrames(root){
+    root.querySelectorAll('.pnl-screen iframe').forEach(f => { try { f.contentWindow.location.reload(); } catch(e){ /* not loaded yet */ } });
   }
 
   const PHASE = {compiling: 'compiling', ready: 'compiled', safe_mode: 'restarting the panel in safe mode',
