@@ -688,7 +688,7 @@
     "Content fit: icon size": "Подгонка: размер иконки",
     "The icon side in percent of the widget's smaller inner side (25-60, default 40).": "Сторона иконки в процентах от меньшей внутренней стороны виджета (25-60, по умолчанию 40).",
     "Content fit: this panel": "Подгонка: эта панель",
-    "On: the panel's widgets are fitted to their boxes; off: it looks as saved before. A new panel starts on, the knob has none.": "Вкл.: содержимое виджетов подгоняется под их рамки; выкл.: панель выглядит как раньше. Новая панель включена, у кноба подгонки нет.",
+    "On: the panel's widgets are fitted to their boxes; off: it looks as saved before. A new panel starts on, the knob has none. An ESP screen changes after its next Build.": "Вкл.: содержимое виджетов подгоняется под их рамки; выкл.: панель выглядит как раньше. Новая панель включена, у кноба подгонки нет. ESP-экран меняется после следующей сборки.",
     "The space in panel pixels between the widgets that Fill from a room and the templates place, and from the screen edges (0-40, default 10).": "Расстояние в пикселях панели между виджетами, которые ставят заполнение из комнаты и шаблоны, и от краёв экрана (0-40, по умолчанию 10).",
     "The width Fill from a room aims at for each switch tile; the columns are the panel width divided by it (120-400 px, default 180).": "Ширина, к которой стремится заполнение из комнаты для каждой плитки выключателя; число столбцов равно ширине панели, делённой на неё (120-400 px, по умолчанию 180).",
     "Builder: snap distance": "Конструктор: дальность прилипания",

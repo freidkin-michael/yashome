@@ -294,10 +294,12 @@ def test_a_plan_is_the_same_on_every_call():
 
 
 @pytest.mark.parametrize("hw", tg.SCREENS)
-def test_the_generator_ignores_the_switch(hw):
+def test_the_generator_draws_with_the_plans_only_when_the_switch_is_true(hw):
     lay = tg.layout(hw)
-    on = dict(copy.deepcopy(lay), fit_content=True)
-    assert gen.generate(tg.NAME, copy.deepcopy(lay)) == gen.generate(tg.NAME, on)
+    base = gen.generate(tg.NAME, copy.deepcopy(lay))
+    for v in (False, "true", 1):
+        assert gen.generate(tg.NAME, dict(copy.deepcopy(lay), fit_content=v)) == base, v
+    assert gen.generate(tg.NAME, dict(copy.deepcopy(lay), fit_content=True)) != base
 
 
 def test_lh_and_gap():

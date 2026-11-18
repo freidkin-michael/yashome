@@ -253,18 +253,24 @@ def js(s):
 DIM_DARK_TEXT = "0xFFFFFF"
 
 
-def dim_apply(w, idx, level_expr):
+def dim_apply(w, idx, level_expr, plan=None):
     """C++ line redrawing a dimmer caption: a copy clipped to the fill and one
-    clipped to the rest, so the colour edge follows the fill pixel for pixel."""
+    clipped to the rest, so the colour edge follows the fill pixel for pixel.
+    With a fit plan the label sits at the plan's x and the value follows pre(plan)."""
     wid = "w_" + w["id"]
     x0, bw = w["x"], max(1, w["w"])
-    wtext_json = js(w.get("text", ""))
+    if plan:
+        lbl_x = f"{plan['text']['x']} - fw_"
+        text = f"std::string({js(fit.pre(plan))}) + to_string(lv_) + \"%\""
+    else:
+        lbl_x = "-fw_"
+        text = f"std::string({js(w.get('text', ''))}) + \" \" + to_string(lv_) + \"%\""
     return (f"int lv_ = {level_expr}; int fw_ = (id(g_dim_on{idx}) ? lv_ : 0) * {bw} / 100; "
             f"if (fw_ < 0) fw_ = 0; if (fw_ > {bw}) fw_ = {bw}; "
             f"lv_obj_set_width(id({wid}_clipa), fw_); "
             f"lv_obj_set_x(id({wid}_clipb), {x0} + fw_); lv_obj_set_width(id({wid}_clipb), {bw} - fw_); "
-            f"lv_obj_set_x(id({wid}_lbl), -fw_); "
-            f"std::string t_ = std::string({wtext_json}) + \" \" + to_string(lv_) + \"%\"; "
+            f"lv_obj_set_x(id({wid}_lbl), {lbl_x}); "
+            f"std::string t_ = {text}; "
             f"lv_label_set_text(id({wid}_lbl), t_.c_str()); lv_label_set_text(id({wid}_lbl2), t_.c_str());")
 
 
@@ -298,9 +304,11 @@ def tile_plan(w, px):
     return s, int(round(top)), cap_px, int(round(top + s + gap)), int(round(top + s + gap + cap_h))
 
 
-def tile_image(A, w, wid, px, pos, ind):
-    """The icon's image line; pos: its place, as LVGL keys. Its first colour: a value's blue, else off."""
-    s = tile_plan(w, px)[0]
+def tile_image(A, w, wid, px, pos, ind, s=None):
+    """The icon's image line; pos: its place, as LVGL keys; s: its side (default the view's column).
+    Its first colour: a value's blue, else off."""
+    if s is None:
+        s = tile_plan(w, px)[0]
     col = TILE_VALUE if w["type"] in ("sensor", "temp") else TILE_OFF
     A(f"{ind}- image: {{ id: {wid}_i, {pos}, src: ic_tile_{tile_icon(w)}_{s}, image_recolor: {col},"
       f" image_recolor_opa: COVER, clickable: false }}")
@@ -315,6 +323,56 @@ def tile_mid(w, px):
 def tile_recolor(wid, lit):
     """The handler line that lights the icon while C++ lit is true."""
     return f"        - lambda: 'lv_obj_set_style_image_recolor(id({wid}_i), lv_color_hex(({lit}) ? {TILE_LIT} : {TILE_OFF}), 0);'"
+
+
+# The content fit (fit_engine.py): a widget with a plan (g.plans, only when the panel's fit_content is on) is drawn
+# at the plan's boxes, font px and alignment; one without a plan is drawn as before, byte for byte.
+def hb(p):
+    """A plan label's height: from its text top to the bottom of the content area. An LVGL CLIP label wraps
+    first and clips second, so a wrapped tail shows while there is room and never leaves the widget."""
+    return p["area"]["y"] + p["area"]["h"] - p["text"]["y"]
+
+
+def ofs(outer, pos, size):
+    """The align CENTER offset that puts a child of that size at pos in its parent (LVGL: outer/2 - size/2)."""
+    return pos - (outer // 2 - size // 2)
+
+
+def font_key(g, w):
+    """(family, px) of a widget's main font: the plan's px when it has one, else as before."""
+    p = g.plans.get(id(w))
+    if p:
+        return ("big" if p["px"] > MAXPX["text"] else "text", p["px"])
+    return (fam(w), fit_px(w))
+
+
+def drawn_chars(w, p):
+    """Every glyph a planned widget's label may draw: its fixed lines, or what its live value can show."""
+    t = w["type"]
+    words = str(w.get("suffix") or "") + str(w.get("text_on") or "") + str(w.get("text_off") or "")
+    if t == "clock":
+        return "0123456789:"
+    if t == "date":         # the letters and every language's date punctuation
+        return LETTERS + "0123456789 " + "".join(tr(lang, "date_sample") for lang in LANGS)
+    if t == "dimmer":
+        return fit.pre(p) + "0123456789%"
+    if t == "sensor":
+        return fit.pre(p) + DASH + "0123456789-." + words
+    if t == "temp":
+        return "0123456789-" + words
+    return "".join(p["text"]["lines"])
+
+
+def has_cap(g, w):
+    """Whether the widget draws a caption ({wid}_cap): the plan's, else the view's column."""
+    p = g.plans.get(id(w))
+    return (p["cap"] is not None) if p else bool(tile_caption(w))
+
+
+def tile_s(g, w):
+    """The side of a widget's icon image: the plan's, else the view's column."""
+    p = g.plans.get(id(w))
+    return p["icon"]["s"] if p and p["icon"] else tile_plan(w, fit_px(w))[0]
 
 
 WX_KINDS = ("sun", "moon", "psun", "pmoon", "cloud", "fog", "drizzle", "rain", "snow", "storm")
@@ -1146,9 +1204,10 @@ def check_layout(name, layout):
             raise ValueError(f"ac widget '{wid}' has no power_state: bind it to a device in the builder")
 
 
-def generate(name, layout, *, starter=False, service_key=None):
+def generate(name, layout, *, starter=False, service_key=None, fit_cfg=None):
     """Files of one ESPHome project: {"main.yaml": bytes, "icons/<f>.png": bytes}. service_key: restart
-    and safe mode take only a message carrying it (no broker client can loop a screen with a retained one)."""
+    and safe mode take only a message carrying it (no broker client can loop a screen with a retained one).
+    fit_cfg: the content fit tunables (settings panels_fit), used when the layout's fit_content is true."""
     if service_key is not None and not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", str(service_key)):
         raise ValueError("service_key: 16-64 chars of A-Z a-z 0-9 _ -")
     if not isinstance(layout, dict):
@@ -1164,7 +1223,7 @@ def generate(name, layout, *, starter=False, service_key=None):
         bad = sorted({w["type"] for w in layout.get("widgets", []) if w["type"] in ESP_WIDGETS} - set(can))
         if bad:
             raise ValueError(f"hw {hw} does not support widget types {bad}")
-    text, icons, headers = _gen(name, layout, prof, hw, bool(starter), service_key)
+    text, icons, headers = _gen(name, layout, prof, hw, bool(starter), service_key, fit_cfg)
     files = {"main.yaml": text.encode("utf-8"), **{h: (Path(__file__).parent / h).read_bytes() for h in headers}}
     files.update(fwdesc_files(name, layout, prof, hw, bool(starter)))
     for f in icons:
@@ -1178,9 +1237,11 @@ def generate(name, layout, *, starter=False, service_key=None):
 class _Ctx:
     """One main.yaml being written: the inputs, what the widgets need, the output lines."""
 
-    def __init__(self, name, layout, prof, hw, starter, service_key):
+    def __init__(self, name, layout, prof, hw, starter, service_key, fit_cfg=None):
         self.name, self.layout, self.prof, self.hw = name, layout, prof, hw
         self.starter, self.service_key = starter, service_key
+        self.fit_cfg = fit.clean_cfg(fit_cfg)       # None or a bad value: the defaults
+        self.plans = {}                             # id(widget) -> its fit plan (_prepare)
         self.out = []
         self.A = self.out.append
         self.icons = []
@@ -1204,8 +1265,8 @@ class _Ctx:
                 for n in range(1, len(self.pages) + 1)]
 
 
-def _gen(name, layout, prof, hw, starter, service_key=None):
-    g = _Ctx(name, layout, prof, hw, starter, service_key)
+def _gen(name, layout, prof, hw, starter, service_key=None, fit_cfg=None):
+    g = _Ctx(name, layout, prof, hw, starter, service_key, fit_cfg)
     _prepare(g)
     for part in (_head, _scripts, _ota_wifi, _globals, _sensors, _mqtt, _text_sensors, _time, _fonts,
                  _images, _hw_lists, _lvgl, _touch):
@@ -1254,6 +1315,13 @@ def _prepare(g):
     g.dim_idx = {id(w): i + 1 for i, w in enumerate(g.dimmers)}
     g.life = [(w, device_of(w)) for w in g.widgets if w["type"] in LIFE_TYPES and device_of(w)]
     g.ac_idx = {id(w): i + 1 for i, w in enumerate(g.ac)}
+    g.plans = {}
+    if fit.fit_on(g.layout, False):             # the knob never comes here (gen_knob.py)
+        ds = sample_text({"type": "date"})      # the date the server's plans measure too
+        for w in g.widgets:
+            p = fit.plan(w, "esp", g.fit_cfg, ds)
+            if p is not None:
+                g.plans[id(w)] = p
     g.fonts, g.extra = {}, {}
     for w in g.wx:
         for key in wx_fonts(w):
@@ -1268,12 +1336,19 @@ def _prepare(g):
     for w in g.widgets:
         if w["type"] in ("weather", "ac", "remote"):
             continue
-        key = (fam(w), fit_px(w))
+        p = g.plans.get(id(w))
+        key = font_key(g, w)
         g.fonts[key] = font_id(*key)
         g.extra.setdefault(key, set()).update(str(w.get("text") or "") + str(w.get("suffix") or ""))
         if w["type"] == "date":                                  # the house's date, in whatever language it speaks
             g.extra[key].update(LETTERS)
-        if tile_caption(w):
+        if p:
+            g.extra[key].update(drawn_chars(w, p))
+            if p["cap"]:
+                key = ("text", p["cap"]["px"])
+                caps.add(key)
+                g.extra.setdefault(key, set()).update(p["cap"]["lines"][0])
+        elif tile_caption(w):
             key = ("text", tile_plan(w, fit_px(w))[2])
             caps.add(key)
             g.extra.setdefault(key, set()).update(tile_caption(w))
@@ -1531,7 +1606,7 @@ def _msg_dimmer(g, w, st, wid):
         f'            value: !lambda'
         f' \'return id(g_dim_on{idx}) ? id(g_dim_lvl{idx}) : 0;\'',
         '        - lambda: |-',
-        '            ' + dim_apply(w, idx, f'id(g_dim_lvl{idx})'),
+        '            ' + dim_apply(w, idx, f'id(g_dim_lvl{idx})', g.plans.get(id(w))),
         *lit,
     ])]
     if w.get("onoff_topic"):
@@ -1545,15 +1620,19 @@ def _msg_dimmer(g, w, st, wid):
             f'            value: !lambda'
             f' \'return id(g_dim_on{idx}) ? id(g_dim_lvl{idx}) : 0;\'',
             '        - lambda: |-',
-            '            ' + dim_apply(w, idx, f'id(g_dim_lvl{idx})'),
+            '            ' + dim_apply(w, idx, f'id(g_dim_lvl{idx})', g.plans.get(id(w))),
             *lit,
         ]))
     return msgs
 
 
 def _msg_value(g, w, st, wid):
-    pre = w.get("text", "") if w["type"] == "sensor" and not tile_icon(w) else ""     # with an icon: the caption
-    pre_json = js((pre + " ") if pre else "")
+    p = g.plans.get(id(w))
+    if p:                                       # the plan's head lines (none for a temp or under an icon)
+        pre_json = js(fit.pre(p))
+    else:
+        pre = w.get("text", "") if w["type"] == "sensor" and not tile_icon(w) else ""     # with an icon: the caption
+        pre_json = js((pre + " ") if pre else "")
     on_t, off_t = w.get("text_on"), w.get("text_off")
     if on_t or off_t:
         on_json = js(str(on_t or ""))
@@ -1590,7 +1669,7 @@ def _msg_away(g):
         body.append(f'            {{ char c_ = life_({js(dev)});')
         body.append("              lv_opa_t o_ = c_ == 'o' ? LV_OPA_40 : (c_ == 'w' ? LV_OPA_70 : LV_OPA_COVER);")
         objs = (wid, wid + "_clipa", wid + "_clipb") if w["type"] == "dimmer" else (wid,)
-        objs += (wid + "_i",) * bool(tile_icon(w) and w["type"] != "toggle") + (wid + "_cap",) * bool(tile_caption(w))
+        objs += (wid + "_i",) * bool(tile_icon(w) and w["type"] != "toggle") + (wid + "_cap",) * bool(has_cap(g, w))
         for obj in objs:
             body.append(f"              lv_obj_set_style_opa(id({obj}), o_, 0);")
         if w["type"] == "dimmer":
@@ -1825,7 +1904,7 @@ def _images(g):
     for k in (RM_ICONS if g.rm else ()):
         icons.append(f"ir_{k}.png")
         A(f"  - {{ file: icons/ir_{k}.png, id: ic_ir_{k}, type: RGB565, transparency: alpha_channel }}")
-    tiles = sorted({(tile_icon(w), tile_plan(w, fit_px(w))[0]) for w in g.widgets if tile_icon(w)})
+    tiles = sorted({(tile_icon(w), tile_s(g, w)) for w in g.widgets if tile_icon(w)})
     for k, s in tiles:              # drawn at its size here: no scaling on the panel
         A(f"  - {{ file: icons/tile_{k}.png, id: ic_tile_{k}_{s}, resize: {s}x{s}, type: RGB565, transparency: alpha_channel }}")
     icons.extend(dict.fromkeys(f"tile_{k}.png" for k, _ in tiles))
@@ -1845,6 +1924,10 @@ def _hw_lists(g):
 def _lv_text(g, w, wid, fid, fg, align, px):
     """clock, date, temp, label, sensor: one label whose text a topic sets (or a fixed one)."""
     A, t = g.A, w["type"]
+    p = g.plans.get(id(w))
+    if p:
+        _lv_text_plan(g, w, wid, fid, fg, p)
+        return
     _pre = "" if tile_icon(w) else w.get("text", "")
     init = {"clock": "00:00", "date": "", "temp": "--" + w.get("suffix", ""),
             "label": w.get("text", ""),
@@ -1868,8 +1951,43 @@ def _lv_text(g, w, wid, fid, fg, align, px):
     A(f"            text_color: {fg}")
 
 
+def _plan_label_keys(p, text, fid):
+    """The keys every plan label shares: the plan's width, height hb, CLIP, its alignment, text and font."""
+    t = p["text"]
+    return (f"width: {t['w']}, height: {hb(p)}, long_mode: CLIP, text_align: {fit.LV_ALIGN[p['align']]},"
+            f" text: {js(text)}, text_font: {fid}")
+
+
+def _lv_text_plan(g, w, wid, fid, fg, p):
+    """A clock, date, temp, label or sensor drawn at its fit plan's boxes (absolute on the page)."""
+    A, t, i, c = g.A, p["text"], p["icon"], p["cap"]
+    x0, y0 = w["x"], w["y"]
+    if i:
+        tile_image(A, w, wid, p["px"], f"x: {x0 + i['x']}, y: {y0 + i['y']}", "        ", s=i["s"])
+    if c:
+        A(f"        - label: {{ id: {wid}_cap, x: {x0 + c['x']}, y: {y0 + c['y']}, width: {c['w']}, height: {c['h']},"
+          f" long_mode: CLIP, text_align: {fit.LV_ALIGN[p['align']]}, text: {js(c['lines'][0])},"
+          f" text_font: {font_id('text', c['px'])}, text_color: {TILE_CAP} }}")
+    init = {"clock": "00:00", "date": "", "temp": "--" + str(w.get("suffix") or ""),
+            "label": "\n".join(t["lines"]), "sensor": fit.pre(p) + DASH}[w["type"]]
+    A(f"        - label: {{ id: {wid}, x: {x0 + t['x']}, y: {y0 + t['y']}, {_plan_label_keys(p, init, fid)},"
+      f" text_color: {fg} }}")
+
+
+def _lv_button_plan(g, w, wid, fid, fg, p, color):
+    """The children of a planned toggle or button: icon and label at CENTER offsets (a checked style's border
+    does not move them); color: the label's text_color key, '' to take the button's."""
+    A, W, H, t, i = g.A, w["w"], w["h"], p["text"], p["icon"]
+    if i:
+        tile_image(A, w, wid, p["px"], f"align: CENTER, x: {ofs(W, i['x'], i['s'])}, y: {ofs(H, i['y'], i['s'])}",
+                   "              ", s=i["s"])
+    A(f"              - label: {{ align: CENTER, x: {ofs(W, t['x'], t['w'])}, y: {ofs(H, t['y'], hb(p))},"
+      f" {_plan_label_keys(p, chr(10).join(t['lines']), fid)}{color} }}")
+
+
 def _lv_toggle(g, w, wid, fid, fg, align, px):
     A = g.A
+    p = g.plans.get(id(w))
     bg = hexcol(w.get("bg"), "0x232A36")
     A("        - button:")
     A(f"            id: {wid}")
@@ -1883,8 +2001,12 @@ def _lv_toggle(g, w, wid, fid, fg, align, px):
     A("            radius: 14")
     A("            border_width: 0")
     A("            shadow_width: 0")
+    if p:
+        A("            pad_all: 0")
     A("            widgets:")
-    if tile_icon(w):
+    if p:
+        _lv_button_plan(g, w, wid, fid, fg, p, "")
+    elif tile_icon(w):
         iy, ty = tile_mid(w, px)
         tile_image(A, w, wid, px, f"align: CENTER, y: {iy}", "              ")
         A(f"              - label: {{ align: CENTER, y: {ty}, text: {js(w.get('text', ''))}, text_font: {fid} }}")
@@ -1915,13 +2037,19 @@ def _lv_button(g, w, wid, fid, fg, align, px):
     A("            radius: 14")
     A("            border_width: 0")
     A("            shadow_width: 0")
+    p = g.plans.get(id(w))
+    if p:
+        A("            pad_all: 0")
     A("            widgets:")
     lbl_y = ""
-    if tile_icon(w):
-        iy, ty = tile_mid(w, px)
-        tile_image(A, w, wid, px, f"align: CENTER, y: {iy}", "              ")
-        lbl_y = f"y: {ty}, "
-    A(f"              - label: {{ align: CENTER, {lbl_y}text: {js(w.get('text', ''))}, text_font: {fid}, text_color: {fg} }}")
+    if p:
+        _lv_button_plan(g, w, wid, fid, fg, p, f", text_color: {fg}")
+    else:
+        if tile_icon(w):
+            iy, ty = tile_mid(w, px)
+            tile_image(A, w, wid, px, f"align: CENTER, y: {iy}", "              ")
+            lbl_y = f"y: {ty}, "
+        A(f"              - label: {{ align: CENTER, {lbl_y}text: {js(w.get('text', ''))}, text_font: {fid}, text_color: {fg} }}")
     if w.get("cmd_topic"):
         A("            on_click:")
         A(f"              - mqtt.publish: {{ topic: {js(w['cmd_topic'])}, payload: {js(w.get('cmd_payload', ''))} }}")
@@ -1944,6 +2072,7 @@ def _lv_dimmer(g, w, wid, fid, fg, align, px):
     A(f"            bg_color: {bg}")
     A("            bg_opa: COVER")
     A(f"            indicator: {{ bg_color: {acc}, bg_opa: COVER, radius: 14 }}")
+    p = g.plans.get(id(w))
     init_txt = js((w.get('text', '') + ' 0%').strip())
     for suffix, lbl, col, cw in (("clipa", "lbl2", DIM_DARK_TEXT, 0), ("clipb", "lbl", fg, w['w'])):
         A("        - obj:")
@@ -1959,6 +2088,10 @@ def _lv_dimmer(g, w, wid, fid, fg, align, px):
         A("            scrollable: false")
         A("            clickable: false")
         A("            widgets:")
+        if p:               # TOP_LEFT at the plan's box: hb keeps it inside its clip obj
+            A(f"              - label: {{ id: {wid}_{lbl}, align: TOP_LEFT, x: {p['text']['x']}, y: {p['text']['y']},"
+              f" {_plan_label_keys(p, fit.pre(p) + '0%', fid)}, text_color: {col}, clickable: false }}")
+            continue
         A("              - label:")
         A(f"                  id: {wid}_{lbl}")
         A("                  align: LEFT_MID")
@@ -1971,7 +2104,11 @@ def _lv_dimmer(g, w, wid, fid, fg, align, px):
         A(f"                  text_font: {fid}")
         A(f"                  text_color: {col}")
         A("                  clickable: false")
-    if tile_icon(w):
+    if p:
+        if p["icon"]:
+            i = p["icon"]
+            tile_image(A, w, wid, px, f"x: {w['x'] + i['x']}, y: {w['y'] + i['y']}", "        ", s=i["s"])
+    elif tile_icon(w):
         s, top = tile_plan(w, px)[:2]
         tile_image(A, w, wid, px, f"x: {w['x'] + (w['w'] - s) // 2}, y: {w['y'] + top}", "        ")
 
@@ -2165,8 +2302,9 @@ def _lvgl(g):
         if widgets or not g.pages:
             A("      widgets:")
         for w in widgets:
-            px = fit_px(w) if w["type"] not in ("weather", "ac", "remote") else 0
-            fid = font_id(fam(w), px) if px else ""
+            p = g.plans.get(id(w))
+            px = p["px"] if p else (fit_px(w) if w["type"] not in ("weather", "ac", "remote") else 0)
+            fid = font_id(*font_key(g, w)) if px else ""
             align = {"left": "LEFT_MID", "right": "RIGHT_MID"}.get(w.get("align"), "CENTER")
             emit = _LVGL.get(w["type"])
             if emit:

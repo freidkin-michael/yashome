@@ -234,6 +234,36 @@ def test_a_tunable_changes_the_next_plans():
     assert all(p["px"] <= 40 for p in after["fit"].values())
 
 
+@pytest.mark.parametrize("hw,w,h", [("waveshare7", 800, 480), ("onx35", 480, 320)])
+def test_an_esp_build_draws_the_plans_the_server_shows(monkeypatch, hw, w, h):
+    import test_panels_fit_gen as tfg
+    esp = sys.modules["yashome_plugins.panels._esp"]
+    monkeypatch.setitem(me._fit_cfg, "pad_px", 4)
+    monkeypatch.setitem(me._fit_cfg, "min_px", 14)
+    me._layouts["p"] = {"hw": hw, "w": w, "h": h, "widgets": widgets(), "fit_content": True}
+    got = TestClient(core.app).get("/api/panels/p/layout", headers=HOUSE).json()["fit"]
+    assert set(got) == {"t1", "d1", "s1", "c1", "dt"}
+    files = esp.gen.generate("p", copy.deepcopy(me._layouts["p"]), fit_cfg=me._fit_cfg)
+    _text, doc = tfg.parse(files)
+    tfg.check_layout(doc, widgets(), got, fit.clean_cfg(me._fit_cfg))       # the date included
+    assert me._date_sample() == esp.gen.sample_text({"type": "date"}) == DATE
+
+
+def test_the_build_gets_the_servers_tunables(monkeypatch):
+    esp = sys.modules["yashome_plugins.panels._esp"]
+    monkeypatch.setitem(me._fit_cfg, "pad_px", 4)
+    seen = []
+
+    def recorder(name, layout, **kw):
+        seen.append(kw)
+        return {}
+    monkeypatch.setattr(esp, "_secrets", lambda *a, **k: "")
+    monkeypatch.setattr(esp.gen, "generate", recorder)
+    lay = {"hw": "waveshare7", "w": 800, "h": 480, "widgets": widgets(), "fit_content": True}
+    assert esp._files("p1", lay, None) == {"secrets.yaml": ""}
+    assert seen[0]["fit_cfg"] == me._fit_cfg and seen[0]["fit_cfg"]["pad_px"] == 4
+
+
 def test_the_section_is_in_the_example_settings():
     ex = json.loads((HERE / "setup" / "settings.example.json").read_text(encoding="utf-8"))
     assert ex["panels_fit"] == me.FIT_DEFAULTS

@@ -560,7 +560,7 @@ def _house(request: Request):
 
 def _files(name: str, layout: dict, request: Request, starter: bool = False, key: str = None) -> dict:
     try:
-        files = gen.generate(name, layout, starter=starter, service_key=key)
+        files = gen.generate(name, layout, starter=starter, service_key=key, fit_cfg=dict(P._fit_cfg))
     except ValueError as e:
         raise HTTPException(400, str(e))
     files["secrets.yaml"] = _secrets(request, None if starter else name)
