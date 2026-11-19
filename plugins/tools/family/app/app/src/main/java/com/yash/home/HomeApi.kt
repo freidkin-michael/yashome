@@ -142,8 +142,14 @@ object HomeApi {
         if (start != null) o.put("start", start)
         return JSONObject(call(req(ctx, "/api/media/open").post(jsonBody(o)).build()))
     }
-    fun mediaCmd(ctx: Context, screen: String, cmd: String) = JSONObject(call(req(ctx,
-        "/api/media/" + android.net.Uri.encode(screen) + "/cmd").post(jsonBody(JSONObject().put("cmd", cmd))).build()))
+    fun mediaCmd(ctx: Context, screen: String, cmd: String, by: Double? = null): JSONObject {
+        val o = JSONObject().put("cmd", cmd)
+        if (by != null) o.put("by", by)
+        return JSONObject(call(req(ctx, "/api/media/" + android.net.Uri.encode(screen) + "/cmd").post(jsonBody(o)).build()))
+    }
+    /** The film the house sent to a screen goes on on another one, from its place. */
+    fun mediaMove(ctx: Context, screen: String, to: String) = JSONObject(call(req(ctx,
+        "/api/media/" + android.net.Uri.encode(screen) + "/move").post(jsonBody(JSONObject().put("to", to))).build()))
 
     /** The words of a refusal: the house's {"detail": ...} when there is one. */
     fun why(e: Exception): String {

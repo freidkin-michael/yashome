@@ -224,4 +224,10 @@
     <string name="media_plays">Plays on %1$s: %2$s</string>
     <string name="media_stopped_at">stopped at %1$s</string>
     <string name="media_continue">Continue</string>
+    <string name="media_nothing_plays">nothing plays</string>
+    <string name="media_back30">-30 s</string>
+    <string name="media_fwd30">+30 s</string>
+    <string name="media_go_on">Go on</string>
+    <string name="media_move">To another screen</string>
+    <string name="media_moved">Moved to %1$s</string>
 </resources>

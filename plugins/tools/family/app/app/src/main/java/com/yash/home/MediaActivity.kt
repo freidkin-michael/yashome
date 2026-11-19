@@ -4,6 +4,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -34,6 +36,14 @@ class MediaActivity : AppCompatActivity() {
     private lateinit var list: LinearLayout
     private var shared = false
     private val muted = Color.parseColor("#8A93A3")
+    private val tick = Handler(Looper.getMainLooper())
+    private var busy = false
+    private val again = object : Runnable {                // what the screens play, every 5 s while this is open
+        override fun run() { if (!busy && !link.hasFocus() && !from.hasFocus()) load(false); tick.postDelayed(this, 5000) }
+    }
+
+    override fun onResume() { super.onResume(); tick.postDelayed(again, 5000) }
+    override fun onPause() { tick.removeCallbacks(again); super.onPause() }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private val prefs get() = getSharedPreferences("media", MODE_PRIVATE)
@@ -108,13 +118,27 @@ class MediaActivity : AppCompatActivity() {
         list.removeAllViews()
         for (s in screens) {
             val now = s.optJSONObject("now")
-            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
-            line.addView(TextView(this).apply {
-                text = s.optString("name") + "\n" + (now?.optString("title") ?: getString(R.string.media_nothing))
-                textSize = 15f }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            if (now != null) for ((cmd, word) in listOf("pause" to R.string.media_pause, "stop" to R.string.media_stop))
-                line.addView(Button(this).apply { text = getString(word); setOnClickListener { command(s.optString("id"), cmd) } })
-            list.addView(line)
+            val st = s.optJSONObject("state")
+            val on = st != null && !st.optBoolean("idle", true)
+            val what = if (on) listOf(st!!.optString("title"), now?.optString("translation_name") ?: "", now?.optString("quality") ?: "")
+                .filter { it.isNotEmpty() && it != "null" }.joinToString(" \u00b7 ") + "\n" + clock(st.optDouble("pos", 0.0)) +
+                " / " + clock(st.optDouble("duration", 0.0))
+                else s.optString("error").let { e -> if (e.isNotEmpty() && e != "null") e else getString(R.string.media_nothing_plays) }
+            list.addView(TextView(this).apply {
+                text = s.optString("name") + "\n" + what; textSize = 15f; setPadding(0, dp(10), 0, dp(4)) })
+            if (!on) continue
+            val id = s.optString("id")
+            val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            fun key(word: Int, act: () -> Unit) = keys.addView(Button(this).apply { text = getString(word); setOnClickListener { act() } },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            key(R.string.media_back30) { command(id, "seek", -30.0) }
+            key(if (st!!.optBoolean("pause")) R.string.media_go_on else R.string.media_pause) { command(id, "pause") }
+            key(R.string.media_fwd30) { command(id, "seek", 30.0) }
+            key(R.string.media_stop) { command(id, "stop") }
+            list.addView(keys)
+            val others = screens.filter { it.optString("id") != id }
+            if (now != null && others.isNotEmpty()) list.addView(Button(this).apply {
+                text = getString(R.string.media_move); setOnClickListener { move(id, others) } })
         }
         val films = recent.filter { it.optString("id").startsWith("http") }.take(8)
         if (films.isNotEmpty()) list.addView(TextView(this).apply {
@@ -161,11 +185,33 @@ class MediaActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun command(id: String, cmd: String) {
+    private fun command(id: String, cmd: String, by: Double? = null) {
+        busy = true
         Thread {
-            val r = try { Result.success(HomeApi.mediaCmd(this, id, cmd)) } catch (e: Exception) { Result.failure(e) }
-            runOnUiThread { r.onFailure { out.text = HomeApi.why(it as Exception) }; if (r.isSuccess) load(false) }
+            val r = try { Result.success(HomeApi.mediaCmd(this, id, cmd, by)) } catch (e: Exception) { Result.failure(e) }
+            runOnUiThread { busy = false; r.onFailure { out.text = HomeApi.why(it as Exception) }; if (r.isSuccess) load(false) }
         }.start()
+    }
+
+    /** The film on this screen goes on on another one (a pick when there are more than one). */
+    private fun move(id: String, others: List<JSONObject>) {
+        val go = { to: JSONObject ->
+            busy = true
+            out.text = getString(R.string.media_sending)
+            Thread {
+                val r = try { Result.success(HomeApi.mediaMove(this, id, to.optString("id"))) } catch (e: Exception) { Result.failure(e) }
+                runOnUiThread {
+                    busy = false
+                    r.onFailure { out.text = HomeApi.why(it as Exception); return@runOnUiThread }
+                    out.text = getString(R.string.media_moved, r.getOrThrow().optString("screen_name"))
+                    prefs.edit().putString("screen", to.optString("id")).apply()
+                    load(false)
+                }
+            }.start()
+        }
+        if (others.size == 1) { go(others[0]); return }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.media_move)
+            .setItems(others.map { it.optString("name") }.toTypedArray()) { _, i -> go(others[i]) }.show()
     }
 
     private fun mouse() {

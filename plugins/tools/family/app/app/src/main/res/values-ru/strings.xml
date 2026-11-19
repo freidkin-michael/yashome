@@ -225,4 +225,10 @@
     <string name="media_plays">Играет на %1$s: %2$s</string>
     <string name="media_stopped_at">остановлен на %1$s</string>
     <string name="media_continue">Продолжить</string>
+    <string name="media_nothing_plays">ничего не играет</string>
+    <string name="media_back30">−30 с</string>
+    <string name="media_fwd30">+30 с</string>
+    <string name="media_go_on">Дальше</string>
+    <string name="media_move">На другой экран</string>
+    <string name="media_moved">Перенесён на %1$s</string>
 </resources>
