@@ -89,6 +89,7 @@ def family_me_log(body: LogBody, request: Request):
     for old in _logs_of(uid)[LOG_KEEP:]:
         (d / old["name"]).unlink(missing_ok=True)
     core.log.info(f"[family] log from {uid}: {len(data)} bytes")
+    _log_came(uid)
     return {"ok": True, "name": f"{ms}.txt"}
 
 

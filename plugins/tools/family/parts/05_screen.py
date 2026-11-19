@@ -5,13 +5,14 @@ class ScreenItem(core.Body):
 
 class ScreenBody(core.Body):
     items: list[ScreenItem]
+    rooms: list[str] | None = Field(default=None, max_length=100)   # the room tabs this phone shows; None = every room (not sent: kept)
 
 
 def _screen_get(uid: str) -> dict:
     d = _load().get(uid)
     if d is None:
         raise HTTPException(404, "unknown phone")
-    return {"uid": uid, "name": d.get("name", uid), "items": d.get("screen", [])}
+    return {"uid": uid, "name": d.get("name", uid), "items": d.get("screen", []), "rooms": d.get("rooms")}
 
 
 def _screen_put(uid: str, body: ScreenBody) -> dict:
@@ -22,9 +23,13 @@ def _screen_put(uid: str, body: ScreenBody) -> dict:
         data = dict(_load())
         if uid not in data:
             raise HTTPException(404, "unknown phone")
-        data[uid] = {**data[uid], "screen": items}
+        entry = {**data[uid], "screen": items}
+        if "rooms" in body.model_fields_set:
+            known = {r["id"] for r in core.get_rooms()}
+            entry["rooms"] = None if body.rooms is None else [r for r in dict.fromkeys(body.rooms) if r in known]
+        data[uid] = entry
         _save(data)
-    return {"uid": uid, "items": items}
+    return {"uid": uid, "items": items, "rooms": entry.get("rooms")}
 
 
 @core.app.get("/api/family/me")
@@ -32,7 +37,7 @@ async def family_me(request: Request):
     uid = _caller(request)
     if uid is None:
         raise HTTPException(404, "not a family phone")
-    return {**_screen_get(uid), "admin": _is_admin(uid)}
+    return {**_screen_get(uid), "admin": _is_admin(uid), "prefs": _prefs_of(_load().get(uid))}
 
 
 @core.app.get("/api/family/me/ui")
@@ -41,7 +46,8 @@ def family_me_ui(request: Request, lang: str = ""):
     uid = _caller(request)
     if uid is None:
         raise HTTPException(404, "not a family phone")
-    return _ui.screen(_rights(uid), _screen_get(uid).get("items") or [], lang)
+    s = _screen_get(uid)
+    return _ui.screen(_rights(uid), s.get("items") or [], lang, s.get("rooms"))
 
 
 @core.app.get("/api/family/me/app")

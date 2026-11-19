@@ -1575,3 +1575,90 @@ def test_names_and_call_answers_in_words():
           " callText('Kid', 'sent'), callText('Kid', 'reached'), callText('Kid', 'none')]))")
     out = subprocess.run([node, "-"], input=js, capture_output=True, text=True, timeout=20)
     assert json.loads(out.stdout) == ["Kid phone", "kid", "", "Anna", "Calling Kid", "The call reached Kid", "No sign from Kid yet"], out.stderr
+
+
+def test_home_is_the_phone_s_own_items_else_the_house_favourites_and_no_favourites_tab(phones, monkeypatch):
+    """Home (tab my) shows what the dashboard chose for the phone; nothing chosen: the house favourites in their order."""
+    c = TestClient(core.app)
+    seen, ctl = phones["seen"], phones["ctl"]
+    monkeypatch.setattr(core, "favorites", [{"device": ctl, "code": "", "alias": "Fav one"}, {"device": phones["hidden"], "code": ""}])
+    kid = c.get("/api/family/me/ui", headers=_phone(PHONE)).json()
+    home = kid["tabs"][0]
+    assert home["id"] == "my" and home.get("from") == "favourites" and [x["id"] for x in home["cards"]] == [ctl], home   # its rights still
+    assert home["cards"][0]["title"] == "Fav one" and "my" not in home["cards"][0]
+    assert "fav" not in [t["id"] for t in kid["tabs"]]
+    assert c.get("/api/family/me/ui?lang=ru", headers=_phone(PHONE)).json()["tabs"][0]["title"] == "Главная"     # i18n
+    assert c.put("/api/family/kid/screen", headers=HOUSE, json={"items": [{"dev": seen, "code": ""}]}).status_code == 200
+    home = c.get("/api/family/me/ui", headers=_phone(PHONE)).json()["tabs"][0]
+    assert "from" not in home and [x["id"] for x in home["cards"]] == [seen] and home["cards"][0]["my"] == {"dev": seen, "code": ""}
+
+
+def test_the_phone_s_rooms_are_chosen_in_the_dashboard_and_the_phone_s_own_put_keeps_them(phones, monkeypatch):
+    monkeypatch.setattr(core, "_save_settings", lambda: None)
+    seen, ctl = phones["seen"], phones["ctl"]
+    old = [dict(r) for r in core._rooms]
+    core._rooms.extend([{"id": "rm_a", "name": "A", "devices": [seen]}, {"id": "rm_b", "name": "B", "devices": [ctl]}, {"id": "rm_c", "name": "C", "devices": []}])
+    try:
+        c = TestClient(core.app)
+        tabs = lambda: [t["id"] for t in c.get("/api/family/me/ui", headers=_phone(PHONE)).json()["tabs"] if t["id"].startswith("room:rm_")]
+        assert tabs() == ["room:rm_a", "room:rm_b"]                                            # none chosen: every room it sees
+        r = c.put("/api/family/kid/screen", headers=HOUSE, json={"items": [], "rooms": ["rm_b", "nope", "rm_b"]}).json()
+        assert r["rooms"] == ["rm_b"] and tabs() == ["room:rm_b"]                               # an unknown room and a twin go
+        assert c.get("/api/family/kid/screen", headers=HOUSE).json()["rooms"] == ["rm_b"]
+        assert c.put("/api/family/me/screen", headers=_phone(PHONE), json={"items": []}).json()["rooms"] == ["rm_b"]   # the app's own PUT keeps them
+        assert c.put("/api/family/kid/screen", headers=HOUSE, json={"items": [], "rooms": None}).json()["rooms"] is None and len(tabs()) == 2
+        opt = c.get("/api/family/kid/screen/options", headers=HOUSE).json()
+        assert {d["dev"] for d in opt["devices"]} == {seen, ctl} and [r["id"] for r in opt["rooms"] if r["id"].startswith("rm_")] == ["rm_a", "rm_b"]
+        assert next(d for d in opt["devices"] if d["dev"] == seen)["room"] == "A"
+        assert c.get("/api/family/kid/screen/options", headers=_phone(FULL)).status_code == 403
+        assert c.get("/api/family/nobody/screen/options", headers=HOUSE).status_code == 404
+    finally:
+        core._rooms[:] = old
+
+
+def test_options_offer_a_whole_card_its_channels_and_one_remote():
+    ui = sys.modules["yashome_plugins.family._ui"]
+    d = {"id": "o_tv", "name": "TV", "category": "tv", "controls": [{"kind": "switch", "code": "power", "label": "Power"},
+         {"kind": "ir_press", "code": "ir_ok", "label": "OK", "part": "ir"}, {"kind": "ir_press", "code": "ir_up", "label": "Up", "part": "ir"}]}
+    old = dict(core.DEVICES)
+    core.DEVICES.clear(); core.DEVICES["o_tv"] = d
+    try:
+        dev = ui.options(None, "en")["devices"][0]
+        assert dev["dev"] == "o_tv" and [i["code"] for i in dev["items"]] == ["power", "*ir"]
+    finally:
+        core.DEVICES.clear(); core.DEVICES.update(old)
+
+
+def test_phone_settings_are_set_by_the_dashboard_sent_to_the_phone_and_read_by_it(phones, monkeypatch):
+    c = TestClient(core.app)
+    sent, calls = [], []
+    monkeypatch.setattr(me, "_send_live", lambda uid, cmd: sent.append((uid, cmd)) or uid == "adult")
+    monkeypatch.setattr(me, "_bridge", lambda m, p, b=None, **kw: calls.append((m, p, b)) or ([{"uid": "kid"}] if p == "/list" else {}))
+    me_ = lambda h: c.get("/api/family/me", headers=h).json()["prefs"]
+    assert me_(_phone(PHONE)) == {"beacons": False, "debug": False, "lang": "", "log_wanted": False}
+    r = c.put("/api/family/kid/prefs", headers=HOUSE, json={"beacons": True, "lang": "ru"}).json()
+    assert r["beacons"] is True and r["lang"] == "ru" and r["debug"] is False and r["now"] is False
+    assert sent[-1] == ("kid", {"cmd": "prefs", "beacons": True, "debug": False, "lang": "ru"})
+    assert me._pending_cmds["kid"] == [sent[-1][1]] and ("POST", "/tickle", {"uid": "kid", "priority": "normal"}) in calls
+    c.put("/api/family/kid/prefs", headers=HOUSE, json={"debug": True})
+    assert [x["cmd"] for x in me._pending_cmds["kid"]] == ["prefs"] and me._pending_cmds["kid"][0]["debug"] is True   # one of its kind waits
+    assert me_(_phone(PHONE))["beacons"] is True and me_(_phone(PHONE))["lang"] == "ru"
+    assert c.put("/api/family/adult/prefs", headers=HOUSE, json={"debug": True}).json()["now"] is True            # live: no queue
+    assert "adult" not in me._pending_cmds
+    assert c.put("/api/family/kid/prefs", headers=HOUSE, json={"lang": "xx"}).status_code == 400
+    assert c.put("/api/family/kid/prefs", headers=_phone(FULL), json={"debug": True}).status_code == 403
+    assert c.put("/api/family/nobody/prefs", headers=HOUSE, json={"debug": True}).status_code == 404
+    listed = {p["uid"]: p for p in c.get("/api/family", headers=HOUSE).json()}
+    assert listed["kid"]["prefs"]["beacons"] is True
+
+
+def test_the_dashboard_asks_for_the_log_and_the_flag_stays_until_it_comes(phones, logs_dir, monkeypatch):
+    c = TestClient(core.app)
+    monkeypatch.setattr(me, "_send_live", lambda uid, cmd: False)
+    monkeypatch.setattr(me, "_bridge", lambda m, p, b=None, **kw: {})
+    assert c.post("/api/family/kid/logrequest", headers=HOUSE).json() == {"now": False}
+    assert me._pending_cmds["kid"] == [{"cmd": "log"}]
+    assert c.get("/api/family/me", headers=_phone(PHONE)).json()["prefs"]["log_wanted"] is True
+    assert c.post("/api/family/kid/logrequest", headers=_phone(FULL)).status_code == 403
+    assert c.post("/api/family/me/log", headers=_phone(PHONE), json={"text": "the log"}).status_code == 200
+    assert c.get("/api/family/me", headers=_phone(PHONE)).json()["prefs"]["log_wanted"] is False

@@ -61,6 +61,7 @@ function openPhone(uid){
       <div class="bindcaption">${info}</div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
       ${p.state==='active' ? `<button data-rights>${i18n('Rights')}</button>
+      ${p.server ? `<button data-screen>${i18n('Screen...')}</button>` : ''}
       ${p.server ? `<button data-repair${p.old_app ? ' class="primary"' : ''}>${i18n('New QR')}</button>` : ''}
       ${p.update ? `<button data-update>${i18n('Update app')}</button>` : ''}
       <button data-ring>${i18n('Ring')}</button>
@@ -70,12 +71,15 @@ function openPhone(uid){
       ${p.server ? `<div class="row" style="margin-top:12px"><span class="rlabel">${esc(i18n('Also at home when'))}<br><span class="bindcaption">${
         esc(i18n('its Wi-Fi presence device says so (a phone of the cloud has no live link)'))}</span></span>
         <select data-presence><option value="">${esc(i18n('no device'))}</option></select></div>` : ''}
+      ${p.server && p.prefs ? prefsHtml(p.prefs) : ''}
       <div data-logs class="bindcaption" style="margin-top:12px"></div>
       ${more ? `<details style="margin-top:12px"><summary>${esc(i18n('Advanced'))}</summary><div class="bindcaption">${more}</div></details>` : ''}
     </section></div>`, MID + 'phone');
   const md = document.getElementById('md');
   const on = (sel, fn) => { const b = md.querySelector(sel); if(b) b.onclick = () => fn(b); };
   on('[data-rights]', () => openRights(uid));
+  on('[data-screen]', () => openScreen(uid));
+  wirePrefs(md, p);
   on('[data-rename]', () => renamePhone(uid));
   showLogs(md.querySelector('[data-logs]'), p);
   const sel = md.querySelector('[data-presence]');
@@ -100,6 +104,110 @@ function openPhone(uid){
     if(confirm(i18n('Delete this phone? Its token, its widgets and the rules that ring it go; it can be paired again.') + '\n' + (p.name || uid)))
       act('/api/family/revoke', uid, b).then(() => Home.closeModal());
   });
+}
+
+// The app's settings that the house keeps for the phone: each acts at once, the app applies it when it hears of it
+const APP_LANGS = [['', "The phone's own"], ['en', 'English'], ['ru', 'Russian']];
+function prefsHtml(pr){
+  const sw = (k, label, hint) => `<div class="row"><span class="rlabel">${esc(i18n(label))}<br><span class="bindcaption">${esc(i18n(hint))}</span></span>
+      <label class="sw"><input type="checkbox" data-pref="${k}"${pr[k] ? ' checked' : ''}> <span>${esc(i18n('On'))}</span></label></div>`;
+  return `<details data-prefs style="margin-top:12px"><summary>${esc(i18n('The app on this phone'))}</summary>
+    ${sw('beacons', 'Room finding', 'The phone hears the house beacons and says which room it is in; Android asks once for the permission.')}
+    ${sw('debug', 'Debug log', 'The app keeps a detailed log of what it does.')}
+    <div class="row"><span class="rlabel">${esc(i18n('Language of the app'))}</span><select data-pref="lang">${APP_LANGS.map(([v, t]) =>
+      `<option value="${v}"${pr.lang === v ? ' selected' : ''}>${esc(i18n(t))}</option>`).join('')}</select></div>
+    <div class="row"><span class="rlabel">${esc(i18n('Its log'))}<br><span class="bindcaption" data-logwait>${pr.log_wanted ? esc(i18n('Asked: the phone sends it when it is reachable.')) : ''}</span></span>
+      <button class="dlg-btn" data-logreq>${esc(i18n('Request the log'))}</button></div></details>`;
+}
+function wirePrefs(md, p){
+  const uid = p.uid, said = now => Home.toast(i18n(now ? 'Saved: the phone has it' : 'Saved: the phone gets it when it is reachable'));
+  md.querySelectorAll('[data-pref]').forEach(e => e.onchange = async () => {
+    const v = e.type === 'checkbox' ? e.checked : e.value;
+    try { const r = await Home.api(`/api/family/${encodeURIComponent(uid)}/prefs`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({[e.dataset.pref]: v})}); p.prefs = r; said(r.now); }
+    catch(err){ Home.toast(err.message || String(err)); if(e.type === 'checkbox') e.checked = !v; else e.value = p.prefs[e.dataset.pref]; }
+  });
+  const b = md.querySelector('[data-logreq]');
+  if(b) b.onclick = async () => {
+    b.disabled = true;
+    try { const r = await Home.api(`/api/family/${encodeURIComponent(uid)}/logrequest`, {method: 'POST'});
+          md.querySelector('[data-logwait]').textContent = i18n(r.now ? 'Asked: it comes in a moment (Logs below).' : 'Asked: the phone sends it when it is reachable.'); }
+    catch(err){ Home.toast(err.message || String(err)); }
+    finally { b.disabled = false; }
+  };
+}
+
+// The app's Home and rooms for one phone: its items in order (add, move, remove), the rooms it shows. Apply saves.
+async function openScreen(uid){
+  let opt, cur;
+  try { [opt, cur] = await Promise.all([Home.api(`/api/family/${encodeURIComponent(uid)}/screen/options`),
+                                        Home.api(`/api/family/${encodeURIComponent(uid)}/screen`)]); }
+  catch(e){ Home.toast(e.message || String(e)); return; }
+  const devOf = id => opt.devices.find(d => d.dev === id);
+  const nameOf = it => { const d = devOf(it.dev); if(!d) return it.dev;
+    const c = it.code ? d.items.find(x => x.code === it.code) : null;
+    return d.name + ' \u00b7 ' + (it.code ? (c ? c.label : it.code) : i18n('whole card')); };
+  let items = (cur.items || []).filter(it => devOf(it.dev)).map(it => ({dev: it.dev, code: it.code || ''}));
+  let rooms = Array.isArray(cur.rooms) ? cur.rooms.filter(r => opt.rooms.some(x => x.id === r)) : null;
+  let q = '';
+  Home.openModal(`
+    <div class="head"><button class="closebtn" onclick="Home.closeModal()">\u00d7</button>
+      <h2>${esc(i18n('Screen of {0}', cur.name || uid))}</h2>
+      <div class="sub">${esc(i18n('What the Yash! app shows on its Main screen, and which rooms. Nothing chosen: the house favourites.'))}</div></div>
+    <div class="body">
+      <section><h3>${esc(i18n('Main screen'))}</h3><div data-sc="list"></div></section>
+      <section><h3>${esc(i18n('Add'))}</h3>
+        <input type="search" data-sc="find" placeholder="${esc(i18n('Search devices'))}" style="width:100%;margin:4px 0 8px">
+        <div data-sc="pick"></div></section>
+      <section><h3>${esc(i18n('Rooms on the phone'))}</h3>
+        <div class="row"><span class="rlabel">${esc(i18n('Every room'))}</span><label class="sw"><input type="checkbox" data-sc="all"${rooms ? '' : ' checked'}> <span>${esc(i18n('On'))}</span></label></div>
+        <div data-sc="rooms"></div></section>
+    </div>`, MID + 'screen');
+  const md = document.getElementById('md'), box = k => md.querySelector(`[data-sc="${k}"]`);
+  const same = (a, b) => a.dev === b.dev && a.code === b.code;
+  const drawList = () => {
+    box('list').innerHTML = items.length ? items.map((it, i) => `<div class="row sc-item" draggable="true" data-i="${i}">
+        <span class="rlabel">${esc(nameOf(it))}</span>
+        <button class="dlg-btn" data-up="${i}" title="${esc(i18n('Up'))}" aria-label="${esc(i18n('Up'))}"${i ? '' : ' disabled'}>\u2191</button>
+        <button class="dlg-btn" data-down="${i}" title="${esc(i18n('Down'))}" aria-label="${esc(i18n('Down'))}"${i < items.length - 1 ? '' : ' disabled'}>\u2193</button>
+        ${Home.btnDelete(i18n('Remove from the screen'), {'data-del': i})}</div>`).join('')
+      : `<div class="bindcaption">${esc(i18n('Nothing chosen: the app shows the house favourites here.'))}</div>`;
+    const move = (i, j) => { if(j < 0 || j >= items.length) return; const [x] = items.splice(i, 1); items.splice(j, 0, x); drawList(); drawPick(); };
+    box('list').querySelectorAll('[data-up]').forEach(b => b.onclick = () => move(+b.dataset.up, +b.dataset.up - 1));
+    box('list').querySelectorAll('[data-down]').forEach(b => b.onclick = () => move(+b.dataset.down, +b.dataset.down + 1));
+    box('list').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { items.splice(+b.dataset.del, 1); drawList(); drawPick(); });
+    box('list').querySelectorAll('.sc-item').forEach(r => {
+      r.ondragstart = e => { e.dataTransfer.setData('text/plain', r.dataset.i); };
+      r.ondragover = e => e.preventDefault();
+      r.ondrop = e => { e.preventDefault(); move(+e.dataTransfer.getData('text/plain'), +r.dataset.i); };
+    });
+  };
+  const drawPick = () => {
+    const f = q.trim().toLowerCase();
+    const devs = opt.devices.filter(d => !f || (d.name + ' ' + d.room).toLowerCase().includes(f));
+    const groups = [...new Set(devs.map(d => d.room))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
+    const chip = (d, code, label) => { const on = items.some(it => same(it, {dev: d.dev, code}));
+      return `<button class="dlg-btn" data-add="${esc(d.dev)}" data-code="${esc(code)}"${on ? ' disabled' : ''}>${on ? Home.icon('check', 13) + ' ' : '+ '}${esc(label)}</button>`; };
+    box('pick').innerHTML = groups.map(g => `<h4 style="margin:10px 0 4px">${esc(g || i18n('No room'))}</h4>` + devs.filter(d => d.room === g).map(d =>
+      `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="rlabel">${esc(d.name)}</span>${chip(d, '', i18n('whole card'))}${
+        d.items.map(c => chip(d, c.code, c.label)).join('')}</div>`).join('')).join('') || `<div class="bindcaption">${esc(i18n('nothing found'))}</div>`;
+    box('pick').querySelectorAll('[data-add]').forEach(b => b.onclick = () => { items.push({dev: b.dataset.add, code: b.dataset.code}); drawList(); drawPick(); });
+  };
+  const drawRooms = () => {
+    box('all').checked = !rooms;
+    box('rooms').innerHTML = opt.rooms.map(r => `<label class="row" style="cursor:pointer"><span class="rlabel">${esc(r.name)}</span>
+      <input type="checkbox" data-room="${esc(r.id)}"${!rooms || rooms.includes(r.id) ? ' checked' : ''}${rooms ? '' : ' disabled'}></label>`).join('');
+    box('rooms').querySelectorAll('[data-room]').forEach(c => c.onchange = () => {
+      rooms = opt.rooms.map(r => r.id).filter(id => id === c.dataset.room ? c.checked : rooms.includes(id)); });
+  };
+  box('all').onchange = () => { rooms = box('all').checked ? null : opt.rooms.map(r => r.id); drawRooms(); };
+  box('find').oninput = () => { q = box('find').value; drawPick(); };
+  drawList(); drawPick(); drawRooms();
+  Home.form({read: () => [items, rooms], save: async () => {
+    const r = await Home.api(`/api/family/${encodeURIComponent(uid)}/screen`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({items, rooms})});
+    items = r.items.map(it => ({dev: it.dev, code: it.code || ''})); rooms = r.rooms; drawList(); drawPick(); drawRooms();
+  }});
 }
 
 // The logs the phone sent (the app's Settings -> Send log): their times, each opens its text
@@ -480,6 +588,10 @@ HomePlugins.register({
     {id: 'family.srvsave', screen: 'settings:family/app', sel: '#fam-srv-save', title: 'Save', text: 'The next pairing QR holds the new address; phones paired before keep theirs until a New QR.'},
     {id: 'family.rename', screen: 'family-phone', screenName: 'Family phone', sel: '[data-rename]', title: 'Rename', text: 'Changes the name people see; the phone stays connected.'},
     {id: 'family.rights', screen: 'family-phone', screenName: 'Family phone', sel: '[data-rights]', title: 'Rights', text: 'What this phone sees and may switch.'},
+    {id: 'family.screen', screen: 'family-phone', screenName: 'Family phone', sel: '[data-screen]', title: 'Screen...', text: 'What the Yash! app shows on its Main screen and which rooms it has; set here, not on the phone.'},
+    {id: 'family.prefs', screen: 'family-phone', screenName: 'Family phone', sel: '[data-prefs] > summary', title: 'The app on this phone', text: 'Room finding, its debug log, its language and asking for its log: set here, the phone takes them when it is reachable.'},
+    {id: 'family.scadd', screen: 'family-screen', screenName: 'Screen of a phone', sel: '[data-sc="pick"]', title: 'Add', text: 'A whole card, one of its channels or its remote goes to the end of the Main screen.'},
+    {id: 'family.scrooms', screen: 'family-screen', screenName: 'Screen of a phone', sel: '[data-sc="all"]', at: 'label', title: 'Rooms on the phone', text: 'On: every room it may see is a tab in the app. Off: only the ticked rooms.'},
     {id: 'family.repair', screen: 'family-phone', screenName: 'Family phone', sel: '[data-repair]', title: 'New QR', text: 'Pairs this phone again: its current link stops at once; its rights stay.'},
     {id: 'family.update', screen: 'family-phone', screenName: 'Family phone', sel: '[data-update]', title: 'Update app', text: 'Tells the phone to install the newer app.'},
     {id: 'family.ring', screen: 'family-phone', screenName: 'Family phone', sel: '[data-ring]', title: 'Ring', text: 'Rings the phone now, to find it.'},

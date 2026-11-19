@@ -19,6 +19,7 @@ async def family_list(request: Request):
         p["app"] = _versions.get(p["uid"])
         p["update"] = _needs_update(p["uid"], meta)
         p["presence"] = (d or {}).get("presence") or ""
+        p["prefs"] = _prefs_of(d) if d is not None else None
         p["near"] = _near_now(p["uid"], now)
         r = (d or {}).get("rights")
         p["admin"], p["full"] = d is not None and r is None and d.get("admin") is True, d is not None and r is None

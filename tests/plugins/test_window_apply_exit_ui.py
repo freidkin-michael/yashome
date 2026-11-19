@@ -42,7 +42,8 @@ INVENTORY = {
                                   ("__voice_rec__", "c", "recording samples")],
     "plugins/tools/family/ui.js": [("__family__phone", "b", "a phone: its actions and presence pick act at once"),
                                    ("__family__log", "b", "a log"), ("__family__qr", "b", "a QR"),
-                                   ("__family__rights", "a", "a phone's rights: Save")],
+                                   ("__family__rights", "a", "a phone's rights: Save"),
+                                   ("__family__screen", "a", "the app's Main screen and rooms of a phone")],
     "plugins/devices/switchbot/ui.js": [("__switchbot__", "b", "add / delete a lock at once")],
     "plugins/devices/panels/ui.js": [("__panels_pair_kind__", "b", "which kind of panel"), ("__panels_esp__", "c", "first firmware"),
                                      ("__panels_pair__", "c", "bind a tablet by its code")],
@@ -54,7 +55,7 @@ NOT_OPENED = {"__add_device__": "the connect plug-in's window replaces the Add m
               "__ir_remote__": "no learned remote in the house", "__ir_appliance__": "no IR tile in the house",
               "__player_film__": "no film source", "__history__": "opened from its page only", "__voice_rec__": "no microphone",
               "__family__phone": "no paired phone", "__family__log": "no paired phone", "__family__qr": "no Firebase or pairing here",
-              "__family__rights": "no paired phone: test_a_plugin_form covers Home.form", "radar-cal": "test_radar_ui covers it",
+              "__family__rights": "no paired phone: test_a_plugin_form covers Home.form", "__family__screen": "no paired phone: test_family_screen_ui covers it", "radar-cal": "test_radar_ui covers it",
               "__panels_pair__": "test_panels covers its pairing", "__room_sensors__": "the room has no sensor",
               "__fav_editor__": "opened by a long press: test_favourite_editor"}
 OPEN = {

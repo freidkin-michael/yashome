@@ -105,6 +105,18 @@ An administrator's phone is the antenna for writing an NTAG 424 DNA door card (p
 starts in the app only ("Write a card" in its Settings, shown to administrators only), and the phone that starts it carries it:
 it relays the card's commands; no other phone is told and the keys never leave the house.
 
+## The app's screen and settings, from the dashboard
+
+Family -> a phone -> Screen... sets what the app shows: its Main screen (whole cards, single channels or a remote, in order;
+nothing chosen = the house favourites) and the rooms it has as tabs (every room it may see, or the ticked ones). Apply saves
+(`PUT /api/family/{uid}/screen` with `items` and `rooms`; `GET .../screen/options` lists what the phone may show, by its rights).
+The app's own edit (`PUT /api/family/me/screen`, items only) keeps the rooms. There is no separate Favourites tab in the app.
+
+Under "The app on this phone" the dashboard sets room finding by beacons, the debug log and the app's language
+(`PUT /api/family/{uid}/prefs`), and asks for the log (`POST /api/family/{uid}/logrequest`). Each goes down the phone's live
+link as `{cmd: "prefs", ...}` / `{cmd: "log"}`, else waits for its next pull (the phone is tickled); `GET /api/family/me`
+carries `prefs` (with `log_wanted` until a log arrives), so a phone that was away takes them at its next start.
+
 ## Widgets on the phone
 
 The Yash! app has one home-screen widget, Channel (1x1): a switch, a lock, a dimmer (top third
