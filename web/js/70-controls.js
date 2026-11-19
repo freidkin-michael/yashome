@@ -87,7 +87,7 @@ function askText(message, initial, placeholder){
     ov.querySelector('[data-ask="ok"]').onclick = () => done(inp.value);
     ov.querySelector('[data-ask="cancel"]').onclick = () => done(null);
     ov.onclick = e => { if(e.target === ov) done(null); };
-    inp.onkeydown = e => { if(e.key === 'Enter') done(inp.value); else if(e.key === 'Escape') done(null); };
+    inp.onkeydown = e => { if(e.key === 'Enter') done(inp.value); else if(e.key === 'Escape'){ e.preventDefault(); done(null); } };
     document.body.appendChild(ov);
     inp.focus(); if(window.matchMedia('(pointer:fine)').matches) inp.select();   // a phone: no selection handles
   });
@@ -155,7 +155,6 @@ function openFavEditor(f){
   const switchDevs = DEVICES.filter(dev => (dev.controls||[]).some(c => c.kind==='switch'));
   md.innerHTML = `
     <div class="head">
-      <button class="closebtn" onclick="closeModal()">\u00d7</button>
       <h2>${i18n('Edit favourites')}</h2>
       <div class="sub">${i18n('Name + source (switch / channel)')}</div>
     </div>
@@ -163,8 +162,6 @@ function openFavEditor(f){
       <section style="display:flex;gap:10px;justify-content:space-between;align-items:center;
                       padding-top:0;border-top:0">
         ${iconBtn('trash', i18n('Remove from favourites'), {id: 'fav-edit-delete', class: 'delbtn guestok'})}
-        <button id="fav-edit-cancel" class="dlg-btn">${i18n('Cancel')}</button>
-        <button id="fav-edit-save"   class="dlg-btn primary">${i18n('Save')}</button>
       </section>
       <section>
         <h3>${i18n('Name')}</h3>
@@ -213,13 +210,13 @@ function openFavEditor(f){
       selected = {device: dev, code};
     };
   });
-  md.querySelector('#fav-edit-cancel').onclick = ()=> closeModal();
   md.querySelector('#fav-edit-delete').onclick = async ()=>{
     if(!confirm(i18n('Remove from favourites?'))) return;
     await removeFav(f);
     closeModal();
   };
-  md.querySelector('#fav-edit-save').onclick = async ()=>{
+  // the favourite as saved: after Apply the window edits the saved one
+  modalForm({read: () => [md.querySelector('#fav-edit-alias').value.trim() || f.alias, selected.device, selected.code], save: async ()=>{
     const newAlias = md.querySelector('#fav-edit-alias').value.trim() || f.alias;
     const sourceChanged = (selected.device !== f.device || selected.code !== f.code);
     try{
@@ -245,10 +242,10 @@ function openFavEditor(f){
       } else if(newAlias !== f.alias){
         await renameFav(f, newAlias);
       }
-      closeModal();
+      f = FAVORITES.find(x => x.device === selected.device && x.code === selected.code) || Object.assign(f, {alias: newAlias});
       renderTabs(); render();
-    }catch(e){ alert(i18n('Error: ')+e.message); }
-  };
+    }catch(e){ throw {say: i18n('Error: ')+e.message}; }
+  }});
 }
 
 function openPicker(){

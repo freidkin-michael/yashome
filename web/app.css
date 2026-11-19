@@ -531,13 +531,21 @@
   }
   .backdrop.show{display:flex}
   @keyframes fade{from{opacity:0}to{opacity:1}}
-  body.nocross #md .closebtn{display:none!important}
   #md .closebtn{width:auto;height:36px;padding:0 16px;border-radius:18px;font-size:14px;font-weight:600;top:14px;right:16px}
-  #md .closebtn.mxauto{z-index:2}
+  /* the top of every window (frameDialog): Apply when it edits something, Exit; on a phone a row of their own above the title */
+  .modal .head.framed{padding-right:22px}
+  .modal .head.framed > h2{display:flow-root;overflow-wrap:anywhere}   /* the title beside the buttons, never under them */
+  #md .mbtns{float:right;display:flex;gap:8px;margin:-6px -6px 8px 12px;position:relative;z-index:2}
+  #md .mbtns .closebtn{position:static}
+  #md .mbtns .dlg-btn{min-height:36px;height:36px;padding:0 16px;border-radius:18px;font-size:14px}
+  #md .mbtns .applybtn:disabled{opacity:.45;cursor:default}
+  #md .mfmsg{clear:both;color:var(--bad);font-size:13px;margin:2px 0 6px;overflow-wrap:anywhere}
+  #md .mfmsg[hidden]{display:none}
+  @media (max-width:520px){ #md .mbtns{float:none;justify-content:flex-end;margin:-8px -6px 10px 0} }
   #md > .mtop{flex:none!important;overflow:visible!important;display:flex;justify-content:flex-end;padding:12px 16px 0;position:sticky;top:0;background:var(--card);z-index:2}
   #md > .mtop::after{display:none!important}
+  #md > .mtop{flex-wrap:wrap} #md > .mtop .mbtns{float:none;margin:0} #md > .mtop .mfmsg{flex-basis:100%}
   #md > .mtop .closebtn{position:static}
-  body.nocross #md > .mtop{display:none}
   .modal details.rare > summary{cursor:pointer;font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px;font-weight:600;min-height:32px;display:flex;align-items:center}
   .modal details.rare[open] > summary{margin-bottom:8px}
   .kinds .kindsel{flex:none;max-width:100%;min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--txt);font:inherit;font-size:14px;padding:0 14px}
@@ -559,9 +567,10 @@
   }
   @keyframes up{from{transform:translateY(20px);opacity:.5}to{transform:none;opacity:1}}
   .modal h2{margin:0 0 6px;font-size:24px;font-weight:650;letter-spacing:-.3px}
-  /* every dialog: Close at the top (no corner x), a footer with the primary button at the bottom right (frameDialog), as wide as its content */
-  #md .okbtn, #md [data-x="close"], #md [data-w="close"], #md [data-a="close"]{display:none!important}
-  #md .mfoot .mfdup{display:none!important}   /* an own footer's Close / Cancel: the top Close does the same */
+  /* every dialog: Apply / Exit at the top (no corner x), a footer only for a step flow's own buttons (frameDialog), as wide as its content */
+  #md [data-x="close"], #md [data-w="close"], #md [data-a="close"]{display:none!important}   /* a window's own close: Exit at the top does it */
+  #md .mfoot .mfdup{display:none!important}   /* an own footer's Close / Cancel: Exit at the top does the same */
+  #md .mfoot.mfempty{display:none}             /* a step that has no button of its own: no footer */
   /* a plug-in's dialog puts its content straight into the frame: that content scrolls, the footer stays in sight */
   #md > :not(.head):not(.body):not(.mfoot){flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
   #md > :not(.head):not(.body):not(.mfoot)::after{content:"";display:block;height:14px}   /* the last control clears the footer line */
@@ -654,9 +663,6 @@
             border-radius:50%;background:var(--card2);border:1px solid var(--line);
             color:var(--txt);font-size:22px;cursor:pointer;line-height:1;
             display:flex;align-items:center;justify-content:center}
-  .okbtn{position:absolute;top:12px;right:66px;height:44px;padding:0 18px;border-radius:20px;background:var(--accent-fill);border:1px solid var(--accent-fill);color:#fff;font-weight:600;font-size:15px;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center}
-  .okbtn:disabled{opacity:.5;cursor:default}
-  .okbtn[hidden]{display:none}
 
   /* Dialog action buttons -- all the same size */
   .dlg-btn:disabled{opacity:.45;cursor:default}
@@ -668,6 +674,7 @@
   .addbtn{display:block;width:100%;background:var(--accent-fill);border:0;
           color:#fff;border-radius:10px;padding:12px;font:inherit;font-size:15px;
           font-weight:600;cursor:pointer;margin-top:10px}
+  .addbtn[hidden]{display:none}
   .addbtn:active{filter:brightness(.9)}
 
   .skeleton{color:var(--dim);text-align:center;padding:40px 0}

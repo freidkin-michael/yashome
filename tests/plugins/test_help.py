@@ -138,7 +138,7 @@ def test_every_control_of_the_device_window_has_an_entry():
     ids |= set(re.findall(r"iconBtn\(.*?\{id: '(m_[a-z_]+)'", modal))     # an icon button the core's helper draws
     acts = set(re.findall(r'data-act="([a-z_]+)"', modal))
     heads = set(re.findall(r'data-h="([a-z]+)"', modal))
-    assert {"m_ren_dev", "m_room", "m_fav", "m_modal_ok"} <= ids and {"toggle", "bright"} <= acts and "rules" in heads
+    assert {"m_ren_dev", "m_room", "m_fav"} <= ids and "m_modal_ok" not in ids and {"toggle", "bright"} <= acts and "rules" in heads
     sels = _sels()
     assert not sorted(i for i in ids if "#" + i not in sels)
     acts -= {"set_bool", "set_enum", "set_int"}                       # the device's own settings: one entry for the section

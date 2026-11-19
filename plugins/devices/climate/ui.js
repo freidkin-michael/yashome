@@ -134,7 +134,7 @@
         `<option value="${E(s.id)}"${s.id === d.room_temp_from ? ' selected' : ''}>${E(showName(s.name))}</option>`)).join('');
       return `<h3>${E(i18n('Climate'))}</h3><div class="acpanel" data-ac="panel"></div>
         <div class="aclbl" style="margin-top:14px">${E(i18n('Room temperature from'))}</div>
-        <div class="row"><select data-ac="src" style="flex:1;min-width:0;background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 8px;font:inherit">${opts}</select>
+        <div class="row"><select data-ac="src" data-later style="flex:1;min-width:0;background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 8px;font:inherit">${opts}</select>
           <span class="rval" style="margin-left:8px"><b data-ac="room">\u2014</b>${DEG}</span></div>
         <div class="bindcaption" data-ac="note" style="min-height:0"></div>`;
     },
@@ -145,13 +145,15 @@
       optionRows(d, panel);
       const src = box.querySelector('[data-ac="src"]'), note = box.querySelector('[data-ac="note"]');
       roomOption(src.querySelector('option[value="room"]'), d);
-      src.onchange = () => { note.textContent = i18n('there are unsaved changes \u2014 press OK'); note.style.color = 'var(--dim)'; };
+      src.onchange = () => { note.textContent = i18n('there are unsaved changes \u2014 press Apply'); note.style.color = 'var(--dim)'; };
       later(async () => {
         const want = src.value || null;
-        if((d.room_temp_from || null) === want) return;
-        await Home.api(`/api/devices/${encodeURIComponent(d.id)}/room-temp-from`,
-          {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({source: src.value})});
-        d.room_temp_from = want || undefined;
+        if((d.room_temp_from || null) !== want){
+          await Home.api(`/api/devices/${encodeURIComponent(d.id)}/room-temp-from`,
+            {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({source: src.value})});
+          d.room_temp_from = want || undefined;
+        }
+        note.textContent = '';                                           // saved: the window stays open
       });
     },
     update(box, d, st){
@@ -176,7 +178,7 @@
       {id: 'acwin.fan', screen: 'climate', screenName: 'AC window', sel: '#md .acbtn[data-code="fan"]', title: 'Fan', text: 'How hard the AC blows; the lit button is its speed now.'},
       {id: 'acwin.mode', screen: 'climate', screenName: 'AC window', sel: '#md .acbtn[data-code="mode"]', title: 'Mode', text: 'Cool, heat, dry, fan only and what else the AC has; the lit button is its mode now.'},
       {id: 'acwin.src', screen: 'climate', screenName: 'AC window', sel: '#md [data-ac="src"]', title: 'Room temperature from',
-       text: 'A thermometer of the house: its reading is shown as "in the room" on the card. Saved with OK; none: no reading.'},
+       text: 'A thermometer of the house: its reading is shown as "in the room" on the card. Saved with Apply; none: no reading.'},
     ],
   });
 })();

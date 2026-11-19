@@ -373,8 +373,9 @@ HomePlugins.register({
   the device modal unless `render` sets its own `onclick`); `update` is called on every state
   frame instead of the core's patching. A `render` that throws falls back to the core card.
 - `modalSections`: a `<section>` of the device modal after the controls; `wire(box, device, later)`
-  once when the modal opens - `later(async fn)` queues a save that the modal's OK button runs
-  (in order; a throw keeps the modal open and shows the error; closing with x drops it), `update` on every frame; `hideCodes` (a list, or a function of the device) removes those channels from the core's
+  once when the modal opens - `later(async fn)` queues a save that the window's Apply runs, each time it is pressed
+  (in order, so `fn` saves only what differs; a throw keeps the window open and shows the error); the fields it saves carry
+  `data-later`: they give the window Apply, and Exit asks before their changes are dropped, `update` on every frame; `hideCodes` (a list, or a function of the device) removes those channels from the core's
   Readings and Settings lists (the section shows them its own way); `order` (default 0, lower first) places it among the sections.
 - `holds`: how long (ms) a value sent from the dashboard is shown before the device must
   confirm it; the longest answer wins, at least the core's 4 s, at most 60 s (a TV waking up).
@@ -403,7 +404,10 @@ HomePlugins.register({
 - The values of a `trigger_text` control (events such as `arrival`) show as they are in the rule
   editor; `"gesture:<value>"` keys in `i18n.json` translate them (house data such as card names stays as is).
 
-Helpers: `Home.api(path, opts)`, `Home.openModal(html, id, {onClose})` (onClose runs once when it closes or another modal replaces it),
+Helpers: `Home.api(path, opts)`, `Home.openModal(html, id, {onClose})` (onClose runs once when it closes or another modal replaces it;
+the window gets Exit at its top, its own corner x goes), `Home.form({read, save, ready?, fresh?})` (the open window edits something a
+button saves: Apply at the top runs `save` and the window stays, Exit asks Save / Don't save / Cancel while `read()` differs from what
+was saved; `save` throws the reason or answers false when it showed it; no Save / OK button of its own),
 `Home.closeModal()`, `Home.modalId()`,
 `Home.escapeHtml(s)`, `Home.el(tag, cls, html)`, `Home.devices()`, `Home.rooms()` (`[{id, name}]`), `Home.state(id)`,
 `Home.showName(name)` (a device's or a room's name as drawn: wrap it where it reaches the screen, keep the name itself for keys and compares; it changes only in a restricted house that opened a language),

@@ -220,7 +220,7 @@ def test_the_calibration_window_measures_proposes_applies_checks_and_always_ends
                                                              "still": [None] * 9, "timeout": 30}]
     assert s1["gap"] == ["3", "8", "3"] and s1["zoneBusy"] and "Writing 0 of 2, 3 s apart" in s1["zoneLine1"], s1      # the write follows in the background
     assert not s1["zoneBusy2"] and s1["zoneLine2"] == "1 of 2 taken; not taken: Hold time after the last presence", s1
-    assert s1["primaries"] == 0 and s1["primaries2"] == 0 and s1["foot"] == [["Cancel", False, False], ["OK", False, True]], s1   # no primary before the proposal; Cancel = the top Close, OK while it only shows
+    assert s1["primaries"] == 0 and s1["primaries2"] == 0 and s1["foot"] == [["Cancel", False, False]], s1   # no primary before the proposal; Cancel = Exit at the top, nothing else while it only shows
     assert s1["startText"] and s1["calibrate"][2] == {"seconds": 20, "sit": True} and s1["bars"] == 9 and "of 30 s" in s1["progress"], s1
     assert s1["cardErr"] == "The house did not answer" and s1["cardText"] == "Presence: someone is here", s1   # hold off: no radar phrase
     assert s1["refresh"] == "5" and s1["livePatch"] == ["PATCH", "/api/radar/settings", {"live_s": 7}], s1

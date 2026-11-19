@@ -326,8 +326,6 @@ function stRenderCore(cur, box, tab, quiet){
       <section id="st-navwin">
         <div class="row"><span class="rlabel">${i18n('Kinds as a list')}<br><span class="bindcaption">${i18n('The kind tabs fold into one drop-down next to Places. Off: a row of tabs. Kept on this screen only.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-kinds-drop" ${kindsDropOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
-        <div class="row"><span class="rlabel">${i18n('Close button in windows')}<br><span class="bindcaption">${i18n('A Close button at the top of every window. Esc always closes a window, also when this is off. Kept on this screen only.')}</span></span>
-          <label class="sw"><input type="checkbox" id="st-modal-cross" ${modalCrossOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
         <div class="row"><span class="rlabel">${i18n('Fold rare sections')}<br><span class="bindcaption">${i18n('In a device window the press log and the automations list start folded. Kept on this screen only.')}</span></span>
           <label class="sw"><input type="checkbox" id="st-modal-fold" ${modalFoldOn() ? 'checked' : ''}> <span>${i18n('On')}</span></label></div>
         <div class="row"><span class="rlabel">${i18n('Edit automations from a device')}<br><span class="bindcaption">${i18n('In a device window and on the map every rule gets an edit button and a + New rule button that open the automation editor. Off: the list there only shows, runs and switches rules. Kept on this screen only.')}</span></span>
@@ -431,8 +429,6 @@ function stRenderCore(cur, box, tab, quiet){
   if(frs) frs.onclick = favOwnReset;
   const kdr = box.querySelector('#st-kinds-drop');
   if(kdr) kdr.onchange = () => { localStorage.setItem('nav.kinds.drop', kdr.checked ? '1' : '0'); renderTabs(); };
-  const mcr = box.querySelector('#st-modal-cross');
-  if(mcr) mcr.onchange = () => { localStorage.setItem('modal.cross', mcr.checked ? '1' : '0'); applyViewMode(); };
   const mfl = box.querySelector('#st-modal-fold');
   if(mfl) mfl.onchange = () => localStorage.setItem('modal.fold', mfl.checked ? '1' : '0');
   const sm = box.querySelector('#st-state-marks');

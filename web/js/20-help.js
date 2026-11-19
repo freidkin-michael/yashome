@@ -59,8 +59,6 @@ const HELP = [
    text: 'Forgets this screen\'s own set: the house set shows again.'},
   {id: 'settings.kindsdrop', screen: 'settings:device', sel: '#st-kinds-drop', at: 'label', title: 'Kinds as a list',
    text: 'The kind tabs fold into one drop-down next to Places. Off: a row of tabs. Kept on this screen only.'},
-  {id: 'settings.modalcross', screen: 'settings:device', sel: '#st-modal-cross', at: 'label', title: 'Close button in windows',
-   text: 'A Close button at the top of every window. Esc always closes a window, also when this is off. Kept on this screen only.'},
   {id: 'settings.modalfold', screen: 'settings:device', sel: '#st-modal-fold', at: 'label', title: 'Fold rare sections',
    text: 'In a device window the press log and the automations list start folded. Kept on this screen only.'},
   {id: 'settings.devrulesedit', screen: 'settings:device', sel: '#st-dev-rules-edit', at: 'label', title: 'Edit automations from a device',
@@ -79,6 +77,10 @@ const HELP = [
    text: 'The automation editor shows the rule in one sentence and a button to check it without saving or running anything. Off: neither is shown.'},
   {id: 'auto.filter', screen: 'tab:auto', sel: '.auto-filter', title: 'Filter the rules',
    text: 'Show only the rules of one room, one device or one type.'},
+  {id: 'window.apply', screen: 'ruleeditor', screenName: 'Automation editor', sel: '#md .applybtn', title: 'Apply',
+   text: 'Every window that edits something has Apply at the top: it saves the changes and the window stays open. Active only when something differs from what is saved; a new item: once it is complete. A refused save says why and keeps the changes.'},
+  {id: 'window.exit', screen: 'ruleeditor', screenName: 'Automation editor', sel: '#md .closebtn', title: 'Exit',
+   text: 'Closes the window. With unsaved changes it asks first: Save, Don\'t save or Cancel. Esc and a tap beside the window do the same.'},
   {id: 'auto.end', screen: 'tab:auto', sel: '.rule-merge, .rule-split', title: 'One rule with When it ended',
    text: 'A rule of a sensor can do one thing when its event starts and another when it ended (motion gone, a door closed), after a delay if one is set. The end runs while the rule is on; conditions and the time window apply to the start only, and a new start cancels a waiting end. Run tests the start only. Merge makes one such rule of an old on rule and off rule; Split makes the two rules again.'},
   {id: 'settings.ruleend', screen: 'settings:rules', sel: '#st-rule-end-delay', title: 'End delay for new rules',
@@ -133,8 +135,8 @@ const HELP = [
    text: 'The rules this device takes part in: run, switch on or off, edit, or add a new one; the editor is the one of the Automations tab.'},
   {id: 'device.details', screen: 'device', sel: '#md details[data-h="details"] > summary', title: 'Advanced',
    text: 'Connection, model, address, id, service readings and the raw state.'},
-  {id: 'device.ok', screen: 'device', sel: '#m_modal_ok', title: 'OK',
-   text: 'Appears after a change in a section that is saved on OK; closing the window without it drops the change.'},
+  {id: 'device.apply', screen: 'device', sel: '#md .applybtn', title: 'Apply',
+   text: 'A window with a section that is saved by a button (an AC\'s room thermometer): Apply saves it and the window stays open. Exit asks first while a change is not saved.'},
 ];
 // every entry: the core's, the plug-ins' (register({help})) and one per plug-in toolbar button that has help
 function helpEntries(){

@@ -142,6 +142,8 @@ const Home = {
     openModalId = id || '__plugin__';
   },
   closeModal: () => closeModal(), modalId: () => openModalId,
+  // the open window edits something a button saves: Apply and the unsaved question (see modalForm); call it once it is drawn
+  form: f => { modalForm(f); },
   devices: () => DEVICES, state: id => STATE[id], activeTab: () => activeTab,
   sendControl: (id, code, value) => sendControl(id, code, value),
   authHeaders: h => authHeaders(h),   // for a plug-in's own fetch (binary bodies, SDP)

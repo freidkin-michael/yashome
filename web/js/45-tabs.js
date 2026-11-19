@@ -23,7 +23,6 @@ let viewUnlocked = false;
 const viewLocked = () => viewOnlyOn() && !viewUnlocked;
 const viewTabShown = id => !(viewLocked() && VIEW_HIDE_TABS.includes(id));
 function applyViewMode(){
-  document.body.classList.toggle('nocross', typeof modalCrossOn === 'function' && !modalCrossOn());
   const lk = viewLocked(), btn = document.getElementById('viewlock');
   document.body.classList.toggle('viewonly', lk);
   if(btn){

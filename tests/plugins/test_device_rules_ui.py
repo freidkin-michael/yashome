@@ -277,7 +277,9 @@ class Block(unittest.TestCase):
 
 
 # the editor itself, stubbed around: reset of the origin flags and the save tail
-EDITOR = ("let RB_FROM", "async function rulesChanged(", "function openRuleBuilder(", "async function rbSave(")
+EDITOR = ("let RB_FROM", "async function rulesChanged(", "function openRuleBuilder(", "function rbFormKey(", "async function rbSave(",
+          "let _mForm", "function modalForm(", "const modalFormOf", "function modalDirty(", "function modalSync(", "function modalSay(",
+          "async function modalApply(", "async function modalExit(")
 
 EPRE = r"""
 const calls = [];
@@ -287,26 +289,37 @@ const rulesRedraw = () => { calls.push('redraw'); RULE_WATCH.forEach(f => f()); 
 const renderTabs = () => calls.push('tabs'), render = () => calls.push('render'), rememberTab = t => calls.push('remember ' + t);
 const releaseModal = () => { const oc = _modalOnClose; _modalOnClose = null; if(oc) oc(); };
 const closeModal = () => { openModalId = null; releaseModal(); };
-const api = async (u, o) => { calls.push((o && o.method || 'GET') + ' ' + u); return u === '/api/rules' ? [{id: 'fresh'}] : {schedule: []}; };
+let FAIL = null;
+const api = async (u, o) => {
+  calls.push((o && o.method || 'GET') + ' ' + u);
+  if(FAIL && o && o.method === 'PUT') throw new Error(FAIL);
+  return u === '/api/rules' ? [{id: 'fresh'}] : {schedule: []};
+};
 const HomePlugins = {ruleAction: () => null, ruleTrigger: t => t === 'nfc' ? {type: 'nfc', code: 'card', label: 'Tag'} : null,
                      triggerOf: () => null, ruleTriggers: [], safe: f => f()};
 const SRCS = [{id: 'tagA'}, {id: 'tagB'}];
 const triggerSources = t => (t ? SRCS : []);
-const isButtonLike = t => t === 'button';
+const isButtonLike = t => t === 'button' || !!HomePlugins.ruleTrigger(t);
 const alert = () => {};
 const seeds = {};
 const rbTriggerFields = (t, r) => { seeds.t = [t, r]; }, rbActionFields = (t, r) => { seeds.a = [t, r]; };
 const rbToggleCond = () => {}, rbRenderConds = () => {}, rbRenderTimeWindow = () => {}, rbEndInit = () => {}, rbAddCondRow = () => {};
-const rbEnhance = () => {}, rbEndSync = () => {}, rbPreview = () => {}, rbPreviewOn = () => true, rbUnshowable = () => false;
+const rbEnhance = () => {}, rbEndSync = () => {}, rbPreview = () => {}, rbPreviewOn = () => true, rbUnshowable = () => UNSHOW;
+let UNSHOW = false;
 const rbReadConds = () => [], rbReadTimeWindow = () => null;
 const els = {};
 const mk = (id, v) => { els[id] = {id, value: v, textContent: '', style: {}, classList: {add(){}}, dataset: {}}; };
-const md = {innerHTML: '', addEventListener(){}};
+const md = {innerHTML: '', addEventListener(){}, querySelector: () => null};
 const document = {getElementById: id => id === 'md' ? md : (els[id] || (els[id] = {id, value: '', style: {}, classList: {add(){}}, dataset: {}}))
-                  , body: {style: {}}, querySelectorAll: () => []};
+                  , body: {style: {}}, querySelectorAll: sel => (sel.includes('input:not') ? FORM.map(id => els[id]) : []),
+                  querySelector: sel => ({'#md .applybtn': els.apply, '#md .mfmsg': els.mfmsg}[sel] || null)};
+const frameDialog = () => {};
+let ASK = 'drop'; const askUnsaved = async () => ASK;
+const FORM = ['rb-ttype', 'rb-bdev', 'rb-bgest', 'rb-atgt', 'rb-acode', 'rb-aact'];
 mk('rb-msg', ''); mk('rb-akind', 'device'); mk('rb-atgt', 'l1'); mk('rb-acode', '1'); mk('rb-aact', 'on');
 mk('rb-for', ''); mk('rb-retrig', 'restart'); mk('rb-end-on', false); mk('rb-end-act', ''); mk('rb-end-delay', '0');
 mk('rb-ttype', 'button'); mk('rb-bdev', 'r1'); mk('rb-bgest', 'action|1_single');
+mk('apply', ''); els.apply.disabled = true; mk('mfmsg', '');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 """
 
@@ -347,10 +360,14 @@ class Editor(unittest.TestCase):
         let back = 0;
         RULE_WATCH.add(() => calls.push('watch'));
         openRuleBuilder(null, null, {fromDevice: true, back: () => back++});
-        await rbSave(null, false); await sleep(10);
-        console.log(JSON.stringify({activeTab, back, calls, RULES}));
+        const id = await rbSave(null, false); await sleep(10);
+        const stay = [openModalId, back];
+        closeModal(); await sleep(10);
+        console.log(JSON.stringify({activeTab, back, calls, RULES, id, stay}));
         """)
         self.assertEqual(r["activeTab"], "p:map")                   # no switch to the Automations tab
+        self.assertEqual(r["id"], "b|r1|action|1_single")              # saved: the editor stays on the saved rule
+        self.assertEqual(r["stay"], ["__rule_builder__", 0])
         self.assertEqual(r["back"], 1)
         self.assertIn("GET /api/rules", r["calls"])
         self.assertIn("tabs", r["calls"])
@@ -367,6 +384,133 @@ class Editor(unittest.TestCase):
         self.assertEqual(r["activeTab"], "auto")
         self.assertIn("render", r["calls"])
         self.assertNotIn("GET /api/rules", r["calls"])
+
+    BTN = ("{id: 'b|r1|action|1_single', enabled: true, when: [{type: 'button', device: 'r1', code: 'action', gesture: '1_single'}],"
+           " then: [{device: 'l1', code: '1', action: 'on'}]}")
+
+    def test_apply_from_a_device_saves_once_stays_and_exit_goes_back_once(self):
+        r = self._go("""
+        let back = 0;
+        RULE_WATCH.add(() => calls.push('watch'));
+        openRuleBuilder(null, null, {fromDevice: true, back: () => back++});
+        await sleep(5);
+        const was = els.apply.disabled;
+        await Promise.all([modalApply(), modalApply()]); await sleep(10);
+        const stay = [openModalId, back, els.apply.disabled, RB_EDIT && RB_EDIT.id];
+        await modalExit(); await sleep(10);
+        console.log(JSON.stringify({was, activeTab, back, calls, RULES, stay}));
+        """)
+        self.assertFalse(r["was"])                                    # a complete new rule: Apply is on
+        self.assertEqual(r["stay"], ["__rule_builder__", 0, True, "b|r1|action|1_single"])   # saved, open, nothing left to apply
+        self.assertEqual([c for c in r["calls"] if c.startswith("PUT")], ["PUT /api/bindings/r1/action/1_single"])
+        self.assertEqual(r["back"], 1)
+        self.assertEqual(r["activeTab"], "p:map")
+        self.assertIn("watch", r["calls"])
+        self.assertEqual(r["RULES"], [{"id": "fresh"}])
+
+    def test_apply_without_origin_switches_to_automations(self):
+        r = self._go("""
+        openRuleBuilder(null);
+        await modalApply(); await sleep(5);
+        console.log(JSON.stringify({activeTab, calls}));
+        """)
+        self.assertEqual(r["activeTab"], "auto")
+        self.assertIn("render", r["calls"])
+
+    def test_a_new_rule_is_off_while_incomplete(self):
+        r = self._go("""
+        els['rb-atgt'].value = '';
+        openRuleBuilder(null); await sleep(5);
+        const a = els.apply.disabled;
+        els['rb-atgt'].value = 'l1'; modalSync(); await sleep(5);
+        const b = els.apply.disabled;
+        els['rb-bgest'].value = ''; modalSync(); await sleep(5);
+        console.log(JSON.stringify({a, b, c: els.apply.disabled, calls}));
+        """)
+        self.assertEqual([r["a"], r["b"], r["c"]], [True, False, True])
+        self.assertEqual([c for c in r["calls"] if not c.startswith("GET")], [])     # checking sends nothing
+
+    def test_exit_with_dont_save_sends_nothing_and_goes_back_for_edit_and_new(self):
+        r = self._go("""
+        const out = [];
+        for(const rule of [null, __RULE__]){
+          let back = 0;
+          els['rb-bgest'].value = 'action|1_single';
+          openRuleBuilder(rule, null, {fromDevice: true, back: () => back++});
+          els['rb-bgest'].value = 'action|2_single'; modalSync(); await sleep(1);
+          ASK = 'cancel'; await modalExit(); const kept = openModalId;
+          ASK = 'drop'; await modalExit(); await sleep(10);
+          out.push([kept, back]);
+        }
+        console.log(JSON.stringify({out, calls}));
+        """.replace("__RULE__", self.BTN))
+        self.assertEqual(r["out"], [["__rule_builder__", 1], ["__rule_builder__", 1]])
+        self.assertEqual([c for c in r["calls"] if not c.startswith("GET")], [])
+
+    def test_a_refused_save_keeps_the_window_and_accept(self):
+        r = self._go("""
+        FAIL = 'no way';
+        openRuleBuilder(null); await sleep(5);
+        await modalApply(); await sleep(10);
+        console.log(JSON.stringify({msg: els['rb-msg'].textContent, id: openModalId, off: els.apply.disabled}));
+        """)
+        self.assertEqual(r, {"msg": "Error: no way", "id": "__rule_builder__", "off": False})
+
+    def test_new_rule_from_a_plugin_trigger_preset(self):
+        r = self._go("""
+        openRuleBuilder(null, {trigger: 'nfc', device: 'tagB'});
+        els['rb-bdev'].value = 'tagB'; els['rb-bgest'].value = 'card|tap'; modalSync(); await sleep(5);
+        const on = !els.apply.disabled, seed = seeds.t[1].when[0].device;
+        await modalApply(); await sleep(5);
+        const writes = calls.filter(c => /^(PUT|POST|DELETE)/.test(c));
+        openRuleBuilder(null, {trigger: 'nfc', device: 'tagB'});
+        els['rb-bdev'].value = ''; modalSync(); await sleep(5);
+        console.log(JSON.stringify({on, seed, writes, off: els.apply.disabled}));
+        """)
+        self.assertEqual(r["seed"], "tagB")
+        self.assertTrue(r["on"])
+        self.assertEqual(r["writes"], ["PUT /api/bindings/tagB/card/tap"])
+        self.assertTrue(r["off"])
+
+    def test_edit_a_button_rule_enables_only_with_changes(self):
+        r = self._go("""
+        openRuleBuilder(__RULE__); await sleep(5);
+        const acc = () => els.apply.disabled, out = [acc()];
+        els['rb-bgest'].value = 'action|2_single'; modalSync(); await sleep(1); out.push(acc());
+        els['rb-bgest'].value = 'action|1_single'; modalSync(); await sleep(1); out.push(acc());
+        els['rb-aact'].value = 'off'; modalSync(); await sleep(1); out.push(acc());
+        els['rb-aact'].value = 'on'; modalSync(); await sleep(1); out.push(acc());
+        els['rb-bgest'].value = 'action|2_single'; modalSync(); await sleep(1);
+        await modalApply(); await sleep(5);
+        console.log(JSON.stringify({out, calls: calls.filter(c => /^(PUT|POST|DELETE)/.test(c))}));
+        """.replace("__RULE__", self.BTN))
+        self.assertEqual(r["out"], [True, False, True, False, True])
+        self.assertEqual(r["calls"], ["PUT /api/bindings/r1/action/2_single", "POST /api/rules/delete"])
+
+    def test_edit_a_plugin_trigger_rule_enables_only_with_changes(self):
+        r = self._go("""
+        plugTrig = {tagB: {type: 'nfc'}};
+        openRuleBuilder({id: 'b|tagB|card|tap', enabled: true, when: [{type: 'sensor', device: 'tagB', code: 'card', gesture: 'tap'}],
+                         then: [{device: 'l1', code: '1', action: 'on'}]});
+        await sleep(5);
+        const acc = () => els.apply.disabled, out = [acc(), seeds.t[0]];
+        els['rb-aact'].value = 'off'; modalSync(); await sleep(1); out.push(acc());
+        els['rb-aact'].value = 'on'; modalSync(); await sleep(1); out.push(acc());
+        console.log(JSON.stringify(out));
+        """)
+        self.assertEqual(r, [True, "nfc", False, True])
+
+    def test_an_unshowable_rule_keeps_accept_off_and_saves_nothing(self):
+        r = self._go("""
+        UNSHOW = true;
+        openRuleBuilder(__RULE__); await sleep(5);
+        els['rb-bgest'].value = 'action|2_single'; modalSync(); await sleep(1); await modalApply(); await sleep(5);
+        console.log(JSON.stringify({off: els.apply.disabled, msg: els['rb-msg'].textContent.slice(0, 17),
+                                    calls: calls.filter(c => /^(PUT|POST|DELETE)/.test(c))}));
+        """.replace("__RULE__", self.BTN))
+        self.assertTrue(r["off"])
+        self.assertEqual(r["msg"], "The editor cannot")
+        self.assertEqual(r["calls"], [])
 
     def test_another_window_in_between_wins_over_the_return(self):
         r = self._go("""

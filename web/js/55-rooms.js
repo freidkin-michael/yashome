@@ -169,7 +169,6 @@ function openRoomPicker(rid){
   const pickable = DEVICES.slice().sort((a,b)=> showName(a.name||a.id).localeCompare(showName(b.name||b.id), LANG));
   md.innerHTML = `
     <div class="head">
-      <button class="closebtn" onclick="closeModal()">\u00d7</button>
       <h2>${i18n('Devices:')} ${escapeHtml(showName(room.name))}</h2>
       <div class="sub">${i18n('Click devices to put them into the room. One device may be in several rooms.')}</div>
     </div>
@@ -188,10 +187,6 @@ function openRoomPicker(rid){
           }).join('')}
         </div>
       </section>
-      <section style="display:flex;gap:10px;justify-content:flex-end">
-        <button id="room-pick-cancel" class="dlg-btn">${i18n('Cancel')}</button>
-        <button id="room-pick-save" class="dlg-btn primary">${i18n('Save')}</button>
-      </section>
     </div>`;
   document.getElementById('bd').classList.add('show');
   document.body.style.overflow = 'hidden';
@@ -206,20 +201,19 @@ function openRoomPicker(rid){
       if(mark) mark.innerHTML = on ? icon('check', 14) : '+';
     };
   });
-  md.querySelector('#room-pick-cancel').onclick = ()=> closeModal();
-  md.querySelector('#room-pick-save').onclick = async ()=>{
+  modalForm({read: () => pickable.map(d => d.id).filter(id => selected.has(id)), save: async () => {
     // order: the previous membership (minus removed), then the newly added alphabetically
-    const prev = (room.devices||[]).filter(id => selected.has(id));
+    const was = (roomById(rid) || room).devices || [];
+    const prev = was.filter(id => selected.has(id));
     const added = pickable.map(d=>d.id).filter(id => selected.has(id) && !prev.includes(id));
     try{
       await api('/api/rooms/'+encodeURIComponent(room.id), {
         method:'PUT', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({devices: prev.concat(added)})
       });
-    }catch(e){ alert(i18n('Error: ')+e.message); return; }
-    closeModal();
+    }catch(e){ throw {say: i18n('Error: ')+e.message}; }
     await reloadRooms();
-  };
+  }});
 }
 
 

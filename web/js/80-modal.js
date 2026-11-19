@@ -9,55 +9,130 @@ function openModal(id){
   document.getElementById('bd').classList.add('show');
   document.body.style.overflow = 'hidden';
 }
-// rare sections (the press log, the automations a device is in) start folded; the Close button shows on every window:
-// both on unless this screen switched them off in Settings -> This screen
+// rare sections (the press log, the automations a device is in) start folded unless this screen switched it off in
+// Settings -> This screen
 const modalFoldOn = () => localStorage.getItem('modal.fold') !== '0';
-const modalCrossOn = () => localStorage.getItem('modal.cross') !== '0';
 const stateMarksOn = () => localStorage.getItem('screen.marks') !== '0';
 let _modalOnClose = null;
-// the open modal is done: its onClose runs whether it is closed or replaced by another one
+// the open modal is done: its onClose runs whether it is closed or replaced by another one; its edits not saved are dropped
 function releaseModal(){
+  _mForm = null; _mAsk = null;
+  document.querySelectorAll('.askbd.mask').forEach(x => x.remove());
   const oc = _modalOnClose; _modalOnClose = null;
   if(oc) HomePlugins.safe(oc);
 }
-// every dialog ends in a footer: its own (.mfoot), or one whose primary button is the dialog's header OK / Save moved
-// down; else "Accept" when the dialog has actions of its own, "OK" when it only tells something. "Close" sits at the top.
-// An own footer keeps its buttons, but its Close / Cancel (the same as the top Close) is hidden; when nothing is left
-// it gets the Accept / OK too. Checked again as the dialog fills in (once a frame).
+// Every window has Exit at its top, and Apply beside it when it edits something a button saves. Such a window says so
+// once it is drawn: modalForm({read, save, ready, fresh}). read() is its edits as plain data (default: the body's fields),
+// save() writes them as its own Save did (throws the reason when refused, {say} for its own words, false when it showed the reason itself), ready()
+// says a new item is complete, fresh: a new item, unsaved until its first save. Apply is on while the edits differ from
+// the saved ones and the window stays open; Exit, Esc, the backdrop and a close button ask Save / Don't save / Cancel first.
+let _mForm = null, _mAsk = null;
+function modalFields(root){
+  const q = [...(root || document.getElementById('md')).querySelectorAll('.body input, .body select, .body textarea, [data-later]')]
+    .filter(e => e.type !== 'search' && !e.classList.contains('rb-find') && e.type !== 'button');
+  return q.map(e => e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.value);
+}
+function modalForm(f){
+  const read = () => JSON.stringify(f.read ? f.read() : modalFields());
+  _mForm = {id: openModalId, read, save: f.save, ready: f.ready || null, fresh: !!f.fresh, busy: false, seq: 0};
+  _mForm.base = read();
+  frameDialog(); modalSync();
+  return _mForm;
+}
+const modalFormOf = () => _mForm && _mForm.id === openModalId ? _mForm : null;
+function modalDirty(){ const f = modalFormOf(); return !!f && f.read() !== f.base; }
+function modalSync(){
+  const f = modalFormOf(), b = document.querySelector('#md .applybtn');
+  if(!f || !b) return;
+  if(f.busy){ b.disabled = true; return; }
+  const want = f.fresh || f.read() !== f.base;
+  if(!want || !f.ready){ b.disabled = !want; return; }
+  const n = ++f.seq;
+  Promise.resolve().then(f.ready).catch(() => false).then(ok => { if(n === f.seq && modalFormOf() === f && !f.busy) b.disabled = !ok; });
+}
+function modalSay(text){
+  const m = document.querySelector('#md .mfmsg');
+  if(m){ m.textContent = text; m.hidden = !text; }
+}
+// Apply: true once saved (the window stays), false when refused (the reason shows in the window)
+async function modalApply(){
+  const f = modalFormOf();
+  if(!f || f.busy) return false;
+  f.busy = true; modalSync(); modalSay('');
+  try{
+    if(await f.save() === false) return false;
+    f.base = f.read(); f.fresh = false;
+    return true;
+  }catch(e){ modalSay(e && e.say ? e.say : i18n('Not saved: ') + ((e && e.message) || e)); return false; }
+  finally{ f.busy = false; modalSync(); }
+}
+// the one way a person leaves a window: nothing unsaved closes it, else the question decides
+async function modalExit(){
+  if(!openModalId || _mAsk) return;
+  if(!modalDirty()){ closeModal(); return; }
+  const f = modalFormOf(), a = await (_mAsk = askUnsaved());
+  _mAsk = null;
+  if(modalFormOf() !== f) return;                              // the window went meanwhile
+  if(a === 'save'){ if(await modalApply()) closeModal(); }
+  else if(a === 'drop') closeModal();
+}
+function askUnsaved(){
+  return new Promise(resolve => {
+    const ov = document.createElement('div'); ov.className = 'askbd mask';
+    ov.style.background = 'rgba(8,10,14,.85)';
+    ov.innerHTML = `<div class="askcard" role="alertdialog" aria-modal="true"><div class="asklbl">${escapeHtml(i18n('Unsaved changes'))}</div>
+        <div class="askbtns"><button class="dlg-btn" data-ask="cancel">${escapeHtml(i18n('Cancel'))}</button>
+          <button class="dlg-btn" data-ask="drop">${escapeHtml(i18n('Don\'t save'))}</button>
+          <button class="dlg-btn primary" data-ask="save">${escapeHtml(i18n('Save'))}</button></div></div>`;
+    const done = v => { ov.remove(); resolve(v); };
+    ov.querySelectorAll('[data-ask]').forEach(b => { b.onclick = () => done(b.dataset.ask); });
+    ov.onclick = e => { if(e.target === ov) done('cancel'); };
+    ov.onkeydown = e => { if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); done('cancel'); } };
+    document.body.appendChild(ov);
+    ov.querySelector('[data-ask="save"]').focus();
+  });
+}
+addEventListener('beforeunload', e => { if(modalDirty()){ e.preventDefault(); e.returnValue = ''; } });
+// the top of every window: Apply (when it has a form) and Exit; an own footer keeps only its step buttons (its Close /
+// Cancel is Exit). Checked again as the window fills in (once a frame).
 function frameDialog(){
   const md = document.getElementById('md');
   if(!md || !md.firstElementChild) return;
-  let xb = md.querySelector('.closebtn');                     // the text "Close" at the top; a window without one gets it
-  if(!xb){
-    xb = document.createElement('button'); xb.className = 'closebtn mxauto'; xb.onclick = () => closeModal();
+  let bar = md.querySelector('.mbtns');
+  if(!bar){
+    bar = document.createElement('div'); bar.className = 'mbtns';
     const hd = md.querySelector(':scope > .head');
-    if(hd) hd.prepend(xb);
-    else { const bar = document.createElement('div'); bar.className = 'mtop'; bar.append(xb); md.prepend(bar); }   // a bar of its own: clear of the title
+    if(hd){ hd.classList.add('framed'); hd.prepend(bar); }
+    else { const top = document.createElement('div'); top.className = 'mtop'; top.append(bar); md.prepend(top); }
   }
-  if(xb.textContent !== i18n('Close')) xb.textContent = i18n('Close');
-  let f = md.querySelector(':scope > .mfoot') || md.querySelector('.mfoot');
-  const mine = !!f && !f.dataset.auto, dup = [i18n('Close'), i18n('Cancel')];
-  let b = f && f.querySelector('[data-mf=ok]');
-  if(mine){
-    f.querySelectorAll('button:not([data-mf])').forEach(x => x.classList.toggle('mfdup', dup.includes(x.textContent.trim())));
-    if(f.querySelector('button:not([data-mf]):not(.mfdup)')){ if(b) b.remove(); return; }   // its own confirm button
+  let xb = bar.querySelector('.closebtn');
+  md.querySelectorAll('.closebtn').forEach(x => { if(x !== xb) x.remove(); });   // a window's own corner x: Exit is the one
+  if(!xb){ xb = document.createElement('button'); xb.type = 'button'; xb.className = 'closebtn'; bar.append(xb); }
+  xb.onclick = () => modalExit();
+  if(xb.textContent !== i18n('Exit')) xb.textContent = i18n('Exit');
+  const f = modalFormOf();
+  let ab = bar.querySelector('.applybtn');
+  if(f && !ab){
+    ab = document.createElement('button'); ab.type = 'button'; ab.className = 'dlg-btn primary applybtn'; ab.disabled = true;
+    ab.textContent = i18n('Apply'); ab.onclick = () => modalApply();
+    bar.prepend(ab);
+    const msg = document.createElement('div'); msg.className = 'mfmsg'; msg.hidden = true; msg.setAttribute('role', 'alert');
+    bar.after(msg);
   }
-  const own = md.querySelector('.okbtn:not([hidden])');       // a header OK shown only while there is something to save
-  const acts = [...md.querySelectorAll('button, input, select, textarea, [role=switch]')].some(e => !e.closest('.closebtn, .okbtn, .mfoot') && !/close/.test(e.dataset.x || e.dataset.w || e.dataset.a || ''));
-  if(!f){ f = document.createElement('div'); f.className = 'mfoot'; f.dataset.auto = '1'; md.append(f); }
-  if(!b){
-    b = document.createElement('button'); b.className = 'dlg-btn'; b.dataset.mf = 'ok';
-    b.onclick = () => { const o = md.querySelector('.okbtn:not([hidden])'); if(o) o.click(); else closeModal(); };
-    f.append(b);
-    if(!md.contains(document.activeElement) || document.activeElement === md) b.focus();
+  else if(!f && ab){ ab.remove(); const m = md.querySelector('.mfmsg'); if(m) m.remove(); }
+  md.dataset.wclass = f ? 'a' : md.querySelector('.mfoot') ? 'c' : 'b';
+  const ft = md.querySelector('.mfoot');
+  if(ft){
+    const dup = [i18n('Close'), i18n('Cancel'), i18n('Exit')];
+    ft.querySelectorAll('button').forEach(x => x.classList.toggle('mfdup', dup.includes(x.textContent.trim())));
+    ft.classList.toggle('mfempty', !ft.querySelector('button:not(.mfdup)'));
   }
-  const text = own || acts ? i18n('Accept') : i18n('OK');
-  if(b.textContent !== text) b.textContent = text;
-  if(!mine) b.classList.add('primary');                       // an own footer: the dialog's own steps decide what is primary
 }
 let _frameAsk = 0;
 new MutationObserver(() => { if(!_frameAsk) _frameAsk = requestAnimationFrame(() => { _frameAsk = 0; frameDialog(); }); })
   .observe(document.getElementById('md'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden']});
+// any edit in the open window: Apply follows it
+['input', 'change', 'click'].forEach(t => document.getElementById('md').addEventListener(t, () => setTimeout(modalSync, 0)));
 function closeModal(){
   releaseModal();
   openModalId = null;
@@ -75,7 +150,7 @@ function closeModal(){
    so that <details> stays expanded and scroll position stays put. */
 function buildModal(){
   const id = openModalId; const d = BY_ID[id];
-  _modalPending = [];   // deferred edits of plug-in sections: run by OK, dropped by closing
+  _modalPending = [];   // deferred edits of plug-in sections: run by Apply, dropped by closing
   const C  = controlsOf(d);
   const md = document.getElementById('md');
 
@@ -169,8 +244,6 @@ function buildModal(){
   const model = [d.vendor, d.model].filter(Boolean).join(' ');
   md.innerHTML = `
     <div class="head">
-      <button class="closebtn" onclick="closeModal()">${i18n('Close')}</button>
-      <button class="okbtn" id="m_modal_ok" onclick="modalOk()" title="${i18n('Save changes and close')}" hidden>OK</button>
       <h2 id="m_name"><span id="m_name_txt">${escapeHtml(showName(d.name))}</span> ${iconBtn('pen', i18n('Rename'), {id: 'm_ren_dev'})}</h2>
       <div class="sub"><span id="m_kind_via">${d.virtual ? '' : escapeHtml([deviceKind(d), deviceVia(d)].filter(Boolean).join(' ' + String.fromCharCode(183) + ' '))}</span><span id="m_online"></span></div>
       ${d.virtual ? '' : `<details class="adv" id="m_ids"><summary>${escapeHtml(i18n('Technical details'))}</summary><div class="advbody bindcaption">${escapeHtml([d.id, d.transport].filter(Boolean).join(' \u00b7 '))}</div></details>`}
@@ -319,9 +392,10 @@ function buildModal(){
   _modalSects = psects.map((s, i) => ({s, box: md.querySelector(`[data-psect="${i}"]`)})).filter(x => x.box);
   const later = fn => { if(typeof fn === 'function') _modalPending.push(fn); };
   for(const x of _modalSects) if(x.s.wire) HomePlugins.safe(x.s.wire, x.box, d, later);
-  // OK shows once the user changed a field of a deferred section: until then x is the one way out
-  const showOk = () => { const ob = document.getElementById('m_modal_ok'); if(ob && _modalPending.length) ob.hidden = false; };
-  md.oninput = showOk; md.onchange = showOk;
+  // a plug-in section's field saved later (marked data-later): the window gets Apply, which runs the deferred saves
+  if(md.querySelector('[data-later]'))
+    modalForm({read: () => [...md.querySelectorAll('[data-later]')].map(e => e.type === 'checkbox' ? e.checked : e.value),
+               save: flushModalPending});
 
   updateModal();   // fill initial values
 }
@@ -330,21 +404,9 @@ let _modalPending = [];
 let _flushing = null;      // one run at a time: a double tap must not save an edit twice or drop the next one
 function flushModalPending(){
   return _flushing || (_flushing = (async () => {
-    while(_modalPending.length){ await _modalPending[0](); _modalPending.shift(); }   // a failed save stays queued
+    for(const fn of _modalPending.slice()) await fn();   // each saves its field when it differs: Apply may run them again
   })().finally(() => { _flushing = null; }));
 }
-async function modalOk(){
-  const btn = document.getElementById('m_modal_ok');
-  if(btn) btn.disabled = true;
-  try{
-    await flushModalPending();
-    closeModal();
-  }catch(e){
-    if(btn) btn.disabled = false;
-    alert(i18n('Not saved: ') + ((e && e.message) || e));   // one press, one answer: not throttled
-  }
-}
-
 // "What it is": the kind of a device in plain words, how it talks, its model, and what it does in this house
 const KIND_CHOICES = ['Light', 'Dimmable light', 'Smart plug', 'Smart plug with power metering', 'Switch or relay', 'Presence sensor',
   'Motion sensor', 'Door or window contact', 'Water leak sensor', 'Smart lock', 'Wireless button'];   // the same list the core accepts

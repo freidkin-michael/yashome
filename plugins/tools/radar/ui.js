@@ -218,10 +218,10 @@
       'radar-cal', {onClose: () => { stop(); }});
     const q = s => document.querySelector(s);
     const stepBox = () => q('[data-rstep]'), liveBox = () => q('[data-rlive]');
-    // the step's own buttons sit in the footer, so its confirm is the step's and no plain Accept (= close, the session
-    // dropped) is added there; a step that only shows (measuring, an error) gets the window's OK
+    // the step's own buttons sit in the footer, so its confirm is the step's; a step that only shows (measuring, an
+    // error) has no footer, Exit at the top ends the session
     const foot = html => { const f = q('[data-rfoot]'); if(f) f.innerHTML = html; };
-    q('[data-rcancel]').onclick = () => Home.closeModal();         // the same way as x: onClose ends the session
+    q('[data-rcancel]').onclick = () => Home.closeModal();         // the same way as Exit: onClose ends the session
     const fail = text => { step = 'error'; stepBox().innerHTML = `<div class="bindcaption" style="color:var(--bad)">${esc(text)}</div>`; liveBox().innerHTML = '';
       foot(''); q('[data-rcancel]').textContent = i18n('Close'); };
 

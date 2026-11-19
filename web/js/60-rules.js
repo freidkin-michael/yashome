@@ -12,7 +12,7 @@ const GESTURE_WORDS = {single: 'press', true: 'triggered', false: 'cleared', bel
                        below_end: 'back above threshold', above_end: 'back below threshold'};
 // the end edge of a yes/no trigger: the slot another rule may not take while this rule has an end
 const END_SLOT = {true: 'false', false: 'true'};
-let RB_FROM = false, RB_BACK = null;   // the editor was opened from a device: stay there, and where to return
+let RB_FROM = false, RB_BACK = null, RB_EDIT = null, RB_LOCK = false;   // editor state: device origin and return, edited rule, unshowable
 let RB_END_DELAY = null;     // the house's default delay of a new rule's end, seconds (read once)
 // a lock is closed and opened, not switched on and off (wording only: the rule still stores on / off)
 // a lock is a device of category lock, or the very channel whose code is lock (not child_lock)
@@ -613,6 +613,7 @@ function openRuleBuilder(rule, preset, opts){
   }
   releaseModal();
   openModalId = '__rule_builder__';
+  RB_EDIT = rule || null; RB_LOCK = false;
   if(RB_BACK){
     const b = RB_BACK;
     _modalOnClose = () => setTimeout(() => { if(!openModalId) b(); }, 0);
@@ -639,8 +640,7 @@ function openRuleBuilder(rule, preset, opts){
   }
   const md = document.getElementById('md');
   md.innerHTML = `
-    <div class="head">
-      <button class="closebtn" onclick="closeModal()">\u00d7</button>
+    <div class="head rb-head">
       <h2>${i18n(edit ? 'Edit the automation' : 'New automation')}</h2>
     </div>
     <div class="body">
@@ -674,7 +674,6 @@ function openRuleBuilder(rule, preset, opts){
       <div id="rb-preview" class="rb-preview"${rbPreviewOn() ? '' : ' hidden'}></div>
       <div id="rb-msg" style="color:var(--bad);min-height:18px;margin:6px 2px"></div>
       <button class="addbtn" id="rb-check"${rbPreviewOn() ? '' : ' hidden'}>${i18n('Check without running')}</button>
-      <button class="addbtn" id="rb-save">${edit?i18n('Save'):i18n('Create')}</button>
     </div>`;
   document.getElementById('bd').classList.add('show');
   document.body.style.overflow = 'hidden';
@@ -690,16 +689,34 @@ function openRuleBuilder(rule, preset, opts){
   rbRenderTimeWindow(edit ? rule.time_window : null);
   rbEndInit(edit ? rule : null);
   document.getElementById('rb-addcond').onclick = ()=>{ rbAddCondRow({}); rbEnhance(md); };
-  document.getElementById('rb-save').onclick = ()=> rbSave(edit ? rule : null);
   document.getElementById('rb-check').onclick = ()=> rbSave(edit ? rule : null, true);
-  md.addEventListener('input', () => { rbEndSync(); rbPreview(); }); md.addEventListener('change', () => { rbEnhance(md); rbEndSync(); rbPreview(); });
+  if(!md._rbOn){        // #md outlives every window: its editor listeners are added once and act only in the editor
+    md._rbOn = true;
+    const mine = f => () => { if(openModalId === '__rule_builder__') f(); };
+    md.addEventListener('input', mine(() => { rbEndSync(); rbPreview(); }));
+    md.addEventListener('change', mine(() => { rbEnhance(md); rbEndSync(); rbPreview(); }));
+  }
   rbEnhance(md); rbEndSync(); rbPreview();
   if(edit && rbUnshowable(rule)){
     document.getElementById('rb-msg').textContent = i18n('The editor cannot show all of this rule (a gesture, action or device it does not offer), so saving it would change it; it can be enabled, disabled or deleted.');
-    document.getElementById('rb-save').disabled = true;
+    RB_LOCK = true;
   }
+  // Apply: an edit needs a change; a new rule a form that passes the checks of a save. Saved, the window edits the saved rule
+  modalForm({read: rbFormKey, fresh: !edit, ready: () => !RB_LOCK && (!!RB_EDIT || rbSave(null, 'quiet')), save: async () => {
+    if(RB_LOCK) return false;
+    const id = await rbSave(RB_EDIT, false);
+    if(!id) return false;
+    RB_EDIT = (RULES || []).find(r => r.id === id) || {id, enabled: RB_EDIT ? RB_EDIT.enabled : true};   // a rule that was off stays off
+    const h = md.querySelector('.rb-head h2'); if(h) h.textContent = i18n('Edit the automation');
+  }});
 }
 
+// the form as the user sees it: every control value and the on-state of the day buttons
+function rbFormKey(){
+  const q = s => [...document.querySelectorAll(s)];
+  return JSON.stringify([q('#md .body input:not(.rb-find), #md .body select, #md .body textarea').map(e => e.type === 'checkbox' ? e.checked : e.value),
+                         q('#md .body .rb-days .rb-day').map(e => e.classList.contains('on'))]);
+}
 // the When it ended block: an edited rule shows its own end; a new one starts ticked for an
 // event with a natural end and with the house's default delay
 function rbEndInit(rule){
@@ -746,7 +763,8 @@ function rbUnshowable(rule){
   const w = rule.when[0] || {}, t = rule.then[0] || {};
   const want = [];   // [select id, stored value]
   if(rule.end) want.push(['rb-end-act', rule.end.action]);
-  if(w.type === 'button') want.push(['rb-bdev', w.device], ['rb-bgest', `${w.code}|${w.gesture}`]);
+  // a plug-in's trigger (a tag's "card") comes back as a sensor rule but is shown as a button
+  if(w.type === 'button' || triggerOf(w.device)) want.push(['rb-bdev', w.device], ['rb-bgest', `${w.code}|${w.gesture}`]);
   else if(w.type === 'sensor') want.push(['rb-sdev', w.device], ['rb-scode', w.code], ['rb-sedge', w.gesture]);
   else if(w.type === 'state') want.push(['rb-odev', t.device], ['rb-ocode', t.code]);
   const kind = document.getElementById('rb-akind');
@@ -1046,11 +1064,13 @@ function rbCheckFree(newId, editRule, endGesture){
     throw new Error(i18n('a rule for the end of this trigger already exists; merge or delete it first'));
 }
 
-// dry: only the checks of a save run; nothing is written or sent
+// dry: only the checks of a save run; nothing is written or sent. 'quiet' also leaves the
+// message alone and answers true or false.
 async function rbSave(editRule, dry){
-  const msg = document.getElementById('rb-msg'); msg.textContent='';
-  const ok = () => { msg.style.color = 'var(--ok, #2a9d4a)'; msg.textContent = i18n('The rule is valid. Nothing was saved or sent.'); };
-  msg.style.color = 'var(--bad)';
+  const quiet = dry === 'quiet';
+  const msg = document.getElementById('rb-msg'); if(!quiet) msg.textContent='';
+  const ok = () => { if(quiet) return true; msg.style.color = 'var(--ok, #2a9d4a)'; msg.textContent = i18n('The rule is valid. Nothing was saved or sent.'); };
+  if(!quiet) msg.style.color = 'var(--bad)';
   const type = document.getElementById('rb-ttype').value;
   // An edit writes the new rule FIRST and removes the old one only after that
   // succeeded (and only if it is a different rule): a rejected form loses nothing.
@@ -1144,11 +1164,11 @@ async function rbSave(editRule, dry){
       await api('/api/rules/delete', {method:'POST',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify({id:editRule.id})});
     }
-    closeModal();
-    if(RB_FROM){ rulesChanged(); return; }        // from a device: stay there, refresh the lists only
-    activeTab = 'auto'; rememberTab('auto');
-    renderTabs(); render();
-  }catch(e){ msg.textContent = i18n('Error: ')+e.message; }
+    if(quiet) return false;
+    if(RB_FROM) await rulesChanged();             // from a device: the lists only, its window comes back on Exit
+    else { activeTab = 'auto'; rememberTab('auto'); renderTabs(); render(); }
+    return newId;
+  }catch(e){ if(quiet) return false; msg.textContent = i18n('Error: ')+e.message; return false; }
 }
 
 

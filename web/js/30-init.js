@@ -4,7 +4,7 @@ async function init(){
   document.documentElement.style.setProperty('--offline-txt', JSON.stringify(i18n('offline')));
   document.documentElement.style.setProperty('--waiting-txt', JSON.stringify(i18n('waiting for report')));
   document.addEventListener('keydown', e => {
-    if(e.key === 'Escape' && openModalId) closeModal();
+    if(e.key === 'Escape' && openModalId && !e.defaultPrevented) modalExit();   // a question over the window takes its own Esc
     // Tab stays inside an open modal: focus wraps from the last control to the first and back
     if(e.key === 'Tab' && openModalId){
       const md = document.getElementById('md');
@@ -92,7 +92,7 @@ async function init(){
   connectWS();
   _initDone = true;
   document.getElementById('bd').onclick = e => {
-    if(e.target.id === 'bd') closeModal();
+    if(e.target.id === 'bd') modalExit();
   };
   document.getElementById('add-device-btn').onclick = openAddDevice;
   applyViewMode();

@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 
 def _take(start: str) -> str:
     i = PAGE.index(start)
+    if start.startswith(("const ", "let ")):                        # a one-line definition
+        return PAGE[i:PAGE.index("\n", i)] + "\n"
     depth, j = 0, PAGE.index("{", i)
     for k in range(j, len(PAGE)):
         depth += {"{": 1, "}": -1}.get(PAGE[k], 0)
@@ -156,6 +158,95 @@ class DryRun(unittest.TestCase):
         self.assertEqual([c[0] for c in puts], ["/api/bindings/r1/action/1_single"], r)
 
 
+class Quiet(unittest.TestCase):
+    PRE = DryRun.PRE + "\nconst rbEndOn = () => false;\n"
+
+    def _ok(self, setup: str, rules: str = "[]"):
+        pre = self.PRE.replace("const RULES = [];", "const RULES = %s;" % rules)
+        r = _run(pre + "els['rb-msg'].textContent = 'before';" + setup + "\n(async () => { const ok = await rbSave(null, 'quiet');"
+                 " console.log(JSON.stringify({ok, calls, msg: els['rb-msg'].textContent})); })();",
+                 ("function rbCheckFree(", "async function rbSave("))
+        self.assertEqual(r["calls"], [])                      # nothing is sent
+        self.assertEqual(r["msg"], "before")                  # nothing is shown
+        return r["ok"]
+
+    def test_quiet_check_answers_true_for_every_valid_trigger_type(self):
+        self.assertTrue(self._ok("mk('rb-ttype', 'button'); mk('rb-bdev', 'r1'); mk('rb-bgest', 'action|1_single');"))
+        self.assertTrue(self._ok("mk('rb-ttype', 'time'); mk('rb-time', '07:00'); document.querySelectorAll = () => [{dataset: {d: '0'}}];"))
+        self.assertTrue(self._ok("mk('rb-ttype', 'deviceon'); mk('rb-odev', 'l1'); mk('rb-ocode', '1'); mk('rb-after', '5');"))
+        self.assertTrue(self._ok("mk('rb-ttype', 'sensor'); mk('rb-sdev', 'm1'); mk('rb-scode', 'presence'); mk('rb-sedge', 'true');"))
+
+    def test_quiet_check_answers_false_for_every_refusal(self):
+        self.assertFalse(self._ok("mk('rb-ttype', 'button'); mk('rb-bdev', 'r1'); mk('rb-bgest', '');"))
+        self.assertFalse(self._ok("mk('rb-ttype', 'button'); mk('rb-bdev', 'r1'); mk('rb-bgest', 'action|1_single'); els['rb-atgt'].value = '';"))
+        self.assertFalse(self._ok("mk('rb-ttype', 'time'); mk('rb-time', '7pm');"))
+        self.assertFalse(self._ok("mk('rb-ttype', 'time'); mk('rb-time', '');"))
+        self.assertFalse(self._ok("mk('rb-ttype', 'deviceon'); mk('rb-odev', 'l1'); mk('rb-ocode', '1'); mk('rb-after', '0');"))
+        self.assertFalse(self._ok("mk('rb-ttype', 'sensor'); mk('rb-sdev', 'm1'); mk('rb-scode', 'p'); mk('rb-sedge', 'below'); mk('rb-sthr', '');"))
+        self.assertFalse(self._ok("mk('rb-ttype', 'button'); mk('rb-bdev', 'r1'); mk('rb-bgest', 'action|1_single');",
+                                  "[{id: 'b|r1|action|1_single'}]"))     # a rule of that trigger exists: the clash
+        self.assertFalse(self._ok("mk('rb-ttype', 'nothing');"))
+
+
+class FormKey(unittest.TestCase):
+    def test_the_key_follows_values_checkboxes_and_days_and_reverts(self):
+        r = _run(r"""
+        const asked = [];
+        let vals = [{value: 'a'}, {type: 'checkbox', checked: false, value: 'on'}], days = [{classList: {contains: () => false}}];
+        const document = {querySelectorAll: s => { asked.push(s); return s.includes('input') ? vals : days; }};
+        const k0 = rbFormKey();
+        vals[0].value = 'b'; const k1 = rbFormKey(); vals[0].value = 'a';
+        vals[1].checked = true; const k2 = rbFormKey(); vals[1].checked = false;
+        days[0] = {classList: {contains: () => true}}; const k3 = rbFormKey(); days[0] = {classList: {contains: () => false}};
+        vals.push({value: 'row'}); const k4 = rbFormKey(); vals.pop();
+        console.log(JSON.stringify({k: [k1, k2, k3, k4].map(k => k !== k0), back: rbFormKey() === k0, asked: asked.slice(0, 2)}));
+        """, ("function rbFormKey(",))
+        self.assertEqual(r["k"], [True] * 4)
+        self.assertTrue(r["back"])
+        self.assertIn(":not(.rb-find)", r["asked"][0])
+        self.assertIn(".rb-days .rb-day", r["asked"][1])
+
+
+class ApplySync(unittest.TestCase):
+    """The window's Apply (modalSync) as the rule editor uses it: read is the form key, ready the quiet check of a new rule."""
+    PRE = r"""
+    let openModalId = '__rule_builder__', RB_LOCK = false, RB_EDIT = null;
+    const btn = {disabled: true}; let key = 'k0', verdict = Promise.resolve(true);
+    const document = {querySelector: s => s === '#md .applybtn' ? btn : null};
+    const frameDialog = () => {}, tick = () => new Promise(r => setTimeout(r, 5));
+    const form = fresh => modalForm({read: () => key, fresh, ready: () => !RB_LOCK && (!!RB_EDIT || verdict), save: async () => {}});
+    """
+    FUNCS = ("let _mForm", "function modalForm(", "const modalFormOf", "function modalSync(")
+
+    def _go(self, js):
+        return _run(self.PRE + "(async () => {" + js + "})();", self.FUNCS)
+
+    def test_an_edit_is_on_only_while_the_form_differs(self):
+        r = self._go("""
+        RB_EDIT = {id: 'x'}; const f = form(false); await tick();
+        const out = [btn.disabled];
+        key = 'k1'; modalSync(); await tick(); out.push(btn.disabled);
+        key = 'k0'; modalSync(); await tick(); out.push(btn.disabled);
+        key = 'k1'; RB_LOCK = true; modalSync(); await tick(); out.push(btn.disabled);
+        RB_LOCK = false; btn.disabled = false; f.busy = true; modalSync(); await tick(); out.push(btn.disabled);
+        console.log(JSON.stringify(out));
+        """)
+        self.assertEqual(r, [True, False, True, True, True])
+
+    def test_a_new_rule_follows_the_quiet_check_and_drops_a_stale_answer(self):
+        r = self._go("""
+        const out = [];
+        form(true); await tick(); out.push(btn.disabled);
+        verdict = Promise.resolve(false); modalSync(); await tick(); out.push(btn.disabled);
+        let late; verdict = new Promise(f => { late = f; }); modalSync();
+        verdict = Promise.resolve(false); modalSync(); await tick();
+        late(true); await tick(); out.push(btn.disabled);                       // the older answer arrives last
+        btn.disabled = true; verdict = Promise.resolve(true); openModalId = null; modalSync(); await tick(); out.push(btn.disabled);
+        console.log(JSON.stringify(out));
+        """)
+        self.assertEqual(r, [False, True, True, True])
+
+
 class Markup(unittest.TestCase):
     def test_settings_help_i18n(self):
         sett = (ROOT / "web/js/35-settings.js").read_text(encoding="utf-8")
@@ -166,7 +257,21 @@ class Markup(unittest.TestCase):
             self.assertIn(i, help_js)
         rules = (ROOT / "web/js/60-rules.js").read_text(encoding="utf-8")
         self.assertIn("id=\"rb-check\"", rules)
+        self.assertIn("modalForm({read: rbFormKey", rules)            # Apply and Exit of the window frame, none of its own
+        self.assertNotIn("rb-save", rules)
+        self.assertNotIn("rb-accept", rules)
         self.assertFalse(re.search(r"[^\x00-\x7f]", rules))
+        self.assertIn("'window.apply'", help_js)
+        i18n_js0 = (ROOT / "i18n.js").read_text(encoding="utf-8")
+        for k in ("Automation editor", "Every window that edits something has Apply at the top: it saves the changes and the window stays open. Active only when "
+                  "something differs from what is saved; a new item: once it is complete. A refused save says why and keeps the changes."):
+            self.assertIn(f'"{k}":', i18n_js0)
+            self.assertIn(k, help_js)
+        css = (ROOT / "web/app.css").read_text(encoding="utf-8")
+        heads = re.findall(r"([^{}]*\.mbtns[^{}]*)\{([^}]*)\}", css)
+        self.assertGreaterEqual(len(heads), 4)
+        for _sel, body in heads:                       # no colour of its own: the theme decides
+            self.assertFalse(re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(", body), body)
         i18n_js = (ROOT / "i18n.js").read_text(encoding="utf-8")
         for k in ("Check without running", "Rule sentence and check", "When {0} ({1}) -> {2}"):
             self.assertIn(f'"{k}":', i18n_js)

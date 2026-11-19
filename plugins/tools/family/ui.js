@@ -371,7 +371,6 @@ async function openRights(uid){
         ${roomNames.map(n => group('room:' + n, n, rooms[n])).join('')}
         ${other.length ? group('other', i18n('Other'), other) : ''}
       </div>
-      <button class="primary" id="fr-save" style="margin-top:10px">${i18n('Save')}</button>
       <div id="fr-out" class="bindcaption"></div>
     </section></div>`, MID + 'rights');
   const md = document.getElementById('md');
@@ -421,15 +420,16 @@ async function openRights(uid){
     });
   };
   showLevel();
-  md.querySelector('#fr-save').onclick = async () => {
+  Home.form({read: () => [chosen(), ...[...md.querySelectorAll('[data-dev]')].map(s => s.value)], save: async () => {
     const devices = {}, lvl = chosen();
     md.querySelectorAll('[data-dev]').forEach(s => { if (s.value) devices[s.dataset.dev] = s.value; });
+    md.querySelector('#fr-out').textContent = '';
     try {
       await Home.api('/api/family/' + encodeURIComponent(uid) + '/rights', {method:'PUT', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({admin: lvl === 'admin', full: lvl !== 'limited', devices})});
-      Home.closeModal(); load();
-    } catch(e){ md.querySelector('#fr-out').textContent = e.message||e; }
-  };
+      load();
+    } catch(e){ md.querySelector('#fr-out').textContent = e.message||e; return false; }
+  }});
 }
 
 // Without Firebase the server sends the QR's text and the browser draws it (qrcode-generator, MIT)

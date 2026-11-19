@@ -200,23 +200,27 @@ class UxPolish(unittest.TestCase):
 
     def test_modal_chrome_markup(self):
         modal = (ROOT / "web/js/80-modal.js").read_text(encoding="utf-8")
-        self.assertIn('<button class="closebtn" onclick="closeModal()">${i18n(\'Close\')}</button>', modal)
-        self.assertIn("closebtn mxauto", modal)                       # a window with no Close of its own gets one
-        self.assertIn("i18n('Accept') : i18n('OK')", modal)           # the footer: Accept changes, OK only shows
-        self.assertIn("e.key === 'Escape' && openModalId", (ROOT / "web/js/30-init.js").read_text(encoding="utf-8"))
+        self.assertIn("xb.className = 'closebtn'", modal)              # every window gets Exit at its top (frameDialog)
+        self.assertIn("i18n('Exit')", modal)
+        self.assertIn("ab.className = 'dlg-btn primary applybtn'", modal)   # and Apply when it declares a form
+        self.assertNotIn("i18n('Accept')", modal)                      # no footer Accept / OK that only closes
+        self.assertNotIn("okbtn", modal)
+        init = (ROOT / "web/js/30-init.js").read_text(encoding="utf-8")
+        self.assertIn("e.key === 'Escape' && openModalId", init)
+        self.assertIn("if(e.target.id === 'bd') modalExit();", init)   # Esc and the backdrop ask about unsaved changes too
         css = (ROOT / "web/app.css").read_text(encoding="utf-8")
-        self.assertNotIn("#md .closebtn, #md .okbtn", css)
-        self.assertIn("body.nocross #md .closebtn", css)
-        self.assertIn("#md .mfoot .mfdup{display:none!important}", css)   # an own footer's Close / Cancel: the top one does it
-        self.assertRegex(css, r"\.modal \.head\{padding:20px 120px 14px 22px;flex:none;")   # pinned title, room kept for Close
+        self.assertNotIn("okbtn", css)
+        self.assertNotIn("nocross", css)                               # Exit is the one way out: no setting hides it
+        self.assertIn("#md .mfoot .mfdup{display:none!important}", css)   # an own footer's Close / Cancel: Exit does it
+        self.assertIn(".modal .head.framed{padding-right:22px}", css)
+        self.assertRegex(css, r"\.modal \.head\{padding:20px 120px 14px 22px;flex:none;")
         self.assertEqual(modal.count('<details class="rare"${modalFoldOn() ? \'\' : \' open\'}>'), 2)
         sett = (ROOT / "web/js/35-settings.js").read_text(encoding="utf-8")
-        for k in ("modal.cross", "modal.fold"):
-            self.assertIn("localStorage.setItem('%s'" % k, sett)
+        self.assertIn("localStorage.setItem('modal.fold'", sett)
+        self.assertNotIn("st-modal-cross", sett)
         helps = (ROOT / "web/js/20-help.js").read_text(encoding="utf-8")
-        for sel in ("#st-kinds-drop", "#st-modal-cross", "#st-modal-fold"):
+        for sel in ("#st-kinds-drop", "#st-modal-fold", "#md .applybtn", "#md .closebtn"):
             self.assertIn("sel: '%s'" % sel, helps)
-
 
 if __name__ == "__main__":
     unittest.main()
