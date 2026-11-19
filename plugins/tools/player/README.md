@@ -1,6 +1,8 @@
 # player - a film on a TV, played by the computer at that TV
 
-A **player** is a computer of the house (plug-in `computers`) at a TV, with the role **Player (mpv)** installed from its card
+A **player** is a computer of the house (plug-in `computers`) at a TV, with the role **Player (mpv)** - or **Media player**
+(plug-in `media`: the same ctl.py, plus a menu for the touchmouse and a local HLS proxy; `kind` media in `/api/player`;
+a computer with both is listed once, as its Media player) - installed from its card
 (Settings -> Devices -> Computers and servers -> the computer -> Player (mpv) -> Install). Every computer at a TV can have
 one; there is nothing to pick on the Servers tab. Not in a WSL: it plays on the screen of a Linux computer.
 
@@ -54,7 +56,10 @@ def info(id, translation=None):
     #     "seasons"?: [{"n", "episodes": [{"n", "title"?}]}], "qualities"?: ["1080p", ...]}
     # translation given: the seasons and qualities of that translation
 def stream(id, translation=None, season=None, episode=None, quality=None):
-    # -> {"url", "headers"?: {"Referer": ..., "User-Agent": ..., "Cookie": ...}, "subs"?: [url], "title"?}
+    # -> {"url", "headers"?: {"Referer": ..., "User-Agent": ..., "Cookie": ...}, "subs"?: [url], "title"?,
+    #     "proxy"?: True,        # the site's servers need the Media player's proxy: plays only on a Media player
+    #     "menu"?: {"voice": 1, "quality": "480", "voices": [{"title", "qualities": ["1080", ...],
+    #               "urls": {"1080": url, ...}, "subs": [{"title", "lang", "url"}]}]}}   # its menu: every voice and quality
 ```
 
 It runs inside the backend (trusted code, like a plug-in), on the house's computer: the stream address is asked there and

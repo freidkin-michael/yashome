@@ -125,6 +125,12 @@ points the tunnel there; the card shows whether it is up. The helper keeps its t
   (`helper/roles/player-install.sh`) puts mpv and the player plug-in's user unit there, Remove takes them off (mpv stays).
   The house drives it through the helper over ssh: the player plug-in's README.
 
+- **Media player**: likewise on every computer at a TV that wants one (no Use; not in a WSL), shown on the Servers tab
+  where it is installed (its own plug-in media, so it shows while the plug-in player is off). Install
+  (`helper/roles/media-install.sh`) puts mpv with a menu for the touchmouse (voice, quality, subtitles), a local HLS proxy
+  (127.0.0.1:8767, curl_cffi in its venv) and the player's ctl.py in `/opt/yashome-media`; Remove takes them off (mpv
+  stays). The plug-in player drives it like a player: the media plug-in's README.
+
 - **Thread border router** (Linux only, not a WSL): on every computer with a Thread radio that should be one (no Use; the
   thread plug-in uses them all, its main one picked on its page). Install picks the radio among the computer's
   `/dev/serial/by-id` devices the probe lists (likely Thread radios first) and its baud rate (guessed from the name);
@@ -157,6 +163,6 @@ The arguments reach a script inside it (`set -- ...` at its top), never on a com
 A computer found at another address with the same host name moves there when its old address does not answer.
 Owner only (the house token).
 
-A role of many computers (`thread`, `player`, `touchmouse`) shows as running (green) when its own plug-in says so:
+A role of many computers (`thread`, `player`, `media`, `touchmouse`) shows as running (green) when its own plug-in says so:
 `role_active(computer)` in that plug-in (thread: the router answers and is on the network); without it, never. So does
 the one-per-house `matter` (the house is connected to the controller there).

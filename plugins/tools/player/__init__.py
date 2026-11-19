@@ -36,6 +36,7 @@ GUEST_READ = ("/api/player", "/api/player/sources", "/api/player/search", "/api/
 GUEST_USE = (r"^/api/player/.+$",)
 
 ROLE = "player"
+ROLES = {"player": "player", "media": "media"}   # the role -> its kind (the helper's ctl path): the Media player is one too
 STATE_TTL = 2.0                    # a player's state is asked again after this
 TV_WAKE_S = 40                     # a TV switched on answers within this (LG: Wake-on-LAN, then its socket)
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -51,8 +52,14 @@ def _computers():
 
 
 def players() -> list:
-    """The computers with a player: {id, name, host, user, tv, input}."""
-    return [p for p in _computers().with_role(ROLE) if not p.get("wsl")]
+    """The computers with a player or a Media player: {id, name, host, user, tv, input, kind}; a computer with both is
+    listed once, as its Media player (it has the menu and the proxy)."""
+    out = {}
+    for role, kind in ROLES.items():
+        for p in _computers().with_role(role):
+            if not p.get("wsl"):
+                out[p["id"]] = dict(p, kind=kind)
+    return list(out.values())
 
 
 def _player(pid: str) -> dict:
@@ -71,7 +78,8 @@ def _send(p: dict, cmd: dict) -> dict:
 def _send_raw(p: dict, cmd: dict) -> dict:
     """One command to its ctl.py; its state back (kept for STATE_TTL), an error of the player as 409."""
     try:
-        out = core.helper("POST", "/v1/hosts/player", {"host": p["host"], "user": p["user"], **cmd}, 20)
+        kind = {"kind": "media"} if p.get("kind") == "media" else {}       # the plain player: the helper's default
+        out = core.helper("POST", "/v1/hosts/player", {"host": p["host"], "user": p["user"], **kind, **cmd}, 20)
     except HTTPException as e:
         out = {"ok": False, "error": str(e.detail).removeprefix("helper: ")}
     if not out.get("ok"):
@@ -96,7 +104,7 @@ def _state(p: dict) -> tuple:
 
 def _view(p: dict, st=None, err=None) -> dict:
     tv = core.DEVICES.get(p.get("tv") or "") or {}
-    return {"id": p["id"], "name": p["name"], "tv": p.get("tv") if tv else None, "tv_name": tv.get("name"),
+    return {"id": p["id"], "name": p["name"], "kind": p.get("kind") or "player", "tv": p.get("tv") if tv else None, "tv_name": tv.get("name"),
             "input": p.get("input"), "state": st, "error": err, "watching": _watch["now"].get(p["id"])}
 
 
@@ -381,8 +389,16 @@ def _label(w: dict, s: dict) -> str:
 
 async def _watch_on(p: dict, w: dict, start=None) -> dict:
     s = await asyncio.to_thread(_stream, w)
+    media = p.get("kind") == "media"
+    if s.get("proxy") and not media:      # the site's servers need the Media player's proxy (and its headers there)
+        raise HTTPException(409, f"{w['source']}: this film plays only on a Media player (Computers and servers -> "
+                                 "a computer's card -> Media player -> Install)")
     note = await _tv_ready(p)
     cmd = {"cmd": "play", "url": s["url"], "title": _label(w, s)}
+    if media and s.get("proxy"):
+        cmd["proxy"] = True
+    if media and isinstance(s.get("menu"), dict):     # every voice and quality for the player's own menu
+        cmd["menu"] = dict(s["menu"], title=_label(w, s))
     if s.get("headers"):
         cmd["headers"] = {str(k): str(v) for k, v in s["headers"].items()}
     subs = [x if isinstance(x, str) else (x or {}).get("url") for x in s.get("subs") or []]

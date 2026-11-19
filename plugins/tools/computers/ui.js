@@ -14,8 +14,8 @@
                'sudo asks for a password': 'the house cannot install there: the computer asks for a password',
                'its host key changed': 'Reinstalled? Press Trust again'};
   const why = e => i18n(WHY[e] || 'no connection: is the computer switched on?');
-  const SERVERS = ['build', 'tts', 'llm', 'yashgen', 'player', 'touchmouse', 'thread', 'matter'];   // the app builder ('apk') is an option of the build server
-  const MANY = ['player', 'touchmouse', 'thread'];             // on every computer that wants one: Servers lists where they are
+  const SERVERS = ['build', 'tts', 'llm', 'yashgen', 'player', 'media', 'touchmouse', 'thread', 'matter'];   // the app builder ('apk') is an option of the build server
+  const MANY = ['player', 'media', 'touchmouse', 'thread'];             // on every computer that wants one: Servers lists where they are
   const ONE = ['matter'];                                     // one per house, used where it is installed: no pick, Remove while in use
   const OWN = [...MANY, ...ONE];                              // installed and removed on the card, the house's own computer too
   // a Thread border router's radio: the computer's serial devices (likely radios first) and the baud rate guessed for each
@@ -248,6 +248,7 @@
           : a === 'remove' && b.dataset.role === 'matter' ? i18n('Remove the Matter controller from {0}? Its devices stay paired to its network, kept there in /var/backups; a new controller cannot reach them until they are reset and paired again.', c.name)
           : a === 'install' && b.dataset.role === 'touchmouse' ? i18n('The house logs in to {0} and installs the touchmouse receiver there as root: a phone or a panel moves its pointer. Go on?', c.name)
           : a === 'install' && b.dataset.role === 'player' ? i18n('The house logs in to {0} and installs its player there as root (mpv, when missing): it plays on the screen of the user the house logs in as. Go on?', c.name)
+          : a === 'install' && b.dataset.role === 'media' ? i18n('The house logs in to {0} and installs the Media player there as root (mpv and python3-venv when missing, a local stream proxy): it plays on the screen of the user the house logs in as, its menu opens with Enter or a right click. Go on?', c.name)
           : a === 'install' ? i18n('The house logs in to {0} and installs the {1} there as root (docker too, when missing). The Servers tab picks where it runs. Go on?', c.name, i18n(role))
           : a === 'remove' ? i18n('Remove the {1} from {0}, with its data (caches, models)?', c.name, i18n(role)) : '';
         if(ask && !confirm(ask)) return v;

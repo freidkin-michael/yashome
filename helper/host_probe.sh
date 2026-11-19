@@ -43,6 +43,7 @@ for d in /opt/yashome-*/; do [ -f "$d/compose.yml" ] && echo "role=$(basename "$
 [ -f /storage/otbr/ctl.sh ] && echo role=thread                                     # a native Thread router (systemd unit)
 [ -x /storage/otbr/bin/otbr-agent ] && echo thread_native=1
 [ -f /opt/yashome-player/ctl.py ] && echo role=player                                # mpv, a user unit: no compose
+[ -f /opt/yashome-media/ctl.py ] && echo role=media                                  # the Media player: user units too
 [ -f /usr/local/lib/yashome/touchmouse-rx.py ] && echo role=touchmouse              # the touchmouse receiver: a system unit
 sudo -n grep -qs '^  apk-builder:' /opt/yashome-build/compose.yml && echo role=apk     # the installer keeps it root's only
 if command -v ollama >/dev/null 2>&1 || [ -x "$HOME/ollama/bin/ollama" ]; then            # LLM: Ollama, system-wide or in the home (WSL)

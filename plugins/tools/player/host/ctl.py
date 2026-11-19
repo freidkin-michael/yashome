@@ -11,15 +11,29 @@ on a command line): {"cmd": "status" | "play" | "pause" | "seek" | "volume" | "m
 - seek {by} seconds from here, or {to} seconds from the start;
 - volume {level} 0-130, or {by};
 - audio {id}, sub {id}: a track of the playing file (the status lists them), 0 = none.
-Out: {"ok": true, "state": {...}} or {"ok": false, "error": "..."}; exit code 0 either way (1: not JSON in)."""
+Out: {"ok": true, "state": {...}} or {"ok": false, "error": "..."}; exit code 0 either way (1: not JSON in).
+
+The same file serves the role Media player (plug-in media, installed in /opt/yashome-media): the socket follows the
+folder it runs from (yashome-player or yashome-media), and its play takes two more keys:
+- proxy: true - the address and the subtitle files go through the media player's local HLS proxy (127.0.0.1, port in
+  proxy.port beside this file), which sends the headers itself and retries a stream's flaky servers;
+- menu: {title, voice, quality, voices: [{title, qualities, urls: {quality: url}, subs: [{title, lang, url}]}]} -
+  every voice and quality of the film for the player's own menu (media-menu.lua): mpv gets it as script-message
+  media-load and opens the voice and quality picked, from start."""
+import base64
 import json
 import os
 import re
 import socket
 import sys
 import time
+from urllib.parse import quote
 
-SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "yashome-player", "mpv.sock")
+_HERE = os.path.dirname(os.path.abspath(__file__))
+ROLE_DIR = os.path.basename(_HERE) if os.path.basename(_HERE) in ("yashome-player", "yashome-media") else "yashome-player"
+SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", ROLE_DIR, "mpv.sock")
+PROXY_PORT_FILE = os.path.join(_HERE, "proxy.port")      # written by media-install.sh: the media player has a proxy
+VOICES_MAX, QUALITIES_MAX, MENU_SUBS_MAX = 12, 8, 10
 TIMEOUT = 5
 URL_RE = re.compile(r"^https?://[^\s\x00-\x1f]{1,2000}$")
 TRACKS_MAX = 40
@@ -30,6 +44,49 @@ SUBS_MAX = 10
 
 class Error(Exception):
     pass
+
+
+def proxy_port():
+    """The local HLS proxy's port of a media player; None: no proxy here (a plain player)."""
+    try:
+        port = int(open(PROXY_PORT_FILE, encoding="utf-8").read().strip())
+    except (OSError, ValueError):
+        return None
+    return port if 0 < port < 65536 else None
+
+
+def proxied(url: str, headers: dict, port: int) -> str:
+    """http://127.0.0.1:<port>/p/<headers as base64url JSON>/<scheme>/<host>/<path>: the proxy reads the headers from
+    the path, so the relative addresses inside a playlist go through it as well."""
+    h = base64.urlsafe_b64encode(json.dumps(headers or {}, separators=(",", ":")).encode()).decode().rstrip("=") or "e30"
+    scheme, rest = url.split("://", 1)
+    return f"http://127.0.0.1:{port}/p/{h}/{scheme}/{quote(rest, safe='/:?&=%@+,;~!$*()[]')}"
+
+
+def check_menu(menu, headers: dict, port) -> dict:
+    """The menu of a film as media-menu.lua takes it, every address checked (and proxied when the play is)."""
+    if not isinstance(menu, dict) or not isinstance(menu.get("voices"), list) or not 0 < len(menu["voices"]) <= VOICES_MAX:
+        raise Error(f"menu: 1-{VOICES_MAX} voices")
+    url = (lambda u: proxied(u, headers, port)) if port else (lambda u: u)
+    voices = []
+    for v in menu["voices"]:
+        if not isinstance(v, dict) or not isinstance(v.get("urls"), dict) or not 0 < len(v["urls"]) <= QUALITIES_MAX:
+            raise Error(f"menu: a voice has 1-{QUALITIES_MAX} qualities")
+        urls = {}
+        for q, u in v["urls"].items():
+            if not isinstance(u, str) or not URL_RE.match(u):
+                raise Error("menu: an address is not http(s)")
+            urls[str(q)[:20]] = url(u)
+        subs = []
+        for x in (v.get("subs") or [])[:MENU_SUBS_MAX]:
+            if not isinstance(x, dict) or not isinstance(x.get("url"), str) or not URL_RE.match(x["url"]):
+                raise Error("menu: a subtitle address is not http(s)")
+            subs.append({"title": str(x.get("title") or "")[:60], "lang": str(x.get("lang") or "")[:10], "url": url(x["url"])})
+        qs = [str(q)[:20] for q in v.get("qualities") or urls if str(q)[:20] in urls][:QUALITIES_MAX] or list(urls)
+        voices.append({"title": str(v.get("title") or "")[:80], "qualities": qs, "urls": urls, "subs": subs})
+    voice = menu.get("voice") if isinstance(menu.get("voice"), int) and 1 <= menu["voice"] <= len(voices) else 1
+    return {"title": str(menu.get("title") or "")[:200], "voices": voices, "voice": voice,
+            "quality": str(menu.get("quality") or "")[:20]}
 
 
 class Mpv:
@@ -116,13 +173,31 @@ def run(req: dict, mpv=None) -> dict:
             raise Error(f"headers: at most {HEADERS_MAX} {{name: value}}, one line each")
         if not isinstance(subs, list) or len(subs) > SUBS_MAX or not all(isinstance(u, str) and URL_RE.match(u) for u in subs):
             raise Error(f"subs: at most {SUBS_MAX} http(s) addresses")
+        port = None
+        if req.get("proxy"):
+            port = proxy_port()
+            if port is None:
+                raise Error("this film needs a media player (its proxy): this computer has only the plain player")
+        start = req.get("start")
+        start = 0 if not start else num(start, "start", 0)
+        menu = check_menu(req["menu"], headers, port) if req.get("menu") is not None else None
+        if menu is not None and ROLE_DIR != "yashome-media":
+            menu = None                   # the plain player has no menu script: the address alone
+        if port:
+            url, subs, headers = proxied(url, headers, port), [proxied(u, headers, port) for u in subs], {}
         mpv("set_property", "http-header-fields", [f"{k}: {v}" for k, v in headers.items()])
         mpv("set_property", "sub-files", subs)
-        start = req.get("start")
-        mpv("set_property", "start", "none" if not start else str(num(start, "start", 0)))
-        mpv("set_property", "force-media-title", str(req.get("title") or "")[:200])
         mpv("set_property", "fullscreen", True)
-        mpv("loadfile", url, "replace")
+        if menu is not None:              # media-menu.lua opens the voice and quality picked (title, start, its subs)
+            menu["start"] = start
+            if not menu["title"]:
+                menu["title"] = str(req.get("title") or "")[:200]
+            mpv("set_property", "sub-files", [])
+            mpv("script-message", "media-load", json.dumps(menu, ensure_ascii=False))
+        else:
+            mpv("set_property", "start", "none" if not start else str(start))
+            mpv("set_property", "force-media-title", str(req.get("title") or "")[:200])
+            mpv("loadfile", url, "replace")
         mpv("set_property", "pause", False)
     elif cmd in ("pause", "mute"):
         on = req.get("on")

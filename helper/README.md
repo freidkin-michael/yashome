@@ -44,12 +44,13 @@ things and nothing else.
   checkout goes to `sudo -n sh -s -- <args>` there (as root: `sh -s`; under `timeout(1)` where the host has one, else the
   helper's own timer ends it); each argument has its own pattern, a host whose key is not known yet
   (never checked) is refused, and so is a changed key (`StrictHostKeyChecking=yes`). Roles: build, apk, tts, llm,
-  yashgen, player, touchmouse, thread, matter (scripts in `helper/roles/` and the build plug-in; thread takes a name of
+  yashgen, player, media, touchmouse, thread, matter (scripts in `helper/roles/` and the build plug-in; thread takes a name of
   `/dev/serial/by-id`, never a path, and a baud rate of a fixed list). After every run the hello
   responder (UDP 7708, `helper/roles/hello-install.sh`) is installed there too
-- `POST /v1/hosts/player {"host", "user", "cmd", ...}` - one command to the player of a computer (plug-in player): only the
-  command's own fields, each of its type (an http(s) address for play), go on the stdin of the fixed
-  `python3 /opt/yashome-player/ctl.py` there; its answer `{ok, state | error}` comes back. One ssh connection per computer
+- `POST /v1/hosts/player {"host", "user", "kind"?, "cmd", ...}` - one command to the player of a computer (plug-in player): only the
+  command's own fields, each of its type (an http(s) address for play; `proxy` true or false and a checked `menu` of
+  voices and qualities, every address http(s), for the Media player), go on the stdin of the fixed
+  `python3 /opt/yashome-player/ctl.py` there (`kind` media: `/opt/yashome-media/ctl.py`); its answer `{ok, state | error}` comes back. One ssh connection per computer
   (`-M -N -f`, ControlPersist 5 min, on /dev/null) carries the commands; not in a WSL
 - `POST /v1/hosts/thread {"host", "user", "cmd", ...}` - a Thread border router (plug-in thread): only the fixed
   `/opt/yashome-thread/ctl.sh`, else the native `/storage/otbr/ctl.sh`, there (through `sudo -n`, not as root; under

@@ -924,3 +924,29 @@ def test_the_probe_as_root_says_sudo_yes_and_sees_a_native_thread_router(tmp_pat
     monkeypatch.setattr(helper, "SSH_KEYS", str(tmp_path / "keys"))
     out = helper.check_host(helper.Config({"YASHOME_DIR": str(tmp_path), "HELPER_KEY": KEY}), "192.0.2.207", "root")
     assert out["ok"] and out["thread_native"] is True and "thread" in out["roles"]
+
+
+def test_a_media_player_command_reaches_its_own_ctl_with_a_checked_menu(fake_ssh, monkeypatch, tmp_path):
+    cfg, log = fake_ssh
+    monkeypatch.setenv("FAKE_SSH_MODE", "player")
+    (tmp_path / ".helper").mkdir(exist_ok=True)
+    (tmp_path / ".helper" / "hosts_known_hosts").write_text("")
+    voice = {"title": "Dub", "qualities": ["480", "720"], "urls": {"480": "https://cdn.example.com/480.m3u8",
+             "720": "https://cdn.example.com/720.m3u8"}, "subs": [{"title": "English", "lang": "eng", "url": "https://cdn.example.com/e.vtt"}]}
+    body = {"host": "192.0.2.61", "user": "fraddy", "kind": "media", "cmd": "play", "url": "https://cdn.example.com/480.m3u8",
+            "proxy": True, "menu": {"title": "A film", "voice": 1, "quality": "480", "voices": [voice], "evil": "x"}}
+    st, _ = helper.post_hosts_player(cfg, body)
+    assert st == 200
+    sent = json.loads((tmp_path / "ssh.log.in").read_text().strip().splitlines()[-1])
+    assert sent["proxy"] is True and sent["menu"] == {"title": "A film", "quality": "480", "voice": 1, "voices": [voice]}
+    assert log.read_text().splitlines()[-1].endswith("-l fraddy 192.0.2.61 python3 /opt/yashome-media/ctl.py")
+    for bad in ({"kind": "root"}, {"proxy": "yes"}, {"menu": {"voices": []}}, {"menu": {"voices": [{"urls": {}}]}},
+                {"menu": {"voices": [dict(voice, urls={"480": "file:///etc/passwd"})]}},
+                {"menu": {"voices": [dict(voice, subs=[{"url": "ftp://x"}])]}},
+                {"menu": {"voices": [voice] * 13}}, {"menu": {"voices": [dict(voice, urls={str(i): "https://a.example.com/" for i in range(9)})]}}):
+        with pytest.raises(helper.HttpError):
+            helper.post_hosts_player(cfg, {**body, **bad})
+    helper.post_hosts_player(cfg, {"host": "192.0.2.61", "user": "fraddy", "cmd": "status"})
+    assert log.read_text().splitlines()[-1].endswith("python3 /opt/yashome-player/ctl.py")      # no kind: the plain player
+    assert helper.ROLE_SCRIPTS[("media", "install")] == ("helper/roles/media-install.sh", ("house",))
+    assert helper.ROLE_SCRIPTS[("media", "remove")] == ("helper/roles/media-remove.sh", ())

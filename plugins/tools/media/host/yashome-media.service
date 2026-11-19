@@ -1,0 +1,22 @@
+# /etc/systemd/user/yashome-media.service
+# The house's Media player on this computer (role media, installed by helper/roles/media-install.sh): mpv waiting with no
+# window, its menu (media-menu.lua: voice, quality, subtitles; Enter / Menu / a right click, the touchmouse's keys), driven
+# by ctl.py through its IPC socket. A user unit of the graphical session: mpv draws on this user's screen. Streams that
+# need it come through the local proxy (yashome-media-proxy, 127.0.0.1:8767).
+[Unit]
+Description=Yashome Media player: mpv with a touch menu on this computer's screen
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+RuntimeDirectory=yashome-media
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/mpv --idle=yes --force-window=no --fullscreen --keep-open=no --no-terminal \
+  --input-ipc-server=%t/yashome-media/mpv.sock --script=/opt/yashome-media/media-menu.lua --hwdec=auto-safe --ytdl=no \
+  --cache=yes --demuxer-max-bytes=300MiB --demuxer-readahead-secs=60 \
+  --osd-level=1 --osd-font-size=40 --sub-auto=fuzzy
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

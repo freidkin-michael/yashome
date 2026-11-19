@@ -178,6 +178,8 @@
     "Done": "Готово",
     "Refresh while installing, seconds": "Обновлять при установке, секунд",
     "How often the card asks the house for the steps of an install or a remove that is going on, 2 to 10 seconds. The card follows it by itself and stops when it ends.": "Как часто карточка спрашивает дом о шагах идущей установки или удаления, от 2 до 10 секунд. Карточка следит за ней сама и перестаёт, когда она кончилась.",
-    "Closes the text of a failed install or remove on the card. It stays there until you close it; the text can be selected and copied.": "Закрывает текст неудавшейся установки или удаления на карточке. Он остаётся, пока вы его не закроете; текст можно выделить и скопировать."
+    "Closes the text of a failed install or remove on the card. It stays there until you close it; the text can be selected and copied.": "Закрывает текст неудавшейся установки или удаления на карточке. Он остаётся, пока вы его не закроете; текст можно выделить и скопировать.",
+    "Media player": "Медиаплеер",
+    "The house logs in to {0} and installs the Media player there as root (mpv and python3-venv when missing, a local stream proxy): it plays on the screen of the user the house logs in as, its menu opens with Enter or a right click. Go on?": "Дом зайдёт на {0} и установит там Медиаплеер от root (mpv и python3-venv, если их нет, локальный прокси потоков): он играет на экране пользователя, под которым заходит дом, меню открывается по Enter или правому клику. Продолжить?"
   }
 }

@@ -1,0 +1,13 @@
+# /etc/systemd/user/yashome-media-proxy.service
+# The Media player's local HLS proxy (media-proxy.py, 127.0.0.1:8767 only): retries a stream's flaky servers and sends a
+# site's headers; curl_cffi in its venv (/opt/yashome-media/venv) makes it look like a browser.
+[Unit]
+Description=Yashome Media player: local HLS proxy (127.0.0.1:8767)
+
+[Service]
+ExecStart=/opt/yashome-media/venv/bin/python /opt/yashome-media/media-proxy.py 8767
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

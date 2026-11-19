@@ -52,10 +52,11 @@ ROLES = {"build": {"title": "Build server", "plugin": "build"},
          "llm": {"title": "Big model (LLM)", "plugin": "voice"},
          "yashgen": {"title": "yashGen firmware builder", "plugin": "fwgen"},
          "player": {"title": "Player (mpv)", "plugin": "player"},      # one on every computer at a TV: no Use
+         "media": {"title": "Media player", "plugin": "media"},        # mpv with a touch menu and an HLS proxy: likewise
          "touchmouse": {"title": "Touchmouse receiver", "plugin": "touchmouse"},
          "thread": {"title": "Thread border router", "plugin": "thread"},     # any number: the thread plug-in uses them all
          "matter": {"title": "Matter controller", "plugin": "matter"}}
-MANY = ("player", "touchmouse", "thread")    # on every computer that wants one: nothing to pick (Servers lists where they are)
+MANY = ("player", "media", "touchmouse", "thread")    # on every computer that wants one: nothing to pick (Servers lists where they are)
 ONE = ("matter",)                            # one per house, used where it is installed: Install and Remove on the card, no Use
 BAUDS = (115200, 460800, 1000000)
 RADIO_HINT = re.compile(r"thread|rcp|openthread|sonoff|itead|silicon_labs|efr32|nordic|nrf|zephyr|esp32-?h2|smlight", re.I)

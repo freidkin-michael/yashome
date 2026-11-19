@@ -1,0 +1,298 @@
+"""media: the role Media player - its files for the installer (ctl.py of the player, the menu, the proxy, the units, the
+menu's words), ctl.py in its folder (its socket, the proxy, the menu), the proxy itself (headers in the path, playlists
+rewritten, retries, the server that answered, segments ahead), the plug-in player driving it, computers installing it."""
+import importlib.util
+import io
+import json
+import re
+import shutil
+import sys
+import tarfile
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app as core
+
+REPO = Path(__file__).resolve().parents[2]
+me = sys.modules["yashome_plugins.media"]
+player = sys.modules["yashome_plugins.player"]
+pcs = sys.modules["yashome_plugins.computers"]
+HOUSE = {"Authorization": "Bearer test-token-not-real"}
+HOST = REPO / "plugins/tools/media/host"
+
+
+def load(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+proxy = load(HOST / "media-proxy.py", "media_proxy")
+
+
+@pytest.fixture
+def media_ctl(tmp_path):
+    """ctl.py as installed in /opt/yashome-media: a copy in a folder of that name, with its proxy.port beside it."""
+    d = tmp_path / "yashome-media"
+    d.mkdir()
+    shutil.copy(REPO / "plugins/tools/player/host/ctl.py", d / "ctl.py")
+    (d / "proxy.port").write_text("8767\n")
+    return load(d / "ctl.py", "media_ctl")
+
+
+class Mpv:
+    """What ctl.run needs of mpv: commands logged, properties kept."""
+
+    def __init__(self):
+        self.log, self.props = [], {"idle-active": True, "volume": 100.0, "mute": False}
+
+    def __call__(self, *cmd):
+        self.log.append(list(cmd))
+        if cmd[0] == "set_property":
+            self.props[cmd[1]] = cmd[2]
+        if cmd[0] == "loadfile":
+            self.props.update({"idle-active": False, "path": cmd[1]})
+
+    def get(self, prop, default=None):
+        return self.props.get(prop, default)
+
+
+def test_the_installer_gets_ctl_the_menu_the_proxy_the_units_and_the_words_without_the_token(monkeypatch):
+    c = TestClient(core.app)
+    monkeypatch.setattr(core, "house_lang", lambda: "ru")
+    r = c.get("/plugins/media/host.tar.gz")
+    assert r.status_code == 200
+    with tarfile.open(fileobj=io.BytesIO(r.content)) as t:
+        assert sorted(t.getnames()) == ["ctl.py", "labels.json", "media-menu.lua", "media-proxy.py", "proxy.port",
+                                        "yashome-media-proxy.service", "yashome-media.service"]
+        assert t.getmember("ctl.py").mode == 0o755 and t.getmember("media-proxy.py").mode == 0o755
+        assert t.getmember("yashome-media.service").mode == 0o644 and t.getmember("ctl.py").uid == 0
+        assert t.extractfile("ctl.py").read() == (REPO / "plugins/tools/player/host/ctl.py").read_bytes()
+        words = json.loads(t.extractfile("labels.json").read())
+        assert t.extractfile("proxy.port").read().strip() == b"8767"
+    assert words["voice"] == "Озвучка" and words["subs_off"] == "Выключены" and set(words) == set(me.LABELS)
+    assert me.labels("en") == me.LABELS and me.labels("xx")["close"] == "Close"           # no dictionary: English
+
+
+def test_the_menus_words_and_keys_match_its_script():
+    lua = (HOST / "media-menu.lua").read_text()
+    table = re.search(r"local L = \{(.*?)\}", lua, re.S).group(1)
+    assert set(re.findall(r"(\w+) = \"", table)) == set(me.LABELS)                       # every word labels.json can carry
+    menu_keys = set(re.findall(r'"(\w+)"', re.search(r"local MENU_KEYS = \{(.*?)\}", lua).group(1)))
+    open_keys = set(re.findall(r'"(\w+)"', re.search(r"local OPEN_KEYS = \{(.*?)\}", lua).group(1)))
+    assert open_keys == {"ENTER", "KP_ENTER", "MENU", "MBTN_RIGHT"}
+    assert not menu_keys & open_keys            # one section per script: closing the menu must not drop the open keys
+    assert {"UP", "DOWN", "BACK", "MBTN_LEFT", "WHEEL_UP", "WHEEL_DOWN"} <= menu_keys
+    unit = (HOST / "yashome-media.service").read_text()
+    assert "--script=/opt/yashome-media/media-menu.lua" in unit and "%t/yashome-media/mpv.sock" in unit
+    assert "RuntimeDirectory=yashome-media" in unit
+    assert "ExecStart=/opt/yashome-media/venv/bin/python /opt/yashome-media/media-proxy.py 8767" in (
+        HOST / "yashome-media-proxy.service").read_text()
+
+
+def test_ctl_in_the_media_folder_uses_its_socket_and_the_plain_one_its_own(media_ctl):
+    assert media_ctl.ROLE_DIR == "yashome-media" and media_ctl.SOCK.endswith("/yashome-media/mpv.sock")
+    plain = load(REPO / "plugins/tools/player/host/ctl.py", "plain_ctl")
+    assert plain.ROLE_DIR == "yashome-player" and plain.proxy_port() is None
+
+
+def test_ctl_sends_a_proxied_film_with_its_menu_to_the_menu_script(media_ctl):
+    m = Mpv()
+    voices = [{"title": "Dub", "qualities": ["720", "480"], "urls": {"480": "https://cdn.example.com/m/480.m3u8",
+                                                                     "720": "https://cdn.example.com/m/720.m3u8"},
+               "subs": [{"title": "English", "lang": "eng", "url": "https://site.example.com/e.vtt"}]},
+              {"title": "Original", "urls": {"480": "https://cdn.example.com/o/480.m3u8"}}]
+    media_ctl.run({"cmd": "play", "url": "https://cdn.example.com/m/480.m3u8", "title": "A film", "start": 1596, "proxy": True,
+                   "headers": {"Referer": "https://site.example.com/"},
+                   "menu": {"voice": 1, "quality": "480", "voices": voices}}, m)
+    msg = next(c for c in m.log if c[0] == "script-message")
+    assert msg[1] == "media-load" and not any(c[0] == "loadfile" for c in m.log)       # the script opens it
+    d = json.loads(msg[2])
+    assert (d["title"], d["start"], d["voice"], d["quality"]) == ("A film", 1596, 1, "480")
+    u = d["voices"][0]["urls"]["480"]
+    assert u.startswith("http://127.0.0.1:8767/p/") and u.endswith("/https/cdn.example.com/m/480.m3u8")
+    h, url, _ = proxy.split(u.split("127.0.0.1:8767", 1)[1])
+    assert h == {"Referer": "https://site.example.com/"} and url == "https://cdn.example.com/m/480.m3u8"
+    assert d["voices"][0]["subs"][0]["url"].startswith("http://127.0.0.1:8767/p/")
+    assert d["voices"][1]["qualities"] == ["480"]                                       # none given: its addresses'
+    assert m.props["http-header-fields"] == [] and m.props["pause"] is False            # the headers went to the proxy
+    m2 = Mpv()                                                                          # no menu: ctl opens it, proxied
+    media_ctl.run({"cmd": "play", "url": "https://cdn.example.com/a%20b.m3u8", "proxy": True}, m2)
+    load_ = next(c for c in m2.log if c[0] == "loadfile")
+    assert load_[1] == "http://127.0.0.1:8767/p/e30/https/cdn.example.com/a%20b.m3u8"
+    for bad in ({"menu": {"voices": []}}, {"menu": {"voices": [{"urls": {"1": "file:///x"}}]}}, {"menu": "x"}):
+        with pytest.raises(media_ctl.Error):
+            media_ctl.run({"cmd": "play", "url": "https://cdn.example.com/a.m3u8", **bad}, Mpv())
+
+
+def test_the_plain_player_refuses_a_proxy_film_and_ignores_a_menu():
+    plain = load(REPO / "plugins/tools/player/host/ctl.py", "plain_ctl2")
+    with pytest.raises(plain.Error, match="media player"):
+        plain.run({"cmd": "play", "url": "https://cdn.example.com/a.m3u8", "proxy": True}, Mpv())
+    m = Mpv()
+    plain.run({"cmd": "play", "url": "https://cdn.example.com/a.m3u8",
+               "menu": {"voices": [{"urls": {"480": "https://cdn.example.com/a.m3u8"}}]}}, m)
+    assert ["loadfile", "https://cdn.example.com/a.m3u8", "replace"] in m.log and not any(c[0] == "script-message" for c in m.log)
+
+
+def test_the_proxy_reads_its_headers_from_the_path_and_takes_nothing_else():
+    h = proxy.encode_headers({"Referer": "https://site.example.com/", "Origin": "https://site.example.com"})
+    got, url, prefix = proxy.split(f"/p/{h}/https/cdn.example.com/movies/1/480.mp4:hls:manifest-v1-a4.m3u8")
+    assert got == {"Referer": "https://site.example.com/", "Origin": "https://site.example.com"}
+    assert url == "https://cdn.example.com/movies/1/480.mp4:hls:manifest-v1-a4.m3u8" and prefix == f"/p/{h}/"
+    bad = proxy.encode_headers({"Bad name": "x", "X": "a\r\nB: c", "Ok": "fine"})
+    assert proxy.split(f"/p/{bad}/https/a.example.com/x")[0] == {"Ok": "fine"}
+    assert proxy.split("/p/e30/file/etc/passwd") is None and proxy.split("/etc/passwd") is None
+    assert proxy.decode_headers("!!!") == {} and proxy.decode_headers(proxy.encode_headers({})) == {}
+
+
+def test_a_playlist_comes_back_with_every_address_through_the_proxy_in_order():
+    text = ("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:6.0,\n./720.mp4:hls:seg-1-v1-a4.ts\n"
+            "#EXTINF:6.0,\nhttps://other.example.com/seg-2.ts\n")
+    out, order = proxy.rewrite_playlist(text, "https://edge.example.com/movies/1/720.mp4:hls:manifest.m3u8", "/p/e30/")
+    assert order == ["/p/e30/https/edge.example.com/movies/1/720.mp4:hls:seg-1-v1-a4.ts", "/p/e30/https/other.example.com/seg-2.ts"]
+    assert 'URI="/p/e30/https/edge.example.com/movies/1/key.bin"' in out and "#EXTINF:6.0," in out
+
+
+class Up:
+    """A flaky upstream: the first tries fail, a redirect names the server that answered."""
+
+    def __init__(self, bodies, fail=1):
+        self.bodies, self.fail, self.seen = bodies, fail, []
+
+    def _get(self, url, headers):
+        self.seen.append((url, headers))
+        if self.fail:
+            self.fail -= 1
+            raise OSError("timed out")
+        path = url.split("://", 1)[1].split("/", 1)[1]
+        body = self.bodies.get(path)
+        return (200, "video/mp2t", body, "https://edge.example.com/" + path) if body is not None else (404, "", b"", url)
+
+
+def test_the_proxy_retries_remembers_the_server_and_fetches_the_next_segments_ahead(monkeypatch):
+    monkeypatch.setattr(proxy.time, "sleep", lambda s: None)
+    playlist = "#EXTM3U\n" + "".join(f"#EXTINF:6,\nseg-{i}.ts\n" for i in range(1, 8))
+    bodies = {"m/v.m3u8": playlist.encode(), **{f"m/seg-{i}.ts": f"S{i}".encode() for i in range(1, 8)}}
+    up = proxy.Upstream()
+    fake = Up(bodies)
+    monkeypatch.setattr(up, "_get", fake._get)
+    p = proxy.Proxy(up)
+    h = proxy.encode_headers({"Referer": "https://site.example.com/"})
+    code, ctype, body = p.get(f"/p/{h}/https/host.example.com/m/v.m3u8")
+    assert code == 200 and ctype == "application/vnd.apple.mpegurl" and len(fake.seen) == 2     # one retry
+    assert fake.seen[-1][1] == {"Referer": "https://site.example.com/"} and up.edge == {"host.example.com": "edge.example.com"}
+    first = body.decode().splitlines()[2]
+    assert first == f"/p/{h}/https/edge.example.com/m/seg-1.ts"
+    assert p.get(first)[2] == b"S1"
+    p.pool.shutdown(wait=True)                                    # segments 2-5 came ahead
+    p.pool = proxy.ThreadPoolExecutor(3)
+    assert {f"/p/{h}/https/edge.example.com/m/seg-{i}.ts" for i in range(2, 6)} <= set(p.cache)
+    assert p.get(f"/p/{h}/https/edge.example.com/m/seg-3.ts")[2] == b"S3"                       # from the cache:
+    assert sum(1 for u, _ in fake.seen if u.endswith("/seg-3.ts")) == 1                             # asked once
+    p2 = proxy.Proxy(up)
+    assert p2.get(f"/p/{h}/https/host.example.com/m/none.ts")[0] == 404
+    fake.fail = 99
+    with pytest.raises(OSError):
+        p2.get(f"/p/{h}/https/host.example.com/m/seg-7.ts")
+
+
+@pytest.fixture
+def house(monkeypatch, tmp_path):
+    calls = []
+
+    def helper(method, path, body=None, timeout=15):
+        calls.append((path, body))
+        if path == "/v1/hosts/player":
+            return {"ok": True, "state": {"idle": body["cmd"] != "play"}}
+        if path == "/v1/hosts/run":
+            return {"run": {"host": body["host"], "role": body["role"], "state": "running"}}
+        return {}
+
+    monkeypatch.setattr(core, "_helper", helper)
+    monkeypatch.setattr(core, "get_status", lambda dev: {})
+    monkeypatch.setattr(pcs, "DATA", tmp_path / "computers.json")
+    monkeypatch.setattr(pcs, "_computers", {
+        "living-pc": {"name": "living-pc", "host": "192.0.2.61", "user": "tester"},
+        "bedroom": {"name": "bedroom", "host": "192.0.2.62", "user": "tester"},
+        "both": {"name": "both", "host": "192.0.2.64", "user": "tester"},
+        "kid": {"name": "Kid PC", "host": "192.0.2.63", "user": "kid", "wsl": "Ubuntu/kid"},
+        "dell": {"name": "Dell", "host": "192.0.2.10", "user": "tester"}})
+    monkeypatch.setattr(pcs, "_status", {"living-pc": {"ok": True, "roles": ["media"]}, "bedroom": {"ok": True, "roles": ["player"]},
+                                         "both": {"ok": True, "roles": ["player", "media"]},
+                                         "kid": {"ok": True, "roles": ["media"]}, "dell": {"ok": True, "roles": []}})
+    monkeypatch.setattr(player, "_cache", {})
+    c = TestClient(core.app)
+    c.calls = calls
+    return c
+
+
+def test_the_players_are_both_kinds_and_a_computer_with_both_is_its_media_player(house):
+    ps = {p["id"]: p for p in house.get("/api/player", headers=HOUSE).json()["players"]}
+    assert {k: p["kind"] for k, p in ps.items()} == {"living-pc": "media", "bedroom": "player", "both": "media"}   # no WSL
+    house.post("/api/player/living-pc/cmd", headers=HOUSE, json={"cmd": "pause"})
+    assert house.calls[-1] == ("/v1/hosts/player", {"host": "192.0.2.61", "user": "tester", "kind": "media", "cmd": "pause"})
+    house.post("/api/player/bedroom/cmd", headers=HOUSE, json={"cmd": "pause"})
+    assert house.calls[-1] == ("/v1/hosts/player", {"host": "192.0.2.62", "user": "tester", "cmd": "pause"})   # as before
+
+
+SOURCE = '''
+NAME = "Proxied"
+
+def info(id, translation=None):
+    return {"title": "Film", "translations": [{"id": "a4", "name": "Dub"}], "qualities": ["480"]}
+
+def stream(id, translation=None, season=None, episode=None, quality=None):
+    return {"url": "https://cdn.example.com/480.m3u8", "headers": {"Referer": "https://site.example.com/"}, "proxy": True,
+            "menu": {"voice": 1, "quality": "480", "voices": [{"title": "Dub", "qualities": ["480"],
+                     "urls": {"480": "https://cdn.example.com/480.m3u8"}, "subs": []}]}}
+'''
+
+
+def test_a_film_that_needs_the_proxy_plays_on_a_media_player_with_its_menu_and_not_on_a_plain_one(house, monkeypatch, tmp_path):
+    d = tmp_path / "sources"
+    d.mkdir()
+    (d / "proxied.py").write_text(SOURCE)
+    src = sys.modules["yashome_plugins.player._sources"]
+    monkeypatch.setattr(src, "USER_DIR", d)
+    monkeypatch.setattr(src, "_user", {})
+    monkeypatch.setattr(player, "WATCH", tmp_path / "watching.json")
+    monkeypatch.setattr(player, "_watch", {"now": {}, "recent": []})
+    body = {"source": "proxied", "id": "f1", "translation": "a4", "quality": "480", "title": "Film", "start": 90}
+    r = house.post("/api/player/bedroom/watch", headers=HOUSE, json=body)
+    assert r.status_code == 409 and "Media player" in r.json()["detail"]
+    assert not any(c[0] == "/v1/hosts/player" and c[1].get("cmd") == "play" for c in house.calls)
+    r = house.post("/api/player/living-pc/watch", headers=HOUSE, json=body)
+    assert r.status_code == 200, r.text
+    sent = house.calls[-1][1]
+    assert sent["kind"] == "media" and sent["proxy"] is True and sent["start"] == 90
+    assert sent["menu"]["title"] == "Film" and sent["menu"]["voices"][0]["urls"] == {"480": "https://cdn.example.com/480.m3u8"}
+
+
+def test_computers_installs_the_media_player_anywhere_but_in_a_wsl_and_lists_it(house):
+    v = house.get("/api/computers", headers=HOUSE).json()
+    assert v["roles"]["media"] == {"title": "Media player", "on": True}
+    roles = {c["id"]: c["roles"]["media"] for c in v["computers"]}
+    assert roles["living-pc"] == {"installed": True, "active": False, "many": True} and not roles["dell"]["installed"]
+    r = house.post("/api/computers/dell/roles/media", headers=HOUSE, json={"action": "install"})
+    assert r.status_code == 200
+    assert house.calls[-1] == ("/v1/hosts/run", {"host": "192.0.2.10", "user": "tester", "role": "media", "action": "install",
+                                                 "args": {"house": "http://192.0.2.10:8765"}})
+    assert house.post("/api/computers/living-pc/roles/media", headers=HOUSE, json={"action": "use"}).status_code == 400
+    assert house.post("/api/computers/kid/roles/media", headers=HOUSE, json={"action": "install"}).status_code == 409
+    house.post("/api/computers/living-pc/roles/media", headers=HOUSE, json={"action": "remove"})
+    assert house.calls[-1][1]["action"] == "remove" and house.calls[-1][1]["args"] == {}
+
+
+def test_the_probe_the_hello_responder_and_the_page_know_the_media_player():
+    assert "[ -f /opt/yashome-media/ctl.py ] && echo role=media" in (REPO / "helper/host_probe.sh").read_text()
+    assert '"/opt/yashome-media/ctl.py"' in (REPO / "helper/roles/hello-install.sh").read_text()
+    ui = (REPO / "plugins/tools/computers/ui.js").read_text()
+    assert re.search(r"const SERVERS = \[[^\]]*'media'", ui) and re.search(r"const MANY = \[[^\]]*'media'", ui)
+    assert "media" in pcs.MANY and pcs.ROLES["media"]["plugin"] == "media"
+    for name in ("media-install.sh", "media-remove.sh"):
+        text = (REPO / "helper/roles" / name).read_text()
+        assert "/opt/yashome-media" in text and "SUDO_USER" in text

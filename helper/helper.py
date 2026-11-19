@@ -61,6 +61,8 @@ ROLE_SCRIPTS = {("build", "install"): (_BUILD_INSTALL, ("house",)),
                 ("yashgen", "remove"): ("helper/roles/yashgen-remove.sh", ()),
                 ("player", "install"): ("helper/roles/player-install.sh", ("house",)),
                 ("player", "remove"): ("helper/roles/player-remove.sh", ()),
+                ("media", "install"): ("helper/roles/media-install.sh", ("house",)),     # the Media player (plug-in media)
+                ("media", "remove"): ("helper/roles/media-remove.sh", ()),
                 ("touchmouse", "install"): ("helper/roles/touchmouse-install.sh", ("house",)),
                 ("touchmouse", "remove"): ("helper/roles/touchmouse-remove.sh", ()),
                 ("thread", "install"): ("helper/roles/thread-install.sh", ("radio", "baud", "backbone", "trel", "data", "vendor_name",
@@ -1207,11 +1209,38 @@ def post_hosts_serial_group(cfg, body):
 
 
 # ---- the player of a computer (role player): one command to its mpv, through the fixed ctl.py there ----
-PLAYER_CTL = "python3 /opt/yashome-player/ctl.py"
+PLAYER_CTL = {"player": "python3 /opt/yashome-player/ctl.py",      # kind: the plain player, or the Media player
+              "media": "python3 /opt/yashome-media/ctl.py"}
 PLAYER_TIMEOUT = 15
-PLAYER_FIELDS = {"status": (), "play": ("url", "title", "start", "headers", "subs"), "pause": ("on",), "mute": ("on",), "seek": ("by", "to"),
+PLAYER_FIELDS = {"status": (), "play": ("url", "title", "start", "headers", "subs", "proxy", "menu"), "pause": ("on",), "mute": ("on",), "seek": ("by", "to"),
                  "volume": ("level", "by"), "audio": ("id",), "sub": ("id",), "stop": ()}
 PLAYER_URL_RE = re.compile(r"^https?://[^\s\x00-\x1f]{1,2000}$")
+MENU_VOICES, MENU_QUALITIES, MENU_SUBS = 12, 8, 10
+
+
+def player_menu(v):
+    """A film's menu for the Media player (voices, each with its qualities -> addresses and subtitle files): its own keys
+    only, every address http(s); ctl.py checks it again there."""
+    if not isinstance(v, dict) or not isinstance(v.get("voices"), list) or not 0 < len(v["voices"]) <= MENU_VOICES:
+        raise HttpError(400, f"menu: 1-{MENU_VOICES} voices")
+    out = {"title": str(v.get("title") or "")[:200], "quality": str(v.get("quality") or "")[:20], "voices": []}
+    if isinstance(v.get("voice"), int) and not isinstance(v.get("voice"), bool):
+        out["voice"] = v["voice"]
+    for x in v["voices"]:
+        urls = x.get("urls") if isinstance(x, dict) else None
+        if not isinstance(urls, dict) or not 0 < len(urls) <= MENU_QUALITIES or not all(
+                isinstance(u, str) and PLAYER_URL_RE.match(u) for u in urls.values()):
+            raise HttpError(400, f"menu: a voice has 1-{MENU_QUALITIES} qualities, each an http(s) address")
+        subs = x.get("subs") or []
+        if not isinstance(subs, list) or len(subs) > MENU_SUBS or not all(
+                isinstance(s, dict) and isinstance(s.get("url"), str) and PLAYER_URL_RE.match(s["url"]) for s in subs):
+            raise HttpError(400, f"menu: at most {MENU_SUBS} subtitle files a voice, each an http(s) address")
+        out["voices"].append({"title": str(x.get("title") or "")[:80],
+                              "qualities": [str(q)[:20] for q in (x.get("qualities") or [])[:MENU_QUALITIES]],
+                              "urls": {str(q)[:20]: u for q, u in urls.items()},
+                              "subs": [{"title": str(s.get("title") or "")[:60], "lang": str(s.get("lang") or "")[:10],
+                                        "url": s["url"]} for s in subs]})
+    return out
 
 
 def player_cmd(body):
@@ -1237,9 +1266,11 @@ def player_cmd(body):
         elif k == "subs":
             if not isinstance(v, list) or len(v) > 10 or not all(isinstance(u, str) and PLAYER_URL_RE.match(u) for u in v):
                 raise HttpError(400, "subs: at most 10 http(s) addresses")
-        elif k == "on":
+        elif k in ("on", "proxy"):
             if not isinstance(v, bool):
-                raise HttpError(400, "on: true or false")
+                raise HttpError(400, f"{k}: true or false")
+        elif k == "menu":
+            v = player_menu(v)
         elif isinstance(v, bool) or not isinstance(v, (int, float)):
             raise HttpError(400, f"{k}: a number")
         out[k] = v
@@ -1249,11 +1280,15 @@ def player_cmd(body):
 
 
 def post_hosts_player(cfg, body):
-    """{host, user, cmd, ...}: ctl.py there gets the command on its stdin; its answer {ok, state | error} comes back.
+    """{host, user, kind?, cmd, ...}: ctl.py there (kind player: /opt/yashome-player, media: /opt/yashome-media) gets the
+    command on its stdin; its answer {ok, state | error} comes back.
     One ssh connection per computer stays open a while (ControlPersist), so a press does not wait for a new login."""
     host, user = host_arg(body.get("host")), user_arg(body.get("user"))
     if body.get("wsl"):
         raise HttpError(400, "a player plays on a Linux computer's screen, not in a WSL")
+    kind = str(body.get("kind") or "player")
+    if kind not in PLAYER_CTL:
+        raise HttpError(400, "kind: " + " or ".join(PLAYER_CTL))
     req = player_cmd(body)
     if not os.path.isfile(hosts_known(cfg)):
         raise HttpError(409, "check the computer first (its host key is not known yet)")
@@ -1266,7 +1301,7 @@ def post_hosts_player(cfg, body):
                 subprocess.run(ssh + ["-M", "-N", "-f", "-o", "ControlPersist=300", "-o", "ServerAliveInterval=10",
                                       "-o", "ServerAliveCountMax=2", "-l", user, host], stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=PLAYER_TIMEOUT, env={**os.environ, "HOME": "/tmp"})
-    r = run(ssh + ["-o", "ControlMaster=no", "-l", user, host, PLAYER_CTL], cfg, timeout=PLAYER_TIMEOUT, input=json.dumps(req))
+    r = run(ssh + ["-o", "ControlMaster=no", "-l", user, host, PLAYER_CTL[kind]], cfg, timeout=PLAYER_TIMEOUT, input=json.dumps(req))
     if r is None:
         raise HttpError(504, "the computer did not answer")
     try:

@@ -41,6 +41,8 @@ def servers():
         pass
     if os.path.isfile("/opt/yashome-player/ctl.py"):
         out.append("player")
+    if os.path.isfile("/opt/yashome-media/ctl.py"):
+        out.append("media")
     if os.path.isfile("/usr/local/lib/yashome/touchmouse-rx.py"):
         out.append("touchmouse")
     if os.path.isfile("/storage/otbr/ctl.sh"):           # a native Thread router (LibreELEC), as helper/host_probe.sh
