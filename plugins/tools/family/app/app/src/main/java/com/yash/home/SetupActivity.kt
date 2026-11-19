@@ -16,8 +16,8 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 
-/** Settings: one pairing QR (cloud + server for parents), update check, Write a card (administrators), language, the debug log
- *  and Send log. */
+/** Settings: one pairing QR (cloud + server for parents), update check, Write a card (administrators); room finding, the debug log
+ *  and the language come from the dashboard (PhonePrefs): here only whether room finding works, and the log while it is on. */
 class SetupActivity : AppCompatActivity() {
     private lateinit var statusView: TextView
     private lateinit var eventsView: TextView
@@ -93,9 +93,7 @@ class SetupActivity : AppCompatActivity() {
             startActivity(Intent(this, DashboardActivity::class.java)); finish()
         }
         pairBtn.setOnClickListener { launchScan() }
-        setupLanguage()
-        setupDebugLog()
-        setupBeacons()
+        eventsView.visibility = if (Prefs.debugLog(this)) android.view.View.VISIBLE else android.view.View.GONE
         findViewById<Button>(R.id.check_update).setOnClickListener { checkUpdate() }
         findViewById<Button>(R.id.nfc_write).setOnClickListener { NfcWriteActivity.open(this) }
         batteryBtn.visibility = android.view.View.GONE                    // the app no longer asks to be exempt from battery optimisation
@@ -116,67 +114,19 @@ class SetupActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume(); refresh()
-        findViewById<TextView>(R.id.beacon_state).text = Beacons.state(this)   // e.g. after the permission was granted
-    }
-
-    private fun setupLanguage() {
-        val current = androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().toLanguageTags()
-        val tags = listOf("") + Langs.supported(this)
-        val names = tags.map { Langs.name(this, it) }
-        findViewById<TextView>(R.id.lang_value).text = Langs.name(this, current.substringBefore(','))
-        findViewById<android.view.View>(R.id.lang_row).setOnClickListener {
-            val sel = tags.indexOfFirst { it.isNotEmpty() && current.startsWith(it) }.coerceAtLeast(0)
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(R.string.lang_label)
-                .setSingleChoiceItems(names.toTypedArray(), sel) { d, i ->
-                    d.dismiss()
-                    if (tags[i] != current) androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
-                        androidx.core.os.LocaleListCompat.forLanguageTags(tags[i]))
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
+        findViewById<TextView>(R.id.beacon_state).apply {                   // e.g. after the permission was granted
+            text = if (Beacons.enabled(this@SetupActivity)) Beacons.state(this@SetupActivity) else ""
+            visibility = if (Beacons.enabled(this@SetupActivity)) android.view.View.VISIBLE else android.view.View.GONE
+            setOnClickListener { if (!Beacons.allowed(this@SetupActivity)) requestPermissions(arrayOf(Beacons.permission()), 11) }
         }
     }
+
 
     private fun launchScan() = scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
         .setPrompt(getString(R.string.scan_prompt)).setBeepEnabled(false).setOrientationLocked(false))
 
-    /** Room finding by the house beacons: off by default; on asks Android for the scan permission (12+: Bluetooth, else location). */
-    private fun setupBeacons() {
-        val sw = findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.beacon_room)
-        val st = findViewById<TextView>(R.id.beacon_state)
-        sw.isChecked = Beacons.enabled(this)
-        st.text = Beacons.state(this)
-        sw.setOnCheckedChangeListener { _, on ->
-            Beacons.setEnabled(this, on)
-            if (on && !Beacons.allowed(this)) requestPermissions(arrayOf(Beacons.permission()), 11)
-            st.text = Beacons.state(this)
-            if (on) PullWorker.enqueue(this, false)                 // a first scan now, not at the next pull
-        }
-    }
 
-    private fun setupDebugLog() {
-        val sw = findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.debug_log)
-        sw.isChecked = Prefs.debugLog(this)
-        eventsView.visibility = if (sw.isChecked) android.view.View.VISIBLE else android.view.View.GONE
-        sw.setOnCheckedChangeListener { _, on ->
-            Prefs.setDebugLog(this, on)
-            eventsView.visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE
-            eventsView.text = Prefs.events(this)
-        }
-        findViewById<Button>(R.id.send_log).setOnClickListener { sendLog() }
-    }
 
-    /** The event log to the house (the Family page shows it), with the app's version, Android and the model on top. */
-    private fun sendLog() {
-        if (!HomeApi.configured(this)) return toast(getString(R.string.log_not_paired))
-        val text = "Yash! ${AppUpdate.installedName(this)} (${AppUpdate.installedCode(this)}), " +
-            "Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL}\n\n" + Prefs.events(this)
-        Thread {
-            val sent = LogOutbox.send(this, text)
-            runOnUiThread { toast(getString(if (sent) R.string.log_sent else R.string.log_waits)) }
-        }.start()
-    }
 
     private fun checkServer() {
         if (!HomeApi.configured(this)) { serverStatus.text = getString(R.string.server_none); return }

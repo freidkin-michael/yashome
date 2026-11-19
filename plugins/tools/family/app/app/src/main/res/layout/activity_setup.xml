@@ -22,35 +22,11 @@
         <Button android:id="@+id/nfc_write" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:text="@string/nfcw_menu" android:visibility="gone" />
 
-        <LinearLayout android:id="@+id/lang_row" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:layout_marginTop="24dp"
-            android:orientation="horizontal" android:gravity="center_vertical"
-            android:minHeight="56dp" android:background="?attr/selectableItemBackground">
-            <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-                android:text="@string/lang_label" android:textSize="18sp" style="@style/Yash.Heading" />
-            <TextView android:id="@+id/lang_value" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:textSize="16sp" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="  &#x203A;" android:textSize="22sp" android:textColor="@color/brand_muted" />
-        </LinearLayout>
-
-        <!-- Room finding by the house's Bluetooth beacons: off by default -->
-        <androidx.appcompat.widget.SwitchCompat android:id="@+id/beacon_room"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:minHeight="56dp" android:text="@string/beacon_room" android:textSize="18sp"
-            style="@style/Yash.Heading" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="@string/beacon_room_hint" android:textSize="13sp" />
+        <!-- room finding, the debug log and the language are set in the dashboard (Family -> this phone) -->
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp"
+            android:text="@string/settings_from_dashboard" android:textSize="14sp" android:textColor="@color/brand_muted" />
         <TextView android:id="@+id/beacon_state" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textSize="13sp" android:textStyle="bold" android:layout_marginBottom="12dp" />
-
-        <!-- Debugging: a longer event log on the phone, and a way to send it -->
-        <androidx.appcompat.widget.SwitchCompat android:id="@+id/debug_log"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:minHeight="56dp" android:text="@string/debug_log" android:textSize="18sp"
-            style="@style/Yash.Heading" />
-        <Button android:id="@+id/send_log" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:text="@string/send_log" />
+            android:textSize="13sp" android:textStyle="bold" android:layout_marginTop="8dp" />
         <TextView android:id="@+id/events" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:layout_marginTop="8dp"
             android:fontFamily="monospace" android:textSize="11sp" android:textIsSelectable="true" />

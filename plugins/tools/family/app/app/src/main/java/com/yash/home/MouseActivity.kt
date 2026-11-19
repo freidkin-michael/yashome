@@ -30,7 +30,10 @@ import kotlin.math.min
  *  one row: rewind, Play/Pause, fast forward (the arrow keys: a player seeks) and, on the right, the computer's own volume
  *  ("k voldown|mute|volup"). */
 class MouseActivity : AppCompatActivity() {
-    private companion object { const val PAD = "#2E3746"; const val PAD_ON = "#3A4558" }   // the panels' pad and its touched shade
+    companion object {
+        private const val PAD = "#2E3746"; private const val PAD_ON = "#3A4558"     // the panels' pad and its touched shade
+        const val EXTRA_HOST = "host"                                               // pick the receiver at this address
+    }
     private val gain = 2.5f
     private val accel = 8f
     private val scrollPx = 24f
@@ -101,7 +104,9 @@ class MouseActivity : AppCompatActivity() {
         val names = targets.map { it.optString("name") + " \u00b7 " + if (it.optString("os") == "linux") "Linux" else "Android" }
         picker.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
         val last = getPreferences(MODE_PRIVATE).getString("target", "")
-        picker.setSelection(targets.indexOfFirst { it.optString("id") == last }.coerceAtLeast(0))
+        val host = intent.getStringExtra(EXTRA_HOST)          // opened from Media: the receiver of that screen's computer
+        val at = if (!host.isNullOrEmpty()) targets.indexOfFirst { it.optString("host") == host } else -1
+        picker.setSelection(if (at >= 0) at else targets.indexOfFirst { it.optString("id") == last }.coerceAtLeast(0))
     }
 
     private fun choose(t: JSONObject?) {

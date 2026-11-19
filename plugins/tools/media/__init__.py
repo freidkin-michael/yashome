@@ -29,6 +29,10 @@ PLUGIN = {"name": "Media player", "version": "1.0.0", "icon": "play",
           "description": ("mpv with a touch menu (voice, quality, subtitles) on a computer at a TV; "
                           "installed from the computer's card.")}
 
+# what a guest key or a limited family phone may read and use (route paths as written below): as the plug-in player's
+GUEST_READ = ("/api/media",)
+GUEST_USE = (r"^/api/media/.+$",)
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _HOST = os.path.join(_HERE, "host")
 CTL = os.path.join(_HERE, "..", "player", "host", "ctl.py")       # one ctl.py for both players
@@ -337,7 +341,8 @@ def api_list():
     for s in screens():
         with _lock:
             now = dict(_st["now"].get(s["id"]) or {})
-        out.append({"id": s["id"], "name": s["name"], "tv": s.get("tv"), "tv_name": s.get("tv_name"), "now": now or None})
+        out.append({"id": s["id"], "name": s["name"], "host": s["host"], "tv": s.get("tv"), "tv_name": s.get("tv_name"),
+                    "now": now or None})
     with _lock:
         recent = [dict(x) for x in _st["recent"][:10]]
     return {"screens": out, "recent": recent}

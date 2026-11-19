@@ -46,6 +46,7 @@ object Link {
                 "update" -> AppUpdate.start(ctx, c)
                 "guest" -> GuestNotice.show(ctx, c)                      // a browser asks to come in
                 "notice" -> Notice.show(ctx, c)                          // something the owners must hear of
+                "prefs", "log" -> PhonePrefs.command(ctx, c)             // the app's settings from the dashboard; the house asks for the log
             }
         }
         ctx.getSharedPreferences("yash", Context.MODE_PRIVATE).edit().putLong("pull_ack", r.optLong("t", 0L)).apply()

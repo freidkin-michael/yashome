@@ -134,6 +134,24 @@ object HomeApi {
         call(req(ctx, "/api/family/me/widgets").put(body).build())
     }
 
+    // ---- the house's Media players (plug-in media): its screens, a link played at once, pause / stop ----
+    fun media(ctx: Context) = JSONObject(call(req(ctx, "/api/media").build()))
+    fun mediaOpen(ctx: Context, url: String, screen: String?, start: Double?): JSONObject {
+        val o = JSONObject().put("url", url)
+        if (!screen.isNullOrEmpty()) o.put("screen", screen)
+        if (start != null) o.put("start", start)
+        return JSONObject(call(req(ctx, "/api/media/open").post(jsonBody(o)).build()))
+    }
+    fun mediaCmd(ctx: Context, screen: String, cmd: String) = JSONObject(call(req(ctx,
+        "/api/media/" + android.net.Uri.encode(screen) + "/cmd").post(jsonBody(JSONObject().put("cmd", cmd))).build()))
+
+    /** The words of a refusal: the house's {"detail": ...} when there is one. */
+    fun why(e: Exception): String {
+        val m = e.message ?: return e.javaClass.simpleName
+        val body = m.substringAfter(": ", m)
+        return try { JSONObject(body).optString("detail").ifEmpty { m } } catch (x: Exception) { m }
+    }
+
     // ---- ask the house and push-to-talk (plug-in voice; the house token and full-access phones only) ----
     private fun jsonBody(o: JSONObject) = o.toString().toRequestBody("application/json".toMediaType())
 

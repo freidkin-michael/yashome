@@ -1,7 +1,6 @@
 package com.yash.home
 
 import android.content.Intent
-import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,7 +13,6 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -36,39 +34,47 @@ import java.util.concurrent.Executors
 private val COLOURED = setOf("cool", "heat", "dry")
 private const val KEEP_COLOUR = "keep-colour"
 
-/** Native home dashboard: cloud /state, tabs (my screen, security, favourites, rooms, all), live from /ws, control via REST. */
+/** Native home dashboard: the screen the house made for this phone (/api/family/me/ui) in sections at the bottom - Main screen,
+ *  Rooms (a grid of rooms, a room's tiles), Security, All (search) - each a grid of compact tiles; a tile's whole card opens on tap.
+ *  Live from /ws, control via REST; the cloud /state box only while the house cannot be reached. The screen is set in the dashboard. */
 class DashboardActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private lateinit var statusView: TextView
-    private lateinit var tabsRow: LinearLayout
+    private lateinit var navRow: LinearLayout
     private lateinit var list: LinearLayout
     private lateinit var cloudBox: LinearLayout
     private var cloudListener: ValueEventListener? = null
 
     private var screen = JSONObject()                             // what the house shows this phone (/api/family/me/ui)
     private var state = JSONObject()
-    private var tab = "fav"
+    private var section = "my"                                    // my, rooms, sec, all
+    private var room: String? = null                              // the open room of Rooms (its tab id)
+    private var online = false
     private var ws: WebSocket? = null
     private var started = false
-    private val binders = mutableListOf<(JSONObject) -> Unit>()
+    private val tileBinders = mutableListOf<(JSONObject) -> Unit>()
+    private val sheetBinders = mutableListOf<(JSONObject) -> Unit>()
+    private var binders = tileBinders                             // where the item views being drawn register
     private val touchedAt = mutableMapOf<String, Long>()
-    private var meKnown = false                                     // the server knows us as a family phone
-    private val myItems = mutableListOf<Pair<String, String>>()     // my screen: (device, code), stored per name
-    private var editing = false
     private var query = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        statusView = TextView(this).apply { setPadding(dp(16), dp(6), dp(16), dp(6)); textSize = 13f }
-        tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), 0, dp(8), 0) }
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(4), dp(12), dp(24)) }
-        root.addView(statusView)
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tabsRow) })
+        statusView = TextView(this).apply {
+            setPadding(dp(16), dp(6), dp(16), dp(6)); textSize = 13f; visibility = View.GONE
+            setTextColor(android.graphics.Color.WHITE); setBackgroundColor(getColor(R.color.brand_muted))
+        }
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(4), dp(10), dp(24)) }
         cloudBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), 0) }
+        navRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setBackgroundColor(getColor(R.color.brand_surface)); elevation = dp(6).toFloat()
+        }
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(cloudBox); addView(list) }
+        root.addView(statusView)
         root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        root.addView(navRow, LinearLayout.LayoutParams(MATCH_PARENT, dp(58)))
         setContentView(root)
         supportActionBar?.apply {
             setDisplayShowTitleEnabled(false)
@@ -83,7 +89,9 @@ class DashboardActivity : AppCompatActivity() {
         Perms.firstRun(this)
         Perms.askLocationOnce(this)
         Perms.askBackgroundOnce(this)
-        tab = savedInstanceState?.getString("tab") ?: getPreferences(MODE_PRIVATE).getString("tab", "my")!!
+        val prefs = getPreferences(MODE_PRIVATE)
+        section = savedInstanceState?.getString("section") ?: prefs.getString("section", "my")!!
+        room = savedInstanceState?.getString("room") ?: prefs.getString("room", null)
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
@@ -92,7 +100,7 @@ class DashboardActivity : AppCompatActivity() {
         if (code == Perms.REQ_LOC && res.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) Perms.askBackgroundOnce(this)
     }
 
-    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putString("tab", tab) }
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putString("section", section); out.putString("room", room) }
 
     override fun onStart() {
         super.onStart()
@@ -104,7 +112,7 @@ class DashboardActivity : AppCompatActivity() {
         }
         if (paired) attachCloud()
         if (HomeApi.configured(this)) load()
-        else { setStatus(getString(R.string.server_not_set)); tabsRow.removeAllViews(); list.removeAllViews() }
+        else { setStatus(getString(R.string.server_not_set)); navRow.removeAllViews(); list.removeAllViews() }
     }
 
     override fun onStop() {
@@ -119,25 +127,23 @@ class DashboardActivity : AppCompatActivity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 5, 0, R.string.ask_title).setIcon(android.R.drawable.ic_btn_speak_now).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 4, 0, R.string.mouse_title).setIcon(R.drawable.ic_mouse).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        menu.add(0, 1, 0, R.string.refresh)
+        menu.add(0, 6, 0, R.string.media_title).setIcon(R.drawable.tm_playpause).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         menu.add(0, 2, 1, R.string.settings)
         return true
     }
 
-    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        menu.removeItem(3)
-        if (meKnown) menu.add(0, 3, 0, if (editing) R.string.edit_done else R.string.edit_screen)
-            .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-        return true
-    }
-
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
-        1 -> { load(); true }
         2 -> { startActivity(Intent(this, SetupActivity::class.java)); true }
         4 -> { startActivity(Intent(this, MouseActivity::class.java)); true }
+        6 -> { startActivity(Intent(this, MediaActivity::class.java)); true }
         5 -> { startActivity(Intent(this, AskActivity::class.java)); true }
-        3 -> { editing = !editing; invalidateOptionsMenu(); render(); true }
         else -> super.onOptionsItemSelected(item)
+    }
+
+    @Deprecated("the back key closes an open room first")
+    override fun onBackPressed() {
+        if (section == "rooms" && room != null) { openRoom(null); return }
+        @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     private fun load() {
@@ -146,14 +152,12 @@ class DashboardActivity : AppCompatActivity() {
             try {
                 val scr = HomeApi.ui(this, lang())
                 val me = try { HomeApi.me(this) } catch (_: Exception) { null }
+                PhonePrefs.fromMe(this, me)                                  // the app's settings from the dashboard; a log it asked for
                 main.post {
-                    meKnown = me != null
-                    myItems.clear()
-                    me?.optJSONArray("items")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { myItems += it.optString("dev") to it.optString("code") } }
-                    invalidateOptionsMenu()
                     screen = scr
                     render()
                     connectLive()
+                    askBeacons()
                 }
             } catch (e: Exception) {
                 main.post { setStatus(errorText(e)); retryLater { load() } }
@@ -161,15 +165,15 @@ class DashboardActivity : AppCompatActivity() {
         }
     }
 
-    /** The screen again after My screen changed (the house builds its cards). */
-    private fun reloadScreen() {
-        io.execute {
-            val scr = try { HomeApi.ui(this, lang()) } catch (_: Exception) { null } ?: return@execute
-            main.post { screen = scr; if (tab == "my" || !editing) render() }
-        }
+    /** Room finding was turned on in the dashboard: Android's permission for the scan is asked once (Settings shows how it stands). */
+    private fun askBeacons() {
+        val p = getSharedPreferences("yash", MODE_PRIVATE)
+        if (!Beacons.enabled(this) || Beacons.allowed(this) || p.getBoolean(PhonePrefs.BEACON_ASKED, false)) return
+        p.edit().putBoolean(PhonePrefs.BEACON_ASKED, true).apply()
+        requestPermissions(arrayOf(Beacons.permission()), 11)
     }
 
-    // ---- cloud /state (works without the home server) -----------------------
+    // ---- cloud /state (works without the home server): shown only while the house cannot be reached ----------
     private fun attachCloud() {
         FirebaseDatabase.getInstance().getReference("i18n").child(lang()).get().addOnSuccessListener { snap ->
             @Suppress("UNCHECKED_CAST")
@@ -189,7 +193,7 @@ class DashboardActivity : AppCompatActivity() {
 
     private fun renderCloud(st: JSONObject) {
         cloudBox.removeAllViews()
-        if (st.length() == 0) return
+        if (st.length() == 0 || online) return
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -229,7 +233,7 @@ class DashboardActivity : AppCompatActivity() {
 
     private fun connectLive() {
         ws?.close(1000, null)
-        ws = HomeApi.live(this, { snap -> main.post { state = snap; setStatus(getString(R.string.online)); applyState() } },
+        ws = HomeApi.live(this, { snap -> main.post { state = snap; setOnline(true); applyState() } },
             { why -> main.post { setStatus(getString(R.string.offline, why)); retryLater { connectLive() } } })
     }
 
@@ -244,129 +248,202 @@ class DashboardActivity : AppCompatActivity() {
         else -> getString(R.string.offline, e.message ?: e.javaClass.simpleName)
     }
 
-    private fun setStatus(s: String) { statusView.text = s }
+    /** The line at the top says only what is wrong (connecting, offline); while the house answers it is gone. */
+    private fun setStatus(s: String) { statusView.text = s; statusView.visibility = View.VISIBLE; setOnline(false) }
 
-    // ---- the screen the house made for this phone (/api/family/me/ui): tabs, cards, items --------------------
+    private fun setOnline(on: Boolean) {
+        if (on) statusView.visibility = View.GONE
+        if (on == online) return
+        online = on
+        renderCloud(StateCache.load(this))
+    }
+
+    // ---- the sections: the house's tabs (/api/family/me/ui) grouped; rooms as a grid ------------------------
     private fun tabList(): List<JSONObject> = screen.optJSONArray("tabs")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
 
-    private fun cardsOf(t: JSONObject): List<JSONObject> = t.optJSONArray("cards")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+    private fun cardsOf(t: JSONObject?): List<JSONObject> = t?.optJSONArray("cards")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+
+    private fun tab(id: String) = tabList().firstOrNull { it.optString("id") == id }
+
+    private fun roomTabs() = tabList().filter { it.optString("id").startsWith("room:") }
+
+    private fun sections(): List<Pair<String, Int>> = listOfNotNull("my" to R.string.nav_home, if (roomTabs().isNotEmpty()) "rooms" to R.string.nav_rooms else null,
+        if (tab("sec") != null) "sec" to R.string.tab_security else null, "all" to R.string.tab_all)
+
+    private fun go(s: String) {
+        section = s; if (s != "rooms") room = null
+        getPreferences(MODE_PRIVATE).edit().putString("section", section).putString("room", room).apply()
+        render()
+    }
+
+    private fun openRoom(id: String?) { room = id; getPreferences(MODE_PRIVATE).edit().putString("room", room).apply(); render() }
 
     private fun render() {
-        val t = tabList()
-        tabsRow.removeAllViews(); list.removeAllViews(); binders.clear()
-        if (t.isEmpty()) { list.addView(TextView(this).apply { text = getString(R.string.empty); setPadding(dp(8), dp(16), 0, 0) }); return }
-        if (t.none { it.optString("id") == tab }) tab = t.first().optString("id")
-        for (x in t) {
-            val id = x.optString("id")
-            tabsRow.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-                text = if (id == "my") myTabLabel() else x.optString("title"); isAllCaps = false; tag = id
-                typeface = if (id == tab) heading else android.graphics.Typeface.SANS_SERIF
-                setTextColor(getColor(if (id == tab) R.color.brand_primary else R.color.brand_muted))
-                setOnClickListener { tab = id; getPreferences(MODE_PRIVATE).edit().putString("tab", id).apply(); render() }
-            })
-        }
-        if (editing) list.addView(TextView(this).apply {
-            text = getString(if (tab == "my") R.string.edit_hint_my else R.string.edit_hint)
-            textSize = 14f; setTextColor(android.graphics.Color.WHITE); setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(getColor(R.color.brand_fill)) }
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
-        })
-        val cards = cardsOf(t.first { it.optString("id") == tab })
-        if (tab == "all") {
-            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            fun fill() {
-                box.removeAllViews()
-                val q = query.trim().lowercase()
-                cards.filter { q.isEmpty() || it.optString("title").lowercase().contains(q) || it.optString("id").lowercase().contains(q) }
-                    .forEach { box.addView(cardView(it)) }
+        navRow.removeAllViews(); list.removeAllViews(); tileBinders.clear(); binders = tileBinders
+        val secs = sections()
+        if (secs.none { it.first == section }) section = "my"
+        if (room != null && roomTabs().none { it.optString("id") == room }) room = null
+        for ((id, label) in secs) navRow.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = getString(label); isAllCaps = false; textSize = 14f; tag = id
+            typeface = if (id == section) heading else android.graphics.Typeface.SANS_SERIF
+            setTextColor(getColor(if (id == section) R.color.brand_primary else R.color.brand_muted))
+            setOnClickListener { if (id == section && id == "rooms") openRoom(null) else go(id) }
+        }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        when (section) {
+            "my" -> {
+                val t = tab("my"); val cards = cardsOf(t)
+                if (t?.optString("from") == "favourites" && cards.isNotEmpty()) list.addView(note(getString(R.string.home_from_favourites)))
+                if (cards.isEmpty()) list.addView(note(getString(R.string.home_empty))) else grid(cards)
             }
-            list.addView(EditText(this).apply {
-                hint = getString(R.string.search_hint); setText(query); isSingleLine = true
-                addTextChangedListener(object : android.text.TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                    override fun afterTextChanged(s: android.text.Editable?) { query = s?.toString() ?: ""; binders.clear(); fill(); applyState() }
+            "rooms" -> if (room == null) roomGrid() else {
+                val t = tab(room!!)
+                list.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                    text = getString(R.string.rooms_back); isAllCaps = false; gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    setTextColor(getColor(R.color.brand_primary)); setOnClickListener { openRoom(null) }
                 })
-            })
-            list.addView(box); fill()
-        } else cards.forEach { list.addView(cardView(it)) }
-        if (tab == "my" && cards.isEmpty()) list.addView(TextView(this).apply { text = getString(R.string.my_empty); setPadding(dp(8), dp(16), dp(8), 0) })
-        else if (list.childCount == 0) list.addView(TextView(this).apply { text = getString(R.string.empty); setPadding(dp(8), dp(16), 0, 0) })
+                list.addView(TextView(this).apply { text = t?.optString("title"); textSize = 22f; typeface = heading; setPadding(dp(4), 0, 0, dp(4)) })
+                grid(cardsOf(t))
+            }
+            "sec" -> grid(cardsOf(tab("sec")))
+            "all" -> allView()
+        }
+        if (list.childCount == 0) list.addView(note(getString(R.string.empty)))
         applyState()
     }
 
-    /** Edit mode: a checkbox per item (a whole remote is one); checked = on My screen. */
-    private fun pickBox(pair: Pair<String, String>, label: String?) = androidx.appcompat.widget.AppCompatCheckBox(this).apply {
-        if (label != null) { text = label; textSize = 15f }
-        isChecked = pair in myItems
-        buttonTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.brand_primary))
-        setOnCheckedChangeListener { _, on ->
-            if (on && pair !in myItems) myItems += pair else if (!on) myItems.remove(pair)
-            saveScreen(); updateMyTabLabel()
+    private fun note(s: String) = TextView(this).apply { text = s; textSize = 14f; setTextColor(getColor(R.color.brand_muted)); setPadding(dp(6), dp(12), dp(6), dp(4)) }
+
+    /** The rooms as tiles, two in a row: the name, how many of its things are on, its temperature when one is read there. */
+    private fun roomGrid() {
+        val rooms = roomTabs()
+        rooms.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEach { t ->
+                val cards = cardsOf(t)
+                val box = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12)); minimumHeight = dp(96)
+                    setBackgroundResource(R.drawable.card_bg); isClickable = true; isFocusable = true
+                    setOnClickListener { openRoom(t.optString("id")) }
+                }
+                box.addView(TextView(this).apply { text = t.optString("title"); textSize = 17f; typeface = heading; maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END })
+                val info = TextView(this).apply { textSize = 13f; setTextColor(getColor(R.color.brand_muted)) }
+                box.addView(info)
+                binders += { st ->
+                    val on = cards.count { c -> items(c).any { it.optString("t") == "switch" && truthy(value(st, it.optString("dev", c.optString("id")), it.optString("code"))) } }
+                    val temp = cards.asSequence().flatMap { c -> items(c).asSequence() }
+                        .firstOrNull { it.optString("t") == "value" && it.optString("code").contains("temperature") }
+                        ?.let { (value(st, it.optString("dev"), it.optString("code")) as? Number)?.let { v -> String.format(java.util.Locale.US, "%.1f\u00b0", v.toDouble()) } }
+                    info.text = listOfNotNull(temp, if (on > 0) getString(R.string.n_on, on) else null,
+                        resources.getQuantityString(R.plurals.n_devices, cards.size, cards.size)).joinToString(" \u00b7 ")
+                }
+                row.addView(box, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+            list.addView(row)
         }
     }
 
-    private fun myTabLabel() = getString(R.string.tab_my) + if (myItems.isNotEmpty()) " \u00b7 ${myItems.size}" else ""
-
-    private fun updateMyTabLabel() {
-        for (i in 0 until tabsRow.childCount) (tabsRow.getChildAt(i) as? Button)?.let { if (it.tag == "my") it.text = myTabLabel() }
+    /** All: a search box and every device as a tile, by room. */
+    private fun allView() {
+        val cards = cardsOf(tab("all"))
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun fill() {
+            box.removeAllViews(); tileBinders.clear(); binders = tileBinders
+            val q = query.trim().lowercase()
+            val hit = cards.filter { q.isEmpty() || it.optString("title").lowercase().contains(q) || it.optString("sub").lowercase().contains(q) }
+            hit.groupBy { it.optString("sub") }.toSortedMap(compareBy({ it.isEmpty() }, { it })).forEach { (r, cs) ->
+                box.addView(caption(r.ifEmpty { getString(R.string.no_room) }))
+                grid(cs, box)
+            }
+            if (hit.isEmpty()) box.addView(note(getString(R.string.empty)))
+        }
+        list.addView(EditText(this).apply {
+            hint = getString(R.string.search_hint); setText(query); isSingleLine = true
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { query = s?.toString() ?: ""; fill(); applyState() }
+            })
+        })
+        list.addView(box); fill()
     }
 
-    private fun saveScreen() {
-        val items = JSONArray().apply { myItems.forEach { (d, c) -> put(JSONObject().put("dev", d).put("code", c)) } }
-        io.execute {
-            try { HomeApi.putScreen(this, items); main.post { reloadScreen() } }
-            catch (e: Exception) { main.post { Toast.makeText(this, errorText(e), Toast.LENGTH_LONG).show() } }
+    private fun items(c: JSONObject): List<JSONObject> = c.optJSONArray("items")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+
+    private fun grid(cards: List<JSONObject>, into: LinearLayout = list) {
+        cards.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEach { row.addView(tileView(it), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }) }
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+            into.addView(row)
         }
     }
 
-    private fun cardView(c: JSONObject): View {
+    /** A compact tile: its name, what it is doing now, and its switch when it has one it may use; a tap opens its whole card. */
+    private fun tileView(c: JSONObject): View {
         val dev = c.optString("id")
-        val title = c.optString("title")
+        val its = items(c)
+        val sw = its.firstOrNull { it.optString("t") == "switch" }
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(12))
-            setBackgroundResource(R.drawable.card_bg)
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(8), dp(10)); minimumHeight = dp(92)
+            setBackgroundResource(R.drawable.card_bg); isClickable = true; isFocusable = true
+            setOnClickListener { openCard(c) }
         }
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(TextView(this).apply { text = title; textSize = 16f; typeface = heading; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END },
-            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        if (c.optString("sub").isNotEmpty()) head.addView(TextView(this).apply {
-            text = c.optString("sub"); textSize = 13f; setTextColor(getColor(R.color.brand_muted)); isSingleLine = true
-            ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = dp(140); setPadding(dp(8), 0, 0, 0) })
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
+        head.addView(TextView(this).apply { text = c.optString("title"); textSize = 15f; typeface = heading; maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val toggle = if (sw != null && !sw.optBoolean("ro")) SwitchCompat(this).also { head.addView(it) } else null
         box.addView(head)
-        val items = c.optJSONArray("items")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
-        val switches = items.filter { it.optString("t") == "switch" }
+        val now = TextView(this).apply { textSize = 13f; setTextColor(getColor(R.color.brand_muted)); maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(4), 0, 0) }
+        box.addView(now)
+        if (toggle != null) {
+            val sdev = sw!!.optString("dev", dev); val code = sw.optString("code")
+            var binding = false
+            toggle.setOnCheckedChangeListener { _, on ->
+                if (binding) return@setOnCheckedChangeListener
+                if (sw.optBoolean("confirm_off") && !on) {
+                    AlertDialog.Builder(this).setTitle(R.string.unlock_title).setMessage(getString(R.string.unlock_text, c.optString("title")))
+                        .setPositiveButton(R.string.unlock_ok) { _, _ -> send(sdev, code, false) }
+                        .setNegativeButton(android.R.string.cancel) { _, _ -> binding = true; toggle.isChecked = true; binding = false }
+                        .setOnCancelListener { binding = true; toggle.isChecked = true; binding = false }
+                        .show()
+                } else send(sdev, code, on)
+            }
+            binders += { st -> if (!recentlyTouched("$sdev/$code")) { binding = true; toggle.isChecked = truthy(value(st, sdev, code)); binding = false } }
+        }
         binders += { st ->
             val s = st.optJSONObject(dev)
-            if (switches.isNotEmpty()) tint(box, switches.any { truthy(s?.optJSONObject("values")?.opt(it.optString("code"))) })
+            val switches = its.filter { it.optString("t") == "switch" }
+            val anyOn = switches.any { truthy(value(st, it.optString("dev", dev), it.optString("code"))) }
+            if (switches.isNotEmpty()) tint(box, anyOn)
             box.alpha = if (s?.optBoolean("online") == true) 1f else 0.45f
-        }
-        for (it in items) {
-            val v = itemView(it, title)
-            if (editing && tab != "my") {
-                val pair = it.optString("dev", dev) to (if (it.optString("t") == "remote") "*ir" else it.optString("code"))
-                box.addView(LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    addView(pickBox(pair, null)); addView(v, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                })
-            } else box.addView(v)
-        }
-        val my = c.optJSONObject("my")
-        if (editing && my != null) {
-            val pair = my.optString("dev") to my.optString("code")
-            box.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                fun btn(label: String, act: (Int) -> Unit) = addView(Button(this@DashboardActivity).apply {
-                    text = label; setOnClickListener { val i = myItems.indexOf(pair); if (i >= 0) { act(i); saveScreen() } }
-                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                btn("\u2191") { i -> if (i > 0) java.util.Collections.swap(myItems, i, i - 1) }
-                btn("\u2193") { i -> if (i < myItems.size - 1) java.util.Collections.swap(myItems, i, i + 1) }
-                btn("\u2715") { i -> myItems.removeAt(i); updateMyTabLabel() }
-            })
+            now.text = when {
+                s?.optBoolean("online") != true -> getString(R.string.tile_offline)
+                switches.isNotEmpty() -> getString(if (anyOn) R.string.tile_on else R.string.tile_off)
+                else -> its.firstOrNull { it.optString("t") == "value" }?.let { v ->
+                    val x = value(st, v.optString("dev", dev), v.optString("code"))
+                    if (x == null || x == JSONObject.NULL) "-" else (if (x is Double) String.format(java.util.Locale.US, "%.1f", x) else x.toString()) +
+                        v.optString("unit").let { u -> if (u.isEmpty()) "" else " $u" }
+                } ?: ""
+            }
         }
         return box
+    }
+
+    /** The whole card of a tile: every item, live, in a sheet over the screen. */
+    private fun openCard(c: JSONObject) {
+        sheetBinders.clear(); binders = sheetBinders
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), dp(8)) }
+        if (c.optString("sub").isNotEmpty()) box.addView(note(c.optString("sub")))
+        for (it in items(c)) box.addView(itemView(it, c.optString("title")))
+        binders = tileBinders
+        val d = AlertDialog.Builder(this).setTitle(c.optString("title")).setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(R.string.close, null).create()
+        d.setOnDismissListener { sheetBinders.clear() }
+        d.show()
+        for (b in sheetBinders) b(state)
     }
 
     private fun caption(t: String) = TextView(this).apply {
@@ -536,7 +613,7 @@ class DashboardActivity : AppCompatActivity() {
 
     private fun recentlyTouched(key: String) = SystemClock.elapsedRealtime() - (touchedAt[key] ?: 0L) < 3000
 
-    private fun applyState() { for (b in binders) b(state) }
+    private fun applyState() { for (b in tileBinders) b(state); for (b in sheetBinders) b(state) }
 
     private fun send(dev: String, code: String, value: Any) {
         touchedAt["$dev/$code"] = SystemClock.elapsedRealtime()

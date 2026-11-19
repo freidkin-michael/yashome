@@ -67,6 +67,18 @@
         </receiver>
         <receiver android:name=".UpdateReceiver" android:exported="false" />
         <activity android:name=".MouseActivity" android:exported="false" />
+        <!-- The house's Media players (plug-in media): Share -> Yash! sends a link there to play at once -->
+        <activity android:name=".MediaActivity"
+                  android:exported="true"
+                  android:launchMode="singleTop"
+                  android:label="@string/media_share"
+                  android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <!-- A browser asks to come in: allow or deny (from the entry-request notification) -->
         <activity android:name=".GuestActivity"
                   android:exported="false"

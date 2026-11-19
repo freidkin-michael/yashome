@@ -1635,10 +1635,10 @@ def test_phone_settings_are_set_by_the_dashboard_sent_to_the_phone_and_read_by_i
     monkeypatch.setattr(me, "_send_live", lambda uid, cmd: sent.append((uid, cmd)) or uid == "adult")
     monkeypatch.setattr(me, "_bridge", lambda m, p, b=None, **kw: calls.append((m, p, b)) or ([{"uid": "kid"}] if p == "/list" else {}))
     me_ = lambda h: c.get("/api/family/me", headers=h).json()["prefs"]
-    assert me_(_phone(PHONE)) == {"beacons": False, "debug": False, "lang": "", "log_wanted": False}
+    assert me_(_phone(PHONE)) == {"beacons": None, "debug": None, "lang": None, "log_wanted": False}     # not set here: the phone's own
     r = c.put("/api/family/kid/prefs", headers=HOUSE, json={"beacons": True, "lang": "ru"}).json()
-    assert r["beacons"] is True and r["lang"] == "ru" and r["debug"] is False and r["now"] is False
-    assert sent[-1] == ("kid", {"cmd": "prefs", "beacons": True, "debug": False, "lang": "ru"})
+    assert r["beacons"] is True and r["lang"] == "ru" and r["debug"] is None and r["now"] is False
+    assert sent[-1] == ("kid", {"cmd": "prefs", "beacons": True, "lang": "ru"})                        # only what was set
     assert me._pending_cmds["kid"] == [sent[-1][1]] and ("POST", "/tickle", {"uid": "kid", "priority": "normal"}) in calls
     c.put("/api/family/kid/prefs", headers=HOUSE, json={"debug": True})
     assert [x["cmd"] for x in me._pending_cmds["kid"]] == ["prefs"] and me._pending_cmds["kid"][0]["debug"] is True   # one of its kind waits

@@ -109,12 +109,13 @@ function openPhone(uid){
 // The app's settings that the house keeps for the phone: each acts at once, the app applies it when it hears of it
 const APP_LANGS = [['', "The phone's own"], ['en', 'English'], ['ru', 'Russian']];
 function prefsHtml(pr){
-  const sw = (k, label, hint) => `<div class="row"><span class="rlabel">${esc(i18n(label))}<br><span class="bindcaption">${esc(i18n(hint))}</span></span>
+  const own = k => pr[k] == null ? ' ' + i18n('Not set here: the phone keeps its own.') : '';
+  const sw = (k, label, hint) => `<div class="row"><span class="rlabel">${esc(i18n(label))}<br><span class="bindcaption">${esc(i18n(hint) + own(k))}</span></span>
       <label class="sw"><input type="checkbox" data-pref="${k}"${pr[k] ? ' checked' : ''}> <span>${esc(i18n('On'))}</span></label></div>`;
   return `<details data-prefs style="margin-top:12px"><summary>${esc(i18n('The app on this phone'))}</summary>
     ${sw('beacons', 'Room finding', 'The phone hears the house beacons and says which room it is in; Android asks once for the permission.')}
     ${sw('debug', 'Debug log', 'The app keeps a detailed log of what it does.')}
-    <div class="row"><span class="rlabel">${esc(i18n('Language of the app'))}</span><select data-pref="lang">${APP_LANGS.map(([v, t]) =>
+    <div class="row"><span class="rlabel">${esc(i18n('Language of the app'))}</span><select data-pref="lang">${pr.lang == null ? `<option value="*" selected disabled>${esc(i18n('As set on the phone'))}</option>` : ''}${APP_LANGS.map(([v, t]) =>
       `<option value="${v}"${pr.lang === v ? ' selected' : ''}>${esc(i18n(t))}</option>`).join('')}</select></div>
     <div class="row"><span class="rlabel">${esc(i18n('Its log'))}<br><span class="bindcaption" data-logwait>${pr.log_wanted ? esc(i18n('Asked: the phone sends it when it is reachable.')) : ''}</span></span>
       <button class="dlg-btn" data-logreq>${esc(i18n('Request the log'))}</button></div></details>`;

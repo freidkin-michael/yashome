@@ -3,7 +3,7 @@
 import app
 
 READ = ("/api/weather", "/api/ir/remotes", "/api/ir/appliances", "/api/player", "/api/player/sources",
-        "/api/player/recent", "/api/devices/x/description", "/api/tizen/tvs/x/apps", "/api/webos/tvs/x/lists")
+        "/api/player/recent", "/api/media", "/api/devices/x/description", "/api/tizen/tvs/x/apps", "/api/webos/tvs/x/lists")
 HIDDEN = ("/api/weather/settings", "/api/weather/geocode", "/api/switchbot", "/api/switchbot/found", "/api/map",
           "/api/map/phones", "/api/thread", "/api/thread/marks", "/api/matter/commission", "/api/watchdog",
           "/api/tizen", "/api/webos/tvs", "/api/androidtv", "/api/cameras", "/api/camera/x/snapshot",
@@ -27,8 +27,10 @@ def test_a_no_locks_guest_presses_an_ir_button_and_drives_the_player_but_never_a
     assert not app._guest_allowed("view", "POST", send.format("tv_remote"))
     monkeypatch.setattr(app, "lock_reach", lambda: ({"gate_remote"}, set()))
     assert not app._guest_allowed("no_locks", "POST", send.format("gate_remote"))
-    for path in ("/api/player/p1/play", "/api/player/p1/cmd", "/api/player/p1/next", "/api/player/resolve"):
+    for path in ("/api/player/p1/play", "/api/player/p1/cmd", "/api/player/p1/next", "/api/player/resolve",
+                 "/api/media/open", "/api/media/i3server/cmd"):
         assert app._guest_allowed("no_locks", "POST", path), path
+        assert not app._guest_allowed("view", "POST", path), path
     assert not app._guest_allowed("no_locks", "POST", "/api/ir/learn")
 
 

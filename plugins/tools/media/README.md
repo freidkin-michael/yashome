@@ -21,6 +21,9 @@ user has to be logged in on the screen). Remove (`media-remove.sh`) takes the un
 
 ## The house's handler of a link (on the house's computer)
 
+A guest key and a limited family phone read and use these routes too (GUEST_READ, GUEST_USE: as the plug-in player).
+The Yash! app shares a link here (Share -> Yash!) and has a Media screen of its own (family app README).
+
 One place takes every link for the Media players: the window of a TV whose computer is one (Media: a link, the screen
 when that TV has more than one, where to start, Play; Pause / Stop; Lately with Continue), the phone's share and anything
 else through the API. The house takes the address apart
@@ -32,7 +35,8 @@ quality (Continue: the house asks a playing screen where it is every 10 s); else
 by name (Yarotsky stays Yarotsky from film to film), or its first; the quality asked, the last, or the source's default;
 a series from its first episode. Kept in `plugin-state/media/state.json`.
 
-- `GET /api/media` - `{screens: [{id, name, tv, tv_name, now}], recent: [...]}`
+- `GET /api/media` - `{screens: [{id, name, host, tv, tv_name, now}], recent: [...]}` (host: the Yash! app opens
+  the touchmouse receiver of that computer)
 - `POST /api/media/open {url, screen?, start?, translation?, quality?}` - played at once; `screen` an id or a name,
   omitted when there is one screen (400 naming them otherwise); `translation` an id or part of a name; `start` seconds.
   Out: `{screen, screen_name, title, translation_name, quality, start, tv_note, state}`

@@ -230,6 +230,8 @@
   "Room finding, its debug log, its language and asking for its log: set here, the phone takes them when it is reachable.": "Поиск комнаты, журнал отладки, язык и запрос журнала: задаются здесь, телефон получает их, когда на связи.",
   "A whole card, one of its channels or its remote goes to the end of the Main screen.": "Вся карточка, один её канал или пульт добавляется в конец Главной.",
   "On: every room it may see is a tab in the app. Off: only the ticked rooms.": "Вкл: каждая доступная комната — вкладка в приложении. Выкл: только отмеченные.",
-  "Screen of a phone": "Экран телефона"
+  "Screen of a phone": "Экран телефона",
+  "Not set here: the phone keeps its own.": "Здесь не задано: телефон оставляет своё.",
+  "As set on the phone": "Как задано на телефоне"
  }
 }

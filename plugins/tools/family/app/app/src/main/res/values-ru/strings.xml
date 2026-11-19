@@ -15,12 +15,10 @@
     <string name="battery_fix">Отключить экономию батареи для приложения</string>
     <string name="battery_ok">Экономия батареи отключена - изменить в настройках телефона</string>
     <string name="settings">Настройки</string>
-    <string name="refresh">Обновить</string>
     <string name="connecting">Подключаюсь к дому...</string>
     <string name="online">Дом на связи</string>
     <string name="offline">Нет связи с домом: %1$s</string>
     <string name="bad_token">Дом не принял этот телефон - подключись заново по новому QR</string>
-    <string name="tab_fav">Избранное</string>
     <string name="tab_all">Все</string>
     <string name="empty">Здесь пока пусто</string>
     <string name="power">Питание</string>
@@ -41,11 +39,7 @@
     <string name="link_text_parent">Подключить этот телефон как %1$s, с дашбордом?</string>
     <string name="link_text_child">Подключить этот телефон как %1$s?</string>
     <string name="link_ok">Подключить</string>
-    <string name="tab_my">Мой экран</string>
     <string name="tab_security">Безопасность</string>
-    <string name="edit_screen">Изменить мой экран</string>
-    <string name="edit_done">Готово</string>
-    <string name="my_empty">Твой экран пока пуст. Нажми вверху «Изменить мой экран» и отметь нужное на любой вкладке.</string>
     <string name="search_hint">Поиск устройств</string>
     <string name="unlock_title">Открыть замок?</string>
     <string name="unlock_text">%1$s откроется.</string>
@@ -66,8 +60,6 @@
     <string name="ac_turn_off">Выключить</string>
     <string name="ac_is_off">Выключен</string>
     <string name="ac_room">%1$s° в комнате</string>
-    <string name="edit_hint">Отметь нужное: оно появится на вкладке «Мой экран». Порядок меняется там же, стрелками.</string>
-    <string name="edit_hint_my">Это твой экран. Стрелки меняют порядок, ✕ убирает. Добавлять — галочками на других вкладках.</string>
     <string name="ac_temp">Температура</string>
     <string name="ac_fan">Обдув</string>
     <string name="ac_mode">Режим</string>
@@ -194,4 +186,43 @@
     <string name="log_sent">Отправлено в дом</string>
     <string name="log_waits">Дом недоступен: журнал уйдёт, когда появится связь</string>
     <string name="log_not_paired">Сначала подключись к дому (QR)</string>
+    <string name="nav_home">Главная</string>
+    <string name="nav_rooms">Комнаты</string>
+    <string name="rooms_back">← Комнаты</string>
+    <string name="home_from_favourites">Избранное дома. Свою Главную задают в дашборде: Настройки, Семья, этот телефон, Экран.</string>
+    <string name="home_empty">Здесь пока пусто. Главную этого телефона задают в дашборде: Настройки, Семья, этот телефон, Экран.</string>
+    <string name="n_on">включено: %1$d</string>
+    <string name="no_room">Без комнаты</string>
+    <string name="tile_on">Вкл</string>
+    <string name="tile_off">Выкл</string>
+    <string name="tile_offline">Не отвечает</string>
+    <string name="close">Закрыть</string>
+    <string name="settings_from_dashboard">Поиск комнаты, журнал отладки и язык задаются в дашборде: Настройки, Семья, этот телефон.</string>
+    <plurals name="n_devices">
+        <item quantity="one">%d устройство</item>
+        <item quantity="few">%d устройства</item>
+        <item quantity="many">%d устройств</item>
+        <item quantity="other">%d устройства</item>
+    </plurals>
+    <!-- the house's Media players (plug-in media): MediaActivity, Share -> Yash! -->
+    <string name="media_title">Медиа</string>
+    <string name="media_share">Смотреть на экране дома</string>
+    <string name="media_screen">Какой экран</string>
+    <string name="media_link">Фильм или его страница на сайте: https://...</string>
+    <string name="media_start">с 0:00</string>
+    <string name="media_watch">Смотреть</string>
+    <string name="media_mouse">Тачмышь</string>
+    <string name="media_pause">Пауза</string>
+    <string name="media_stop">Стоп</string>
+    <string name="media_lately">Недавно</string>
+    <string name="media_nothing">ничего не отправлено</string>
+    <string name="media_loading">Спрашиваю дом...</string>
+    <string name="media_none">Экранов нет: установите роль «Медиаплеер» на компьютер у телевизора (дашборд: Компьютеры и серверы)</string>
+    <string name="media_not_paired">Телефон ещё не подключён к дому</string>
+    <string name="media_no_link">Нет адреса, начинающегося с http:// или https://</string>
+    <string name="media_bad_start">С какого места: 26:36, 1:26:36 или секунды</string>
+    <string name="media_sending">Дом разбирает ссылку...</string>
+    <string name="media_plays">Играет на %1$s: %2$s</string>
+    <string name="media_stopped_at">остановлен на %1$s</string>
+    <string name="media_continue">Продолжить</string>
 </resources>

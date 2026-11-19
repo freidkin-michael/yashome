@@ -9,9 +9,9 @@ class PrefsBody(core.Body):
 
 
 def _prefs_of(d: dict) -> dict:
+    """None: never set here, the phone keeps what it has (a phone that turned room finding on itself keeps it)."""
     p = (d or {}).get("prefs") or {}
-    return {"beacons": bool(p.get("beacons")), "debug": bool(p.get("debug")), "lang": p.get("lang") or "",
-            "log_wanted": bool((d or {}).get("log_wanted"))}
+    return {"beacons": p.get("beacons"), "debug": p.get("debug"), "lang": p.get("lang"), "log_wanted": bool((d or {}).get("log_wanted"))}
 
 
 def _to_phone(uid: str, cmd: dict) -> bool:
@@ -47,7 +47,7 @@ def family_prefs_put(uid: str, body: PrefsBody, request: Request):
         data[uid] = {**data[uid], "prefs": p}
         _save(data)
         prefs = _prefs_of(data[uid])
-    now = _to_phone(uid, {"cmd": "prefs", **{k: prefs[k] for k in ("beacons", "debug", "lang")}})
+    now = _to_phone(uid, {"cmd": "prefs", **{k: prefs[k] for k in ("beacons", "debug", "lang") if prefs[k] is not None}})
     return {**prefs, "now": now}
 
 

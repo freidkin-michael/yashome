@@ -126,6 +126,7 @@ class LiveService : Service() {
                     "guest" -> GuestNotice.show(this@LiveService, j)
                     "notice" -> Notice.show(this@LiveService, j)
                     "state" -> j.optJSONObject("values")?.let { WidgetState.apply(this@LiveService, it, j.optLong("t", 0L)) }
+                    "prefs", "log" -> PhonePrefs.command(this@LiveService, j)
                 }
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }

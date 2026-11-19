@@ -16,12 +16,10 @@
     <string name="battery_fix">Turn off battery optimisation for the app</string>
     <string name="battery_ok">Battery optimisation is off - change in phone settings</string>
     <string name="settings">Settings</string>
-    <string name="refresh">Refresh</string>
     <string name="connecting">Connecting to home...</string>
     <string name="online">Home is online</string>
     <string name="offline">No connection to home: %1$s</string>
     <string name="bad_token">The house rejected this phone - connect again with a new QR</string>
-    <string name="tab_fav">Favourites</string>
     <string name="tab_all">All</string>
     <string name="empty">Nothing here yet</string>
     <string name="power">Power</string>
@@ -42,11 +40,7 @@
     <string name="link_text_parent">Connect this phone as %1$s, with the dashboard?</string>
     <string name="link_text_child">Connect this phone as %1$s?</string>
     <string name="link_ok">Connect</string>
-    <string name="tab_my">My screen</string>
     <string name="tab_security">Security</string>
-    <string name="edit_screen">Edit my screen</string>
-    <string name="edit_done">Done</string>
-    <string name="my_empty">Your screen is empty. Tap Edit my screen at the top and tick what you need on any tab.</string>
     <string name="search_hint">Search devices</string>
     <string name="unlock_title">Unlock?</string>
     <string name="unlock_text">%1$s will be unlocked.</string>
@@ -67,8 +61,6 @@
     <string name="ac_turn_off">Turn off</string>
     <string name="ac_is_off">Switched off</string>
     <string name="ac_room">%1$s&#x00B0; in the room</string>
-    <string name="edit_hint">Tick what you want: it appears on the My screen tab. Order is changed there, with the arrows.</string>
-    <string name="edit_hint_my">This is your screen. Arrows change the order, &#x2715; removes. Tick more on the other tabs.</string>
     <string name="ac_temp">Temperature</string>
     <string name="ac_fan">Fan</string>
     <string name="ac_mode">Mode</string>
@@ -195,4 +187,41 @@
     <string name="log_sent">Sent to the house</string>
     <string name="log_waits">The house is not reachable: the log goes when it is</string>
     <string name="log_not_paired">Connect to the house first (QR)</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_rooms">Rooms</string>
+    <string name="rooms_back">\u2190 Rooms</string>
+    <string name="home_from_favourites">The house favourites. Your own Main screen is set in the dashboard: Settings, Family, this phone, Screen.</string>
+    <string name="home_empty">Nothing here yet. The Main screen of this phone is set in the dashboard: Settings, Family, this phone, Screen.</string>
+    <string name="n_on">%1$d on</string>
+    <string name="no_room">No room</string>
+    <string name="tile_on">On</string>
+    <string name="tile_off">Off</string>
+    <string name="tile_offline">Not answering</string>
+    <string name="close">Close</string>
+    <string name="settings_from_dashboard">Room finding, the debug log and the language are set in the dashboard: Settings, Family, this phone.</string>
+    <plurals name="n_devices">
+        <item quantity="one">%d device</item>
+        <item quantity="other">%d devices</item>
+    </plurals>
+    <!-- the house's Media players (plug-in media): MediaActivity, Share -> Yash! -->
+    <string name="media_title">Media</string>
+    <string name="media_share">Play on a home screen</string>
+    <string name="media_screen">Which screen</string>
+    <string name="media_link">A film or its page on a site: https://...</string>
+    <string name="media_start">from 0:00</string>
+    <string name="media_watch">Watch</string>
+    <string name="media_mouse">Touchmouse</string>
+    <string name="media_pause">Pause</string>
+    <string name="media_stop">Stop</string>
+    <string name="media_lately">Lately</string>
+    <string name="media_nothing">nothing sent</string>
+    <string name="media_loading">Asking the house...</string>
+    <string name="media_none">No screen: install the role Media player on a computer at a TV (dashboard: Computers and servers)</string>
+    <string name="media_not_paired">This phone is not connected to a house yet</string>
+    <string name="media_no_link">No address that starts with http:// or https://</string>
+    <string name="media_bad_start">Where to start: 26:36, 1:26:36 or seconds</string>
+    <string name="media_sending">The house takes it apart...</string>
+    <string name="media_plays">Plays on %1$s: %2$s</string>
+    <string name="media_stopped_at">stopped at %1$s</string>
+    <string name="media_continue">Continue</string>
 </resources>

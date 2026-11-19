@@ -395,6 +395,7 @@ def test_pause_and_stop_on_a_screen_and_one_screen_needs_no_name(handler, monkey
     assert "both" not in me._st["now"]
     v = handler.get("/api/media", headers=HOUSE).json()
     assert [s["id"] for s in v["screens"]] == ["living-pc", "both"] and v["recent"][0]["id"] == "https://films.example.com/f/1"
+    assert [s["host"] for s in v["screens"]] == ["192.0.2.61", "192.0.2.64"]           # the app finds that computer's touchmouse
     monkeypatch.setitem(pcs._status["both"], "roles", ["player"])
     r = handler.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/3"})
     assert r.status_code == 200 and r.json()["screen"] == "living-pc"
