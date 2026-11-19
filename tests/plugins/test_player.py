@@ -276,7 +276,7 @@ def films(house, monkeypatch, tmp_path):
     monkeypatch.setattr(me.core, "save_settings", lambda: None)
     monkeypatch.setattr(me, "WATCH", tmp_path / "watching.json")
     monkeypatch.setattr(me, "_watch", {"now": {}, "recent": []})
-    monkeypatch.setattr(me, "_posters", set())
+    monkeypatch.setattr(me, "_posters", {})
     house.dir = d
     return house
 
@@ -408,3 +408,15 @@ def test_with_no_source_that_searches_the_page_is_told_there_is_nowhere_to_searc
     (films.dir / "site.py").unlink()
     r = films.get("/api/player/search", headers=HOUSE, params={"q": "x"}).json()
     assert r == {"results": [], "errors": {}, "searched": []}                    # Files has no folders: not asked
+
+
+
+def test_a_source_that_fetches_its_own_posters_gives_them_through_the_house(films):
+    (films.dir / "walled.py").write_text(
+        'NAME = "Walled"\n'
+        'def search(q):\n    return [{"id": "w1", "title": "W", "poster": "https://walled.example.com/p.jpg"}]\n'
+        'def poster(url):\n    return "image/png", b"PNGDATA"\n')
+    films.get("/api/player/search", headers=HOUSE, params={"q": "w"})
+    r = films.get("/api/player/poster", headers=HOUSE, params={"u": "https://walled.example.com/p.jpg"})
+    assert r.status_code == 200 and r.content == b"PNGDATA" and r.headers["content-type"] == "image/png"
+    assert me._posters["https://walled.example.com/p.jpg"] == "walled"

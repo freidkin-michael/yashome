@@ -167,15 +167,18 @@ class CmdBody(core.Body):
     to: float | None = None
     level: float | None = None
     id: int | None = None
+    voice: int | None = Field(None, ge=1, le=12)                   # pick: the Media player's film, another voice
+    quality: str | None = Field(None, max_length=20, pattern=r"^[A-Za-z0-9]+$")   # ... or quality
 
 
-CMDS = ("status", "pause", "mute", "seek", "volume", "audio", "sub", "stop")
+CMDS = ("status", "pause", "mute", "seek", "volume", "audio", "sub", "stop", "pick")
 
 
 @core.use_route
 @core.app.post("/api/player/{pid}/cmd")
 def api_cmd(pid: str, body: CmdBody):
-    """pause / mute {on?}, seek {by | to}, volume {level | by}, audio / sub {id} (0 = none), stop, status.
+    """pause / mute {on?}, seek {by | to}, volume {level | by}, audio / sub {id} (0 = none), stop, status; on a Media
+    player pick {voice?, quality?}: its film's other voice or quality from the same second.
     Stop by hand ends what it watches: no next episode after it."""
     if body.cmd not in CMDS:
         raise HTTPException(400, "cmd: " + ", ".join(CMDS))
@@ -215,7 +218,7 @@ src.CONF = _conf
 WATCH = core.plugin_state("player") / "watching.json"
 RECENT_MAX = 30
 NEXT_AT = 0.9                       # a film counts as seen from here (the credits)
-_posters: set = set()               # poster addresses the sources gave: the only ones the house fetches
+_posters: dict = {}                 # poster addresses the sources gave (-> that source): the only ones the house fetches
 _watch = {"now": {}, "recent": []}  # now: player id -> what it plays; recent: [{source, id, title, poster, season, ...}]
 _saved = [0.0]
 
@@ -262,12 +265,12 @@ def _seen(pid: str, st: dict) -> None:
             _save_watch(True)
 
 
-def _posters_of(items) -> None:
+def _posters_of(items, source=None) -> None:
     for it in items:
         if isinstance(it, dict) and isinstance(it.get("poster"), str) and it["poster"].startswith(("http://", "https://")):
-            _posters.add(it["poster"])
+            _posters[it["poster"]] = it.get("source") or source
     while len(_posters) > 3000:
-        _posters.pop()
+        _posters.pop(next(iter(_posters)))
 
 
 def _err(e) -> HTTPException:
@@ -327,7 +330,7 @@ def api_resolve(body: ResolveBody):
             info = src.call(name, "info", iid) or {}
         except src.SourceError as e:
             raise _err(e)
-        _posters_of([info])
+        _posters_of([info], name)
         return {"source": name, "source_name": str(getattr(s, "NAME", name)), "id": iid, "info": info}
     raise HTTPException(404, "no source knows this address")
 
@@ -339,7 +342,7 @@ def api_info(source: str, id: str, translation: str = ""):
         info = src.call(source, "info", id, translation or None) or {}
     except src.SourceError as e:
         raise _err(e)
-    _posters_of([info])
+    _posters_of([info], source)
     return {"source": source, "source_name": str(getattr(src.get(source), "NAME", source)), "id": id, "info": info}
 
 
@@ -348,8 +351,13 @@ def api_poster(u: str):
     """A poster a source named (no other address): the page may show no image from elsewhere."""
     if u not in _posters:
         raise HTTPException(404, "not a poster of a search")
+    name = _posters.get(u)
     try:
-        _, ctype, body = src.fetch(u, limit=2 * 1024 * 1024)
+        if name and callable(getattr(src.get(name), "poster", None)):     # a site that refuses plain requests: its source fetches
+            ctype, body = src.call(name, "poster", u)
+            ctype, body = str(ctype or ""), bytes(body or b"")[:2 * 1024 * 1024]
+        else:
+            _, ctype, body = src.fetch(u, limit=2 * 1024 * 1024)
     except src.SourceError as e:
         raise _err(e)
     if not ctype.startswith("image/"):
@@ -367,6 +375,7 @@ class WatchBody(core.Body):
     start: float | None = Field(None, ge=0)
     title: str = Field("", max_length=200)
     poster: str = Field("", max_length=2000)
+    sub: str | None = Field(None, max_length=60)      # the subtitles to show (a source's subtitles id / lang); on a Media player
 
 
 def _stream(w: dict) -> dict:
@@ -388,6 +397,19 @@ def _label(w: dict, s: dict) -> str:
 
 
 async def _watch_on(p: dict, w: dict, start=None) -> dict:
+    mp = core.use("media") if p.get("kind") == "media" else None
+    if mp is not None and hasattr(mp, "_launch"):     # a Media player: the media plug-in sends it (its place, menu, move)
+        scr = next((x for x in await asyncio.to_thread(mp.screens) if x["id"] == p["id"]), None)
+        if scr is not None:
+            f = {k: w.get(k) for k in ("source", "id", "translation", "season", "episode", "quality", "title", "poster", "sub")}
+            out = await mp._launch(scr, f, start)
+            with _lock:
+                _watch["now"][p["id"]] = dict(w, playing=False, ended=False, pos=start or 0, duration=out.get("duration"))
+                rec = [r for r in _watch["recent"] if _key(r) != _key(w)]
+                _watch["recent"] = [dict(w, pos=start or 0, ts=time.time())] + rec[:RECENT_MAX - 1]
+                _save_watch(True)
+                _cache[p["id"]] = (time.time(), out.get("state") or {}, None)
+            return {**_view(p, out.get("state") or {}), "tv_note": out.get("tv_note") or "", "watching": _watch["now"].get(p["id"])}
     s = await asyncio.to_thread(_stream, w)
     media = p.get("kind") == "media"
     if s.get("proxy") and not media:      # the site's servers need the Media player's proxy (and its headers there)

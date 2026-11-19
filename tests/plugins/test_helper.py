@@ -934,11 +934,11 @@ def test_a_media_player_command_reaches_its_own_ctl_with_a_checked_menu(fake_ssh
     voice = {"title": "Dub", "qualities": ["480", "720"], "urls": {"480": "https://cdn.example.com/480.m3u8",
              "720": "https://cdn.example.com/720.m3u8"}, "subs": [{"title": "English", "lang": "eng", "url": "https://cdn.example.com/e.vtt"}]}
     body = {"host": "192.0.2.61", "user": "fraddy", "kind": "media", "cmd": "play", "url": "https://cdn.example.com/480.m3u8",
-            "proxy": True, "menu": {"title": "A film", "voice": 1, "quality": "480", "voices": [voice], "evil": "x"}}
+            "proxy": True, "menu": {"title": "A film", "voice": 1, "quality": "480", "voices": [voice], "evil": "x", "sub": "English"}}
     st, _ = helper.post_hosts_player(cfg, body)
     assert st == 200
     sent = json.loads((tmp_path / "ssh.log.in").read_text().strip().splitlines()[-1])
-    assert sent["proxy"] is True and sent["menu"] == {"title": "A film", "quality": "480", "voice": 1, "voices": [voice]}
+    assert sent["proxy"] is True and sent["menu"] == {"title": "A film", "quality": "480", "voice": 1, "voices": [voice], "sub": "English"}
     assert log.read_text().splitlines()[-1].endswith("-l fraddy 192.0.2.61 python3 /opt/yashome-media/ctl.py")
     for bad in ({"kind": "root"}, {"proxy": "yes"}, {"menu": {"voices": []}}, {"menu": {"voices": [{"urls": {}}]}},
                 {"menu": {"voices": [dict(voice, urls={"480": "file:///etc/passwd"})]}},
@@ -950,3 +950,18 @@ def test_a_media_player_command_reaches_its_own_ctl_with_a_checked_menu(fake_ssh
     assert log.read_text().splitlines()[-1].endswith("python3 /opt/yashome-player/ctl.py")      # no kind: the plain player
     assert helper.ROLE_SCRIPTS[("media", "install")] == ("helper/roles/media-install.sh", ("house",))
     assert helper.ROLE_SCRIPTS[("media", "remove")] == ("helper/roles/media-remove.sh", ())
+
+
+
+def test_a_pick_of_the_media_players_film_passes_only_a_voice_number_and_a_short_quality(fake_ssh, monkeypatch, tmp_path):
+    cfg, _ = fake_ssh
+    monkeypatch.setenv("FAKE_SSH_MODE", "player")
+    (tmp_path / ".helper").mkdir(exist_ok=True)
+    (tmp_path / ".helper" / "hosts_known_hosts").write_text("")
+    st, _ = helper.post_hosts_player(cfg, {"host": "192.0.2.61", "user": "fraddy", "kind": "media", "cmd": "pick", "voice": 2,
+                                           "quality": "720", "evil": "x"})
+    assert st == 200 and json.loads((tmp_path / "ssh.log.in").read_text().strip().splitlines()[-1]) == {"cmd": "pick", "voice": 2,
+                                                                                                         "quality": "720"}
+    for bad in ({"quality": "7 2"}, {"quality": 720}, {"voice": "two"}):
+        with pytest.raises(helper.HttpError):
+            helper.post_hosts_player(cfg, {"host": "192.0.2.61", "user": "fraddy", "kind": "media", "cmd": "pick", **bad})

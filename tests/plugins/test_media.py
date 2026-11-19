@@ -314,7 +314,8 @@ def stream(id, translation=None, season=None, episode=None, quality=None):
     u = "https://cdn.example.com/%s/%s.m3u8" % (translation, quality or "480")
     return {"url": u, "headers": {"Referer": "https://films.example.com/"}, "proxy": True,
             "subs": [{"url": "https://films.example.com/s.vtt"}],
-            "menu": {"voice": 1, "quality": quality or "480", "voices": [{"title": "Dub", "urls": {"480": u}}]}}
+            "duration": 6575, "menu": {"voice": 1, "quality": quality or "480", "voices": [{"title": "Dub", "urls": {"480": u},
+                     "subs": [{"title": "English", "lang": "eng", "url": "https://films.example.com/e.vtt"}]}]}}
 '''
 
 
@@ -458,3 +459,89 @@ def test_a_film_moves_to_another_screen_from_its_place_with_its_picks(handler):
     assert set(me._st["now"]) == {"both"} and r.json()["from"] == "living-pc"
     ui = (REPO / "plugins/tools/media/ui.js").read_text()
     assert "/move`" in ui and "data-move-to" in ui
+
+
+
+def test_films_watch_on_a_media_player_goes_through_the_media_plug_in_with_the_subtitles_picked(handler, monkeypatch, tmp_path):
+    monkeypatch.setattr(player, "WATCH", tmp_path / "watching.json")
+    monkeypatch.setattr(player, "_watch", {"now": {}, "recent": []})
+    r = handler.post("/api/player/living-pc/watch", headers=HOUSE, json={"source": "films", "id": "https://films.example.com/f/5",
+                                                                           "translation": "t2", "quality": "720", "title": "Film 5", "sub": "eng"})
+    assert r.status_code == 200, r.text
+    sent = handler.calls[-1][1]
+    assert sent["kind"] == "media" and sent["menu"]["sub"] == "English" and sent["proxy"] is True
+    assert me._st["now"]["living-pc"]["id"] == "https://films.example.com/f/5" and me._st["now"]["living-pc"]["sub"] == "eng"
+    assert player._watch["recent"][0]["id"] == "https://films.example.com/f/5"          # Films' Continue too
+    r = handler.post("/api/media/living-pc/move", headers=HOUSE, json={"to": "both"})    # so it moves like any film of media
+    assert r.status_code == 200 and handler.calls[-2][1]["menu"]["sub"] == "English"
+
+
+def test_the_subtitles_picked_reach_the_menu_script(media_ctl):
+    m = Mpv()
+    media_ctl.run({"cmd": "play", "url": "https://cdn.example.com/a.m3u8", "menu": {"sub": "English", "voices": [
+        {"title": "Dub", "urls": {"480": "https://cdn.example.com/a.m3u8"}}]}}, m)
+    assert json.loads(next(c for c in m.log if c[0] == "script-message")[2])["sub"] == "English"
+    lua = (HOST / "media-menu.lua").read_text()
+    assert "sub = type(d.sub) == \"string\"" in lua
+
+
+
+def test_the_proxy_keeps_its_cache_within_a_size_and_closes_a_session_that_failed(monkeypatch):
+    monkeypatch.setattr(proxy, "CACHE_BYTES", 5)
+    up = proxy.Upstream(sessions=1)
+    monkeypatch.setattr(up, "_get", lambda url, h: (200, "video/mp2t", b"abc", url))
+    p = proxy.Proxy(up)
+    for i in range(4):
+        p.get(f"/p/e30/https/a.example.com/seg-{i}.ts")
+    assert p.size <= 5 and len(p.cache) == 1                          # the oldest go first
+    closed = []
+
+    class S:
+        def get(self, *a, **k):
+            raise OSError("reset")
+
+        def close(self):
+            closed.append(1)
+    up2 = proxy.Upstream(sessions=1)
+    monkeypatch.setattr(proxy, "_new_session", lambda: ("cffi", S()))
+    with pytest.raises(OSError):
+        up2._get("https://a.example.com/x", {})
+    assert closed == [1] and up2.pool.get() is None                   # closed, not left behind; a new one next time
+    assert "MemoryMax=" in (HOST / "yashome-media-proxy.service").read_text()
+
+
+def test_the_media_players_buffer_reads_far_ahead_and_the_source_length_shows_at_once(media_ctl, handler):
+    m = Mpv()
+    media_ctl.run({"cmd": "play", "url": "https://cdn.example.com/a.m3u8"}, m)
+    assert ["set_property", "demuxer-readahead-secs", 300] in m.log and ["set_property", "cache-pause-wait", 5] in m.log
+    plain = load(REPO / "plugins/tools/player/host/ctl.py", "plain_ctl3")
+    m2 = Mpv()
+    plain.run({"cmd": "play", "url": "https://cdn.example.com/a.m3u8"}, m2)
+    assert not any(c[:2] == ["set_property", "demuxer-readahead-secs"] for c in m2.log)
+    r = handler.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/7", "screen": "living-pc"})
+    assert r.json()["duration"] == 6575.0 and me._st["now"]["living-pc"]["duration"] == 6575.0
+    assert "_duration" not in handler.calls[-1][1]                    # the player never gets it
+
+
+def test_the_cards_pick_another_voice_or_quality_through_the_films_menu(media_ctl, handler):
+    m = Mpv()
+    m.props.update({"idle-active": False, "user-data/media-film": {"voice": 2, "quality": "480", "voices": ["Dub", "Yarotsky"],
+                                                                     "qualities": ["720", "480"]}})
+    st = media_ctl.run({"cmd": "pick", "voice": 1}, m)
+    assert m.log[-1][:2] == ["get_property", "pause"] or any(c[:2] == ["script-message", "media-pick"] for c in m.log)
+    assert ["script-message", "media-pick", "1", ""] in m.log
+    assert st["film"] == {"voice": 2, "quality": "480", "voices": ["Dub", "Yarotsky"], "qualities": ["720", "480"]}
+    media_ctl.run({"cmd": "pick", "quality": "720"}, m)
+    assert ["script-message", "media-pick", "0", "720"] in m.log
+    for bad in ({"voice": 99}, {"quality": "a b"}):
+        with pytest.raises(media_ctl.Error):
+            media_ctl.run({"cmd": "pick", **bad}, Mpv())
+    plain = load(REPO / "plugins/tools/player/host/ctl.py", "plain_ctl4")
+    with pytest.raises(plain.Error, match="Media player"):
+        plain.run({"cmd": "pick", "voice": 1}, Mpv())
+    r = handler.post("/api/media/living-pc/cmd", headers=HOUSE, json={"cmd": "pick", "quality": "720"})
+    assert r.status_code == 200 and handler.calls[-1][1] == {"host": "192.0.2.61", "user": "tester", "kind": "media", "cmd": "pick",
+                                                             "quality": "720"}
+    assert handler.post("/api/media/living-pc/cmd", headers=HOUSE, json={"cmd": "pick"}).status_code == 400
+    lua = (HOST / "media-menu.lua").read_text()
+    assert 'register_script_message("media-pick"' in lua and '"user-data/media-film"' in lua

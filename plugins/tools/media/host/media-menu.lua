@@ -55,9 +55,18 @@ local function pick_quality(v, want)
     return low or v.qualities[1]
 end
 
+local function publish()          -- ctl.py status shows the film's voices and qualities (the house's player card)
+    if not film then pcall(mp.del_property, "user-data/media-film"); return end
+    local names = {}
+    for i, v in ipairs(film.voices) do names[i] = v.title end
+    mp.set_property_native("user-data/media-film", {voice = film.voice, quality = film.quality, voices = names,
+        qualities = voice().qualities})
+end
+
 local function play_film(start)
     local v = voice()
     film.quality = pick_quality(v, film.quality)
+    publish()
     open_url(v.urls[film.quality], start, (film.title ~= "" and (film.title .. " \226\128\148 ") or "") .. v.title)
 end
 
@@ -78,6 +87,7 @@ mp.register_event("file-loaded", function()
     if not film then return end
     if mp.get_property("path") ~= cur_url then        -- another file: no film menu, and not our title on it
         film = nil                                    -- (a title ctl.py set for it stays)
+        publish()
         if our_title ~= "" and mp.get_property("force-media-title") == our_title then mp.set_property("force-media-title", "") end
         our_title = nil
         return
@@ -265,8 +275,16 @@ mp.register_script_message("media-load", function(js)
     if type(d) ~= "table" or type(d.voices) ~= "table" or #d.voices == 0 then
         mp.msg.error("media-load: " .. tostring(err or "no voices")); return
     end
-    film = {title = d.title or "", voices = d.voices, voice = tonumber(d.voice) or 1, quality = tostring(d.quality or ""), sub = nil}
+    film = {title = d.title or "", voices = d.voices, voice = tonumber(d.voice) or 1, quality = tostring(d.quality or ""),
+            sub = type(d.sub) == "string" and d.sub ~= "" and d.sub or nil}       -- the subtitles picked: on at the start
     if not film.voices[film.voice] then film.voice = 1 end
     play_film(tonumber(d.start) or 0)
 end)
 mp.register_script_message("media-menu", function() if menu then close_menu() else open_menu() end end)
+mp.register_script_message("media-pick", function(v, q)      -- the house's card: another voice / quality, same second
+    if not film then return end
+    v = tonumber(v)
+    if v and v >= 1 and film.voices[v] then film.voice = v end
+    if q and q ~= "" then film.quality = q end
+    play_film(pos())
+end)

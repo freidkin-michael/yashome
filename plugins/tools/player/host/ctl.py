@@ -34,6 +34,8 @@ ROLE_DIR = os.path.basename(_HERE) if os.path.basename(_HERE) in ("yashome-playe
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", ROLE_DIR, "mpv.sock")
 PROXY_PORT_FILE = os.path.join(_HERE, "proxy.port")      # written by media-install.sh: the media player has a proxy
 VOICES_MAX, QUALITIES_MAX, MENU_SUBS_MAX = 12, 8, 10
+# the Media player's buffer for a film: up to 5 min ahead (800 MiB), resume after a stall with 5 s ready
+READAHEAD = (("demuxer-readahead-secs", 300), ("demuxer-max-bytes", "800MiB"), ("cache-pause-wait", 5))
 TIMEOUT = 5
 URL_RE = re.compile(r"^https?://[^\s\x00-\x1f]{1,2000}$")
 TRACKS_MAX = 40
@@ -86,7 +88,7 @@ def check_menu(menu, headers: dict, port) -> dict:
         voices.append({"title": str(v.get("title") or "")[:80], "qualities": qs, "urls": urls, "subs": subs})
     voice = menu.get("voice") if isinstance(menu.get("voice"), int) and 1 <= menu["voice"] <= len(voices) else 1
     return {"title": str(menu.get("title") or "")[:200], "voices": voices, "voice": voice,
-            "quality": str(menu.get("quality") or "")[:20]}
+            "quality": str(menu.get("quality") or "")[:20], "sub": str(menu.get("sub") or "")[:60] or None}
 
 
 class Mpv:
@@ -144,6 +146,11 @@ def state(mpv) -> dict:
         if t.get("type") in ("audio", "sub"):
             tracks.append({"id": t.get("id"), "type": t["type"], "lang": t.get("lang") or "", "title": t.get("title") or "",
                            "selected": bool(t.get("selected"))})
+    film = mpv.get("user-data/media-film") if ROLE_DIR == "yashome-media" else None
+    if isinstance(film, dict) and film.get("voices"):    # the Media player's film: its voices and qualities, the picked ones
+        out["film"] = {"voice": film.get("voice"), "quality": film.get("quality"),
+                       "voices": [str(v)[:80] for v in film.get("voices") or []][:VOICES_MAX],
+                       "qualities": [str(q)[:20] for q in film.get("qualities") or []][:QUALITIES_MAX]}
     out.update({"title": mpv.get("media-title") or "", "url": mpv.get("path") or "", "pause": mpv.get("pause"),
                 "pos": mpv.get("time-pos"), "duration": mpv.get("duration"), "tracks": tracks,
                 "buffering": mpv.get("paused-for-cache") or False})
@@ -160,8 +167,8 @@ def num(v, name, lo=None, hi=None) -> float:
 
 def run(req: dict, mpv=None) -> dict:
     cmd = req.get("cmd")
-    if cmd not in ("status", "play", "pause", "seek", "volume", "mute", "audio", "sub", "stop"):
-        raise Error("cmd: status, play, pause, seek, volume, mute, audio, sub or stop")
+    if cmd not in ("status", "play", "pause", "seek", "volume", "mute", "audio", "sub", "stop", "pick"):
+        raise Error("cmd: status, play, pause, seek, volume, mute, audio, sub, stop or pick")
     mpv = mpv or Mpv()
     if cmd == "play":
         url = str(req.get("url") or "")
@@ -188,6 +195,12 @@ def run(req: dict, mpv=None) -> dict:
         mpv("set_property", "http-header-fields", [f"{k}: {v}" for k, v in headers.items()])
         mpv("set_property", "sub-files", subs)
         mpv("set_property", "fullscreen", True)
+        if ROLE_DIR == "yashome-media":   # a film from a flaky site: read far ahead, go on only with some seconds ready
+            for prop, val in READAHEAD:
+                try:
+                    mpv("set_property", prop, val)
+                except Error:
+                    pass
         if menu is not None:              # media-menu.lua opens the voice and quality picked (title, start, its subs)
             menu["start"] = start
             if not menu["title"]:
@@ -220,6 +233,15 @@ def run(req: dict, mpv=None) -> dict:
         mpv("set_property", "aid" if cmd == "audio" else "sid", tid or "no")
     elif cmd == "stop":
         mpv("stop")
+    elif cmd == "pick":                   # the film's menu (media-menu.lua) opens another voice / quality at this second
+        if ROLE_DIR != "yashome-media":
+            raise Error("pick: only a Media player has a film's voices and qualities")
+        voice, quality = req.get("voice"), req.get("quality")
+        if voice is not None:
+            voice = int(num(voice, "voice", 1, VOICES_MAX))
+        if quality is not None and not re.match(r"^[A-Za-z0-9]{1,20}$", str(quality)):
+            raise Error("quality: a short name")
+        mpv("script-message", "media-pick", str(voice or 0), str(quality or ""))
     return state(mpv)
 
 

@@ -264,6 +264,8 @@ def _play_cmd(f: dict, start) -> dict:
     if not isinstance(s.get("url"), str) or not s["url"].startswith(("http://", "https://")):
         raise HTTPException(502, f"{f['source']}: no stream address")
     cmd = {"cmd": "play", "url": s["url"], "title": _label(dict(f, title=f.get("title") or s.get("title") or ""))}
+    if isinstance(s.get("duration"), (int, float)) and s["duration"] > 0:
+        cmd["_duration"] = float(s["duration"])       # the source knows it: shown before the player does (not sent)
     if s.get("headers"):
         cmd["headers"] = {str(k): str(v) for k, v in s["headers"].items()}
     subs = [x if isinstance(x, str) else (x or {}).get("url") for x in s.get("subs") or []]
@@ -275,6 +277,12 @@ def _play_cmd(f: dict, start) -> dict:
         cmd["proxy"] = True
     if isinstance(s.get("menu"), dict):
         cmd["menu"] = dict(s["menu"], title=cmd["title"])
+        if f.get("sub"):                  # the subtitles picked: the menu script turns them on (by their title)
+            vs = cmd["menu"].get("voices") or []
+            v = vs[int(cmd["menu"].get("voice") or 1) - 1] if vs and 0 < int(cmd["menu"].get("voice") or 1) <= len(vs) else {}
+            hit = next((x for x in v.get("subs") or [] if f["sub"] in (x.get("lang"), x.get("title"))), None)
+            if hit:
+                cmd["menu"]["sub"] = str(hit.get("title") or "")[:60]
     return cmd
 
 
@@ -301,7 +309,7 @@ async def api_open(body: OpenBody):
         pref = dict(_st["prefs"].get(source) or {})
     if rec and not body.translation and not body.quality:
         f = {k: rec.get(k) for k in ("source", "id", "translation", "translation_name", "season", "episode", "quality",
-                                     "title", "poster")}
+                                     "title", "poster", "sub")}
         start = body.start if body.start is not None else (rec.get("pos") if (rec.get("pos") or 0) > 60 else None)
     else:
         tid, tname = _translation(info, body.translation, pref.get("translation_name") or "")
@@ -327,6 +335,7 @@ async def _launch(s: dict, f: dict, start) -> dict:
     """Film f on screen s from start: the source's stream asked again (its addresses age), the TV on, the play sent;
     kept as what s plays, the film's place and the source's last picks."""
     cmd = await asyncio.to_thread(_play_cmd, f, start)
+    duration = cmd.pop("_duration", None)
     if not f.get("quality") and isinstance(cmd.get("menu"), dict) and cmd["menu"].get("quality"):
         f["quality"] = str(cmd["menu"]["quality"])[:20]          # the source's own pick: shown, and kept as the last
     note = await _tv_ready(s)
@@ -335,11 +344,11 @@ async def _launch(s: dict, f: dict, start) -> dict:
         if f.get("translation_name") or f.get("quality"):
             _st["prefs"][f["source"]] = {"translation_name": f.get("translation_name") or "", "quality": f.get("quality") or ""}
         _st["recent"] = [dict(f, pos=start or 0, ts=time.time())] + [x for x in _st["recent"] if _key(x) != _key(f)][:RECENT_MAX - 1]
-        _st["now"][s["id"]] = dict(f, playing=False, sent=time.time())
+        _st["now"][s["id"]] = dict(f, playing=False, sent=time.time(), duration=duration)
         _save_state()
     core.log.info(f"[media] {s['name']}: {cmd['title']} ({f['source']})")
     return {"screen": s["id"], "screen_name": s["name"], "title": cmd["title"], "translation_name": f.get("translation_name"),
-            "quality": f.get("quality"), "start": start or 0, "tv_note": note, "state": st}
+            "quality": f.get("quality"), "start": start or 0, "tv_note": note, "state": st, "duration": duration}
 
 
 class MoveBody(core.Body):
@@ -363,7 +372,8 @@ async def api_move(sid: str, body: MoveBody):
     with _lock:
         rec = next((dict(x) for x in _st["recent"] if _key(x) == _key(f)), {})
     pos = st.get("pos") if not st.get("idle") and st.get("pos") is not None else rec.get("pos")
-    f = {k: f.get(k) for k in ("source", "id", "translation", "translation_name", "season", "episode", "quality", "title", "poster")}
+    f = {k: f.get(k) for k in ("source", "id", "translation", "translation_name", "season", "episode", "quality", "title", "poster",
+                               "sub")}
     out = await _launch(b, f, pos or None)
     try:
         await asyncio.to_thread(_send, a, {"cmd": "stop"})
@@ -382,9 +392,12 @@ class CmdBody(core.Body):
     by: float | None = Field(None, ge=-86400, le=86400)   # seek: seconds from here; volume: steps
     to: float | None = Field(None, ge=0)              # seek: seconds from the start
     level: float | None = Field(None, ge=0, le=130)   # volume
+    voice: int | None = Field(None, ge=1, le=12)      # pick: the film's other voice (its number in the menu)
+    quality: str | None = Field(None, max_length=20, pattern=r"^[A-Za-z0-9]+$")   # pick: ... or quality
 
 
-CMDS = {"pause": ("on",), "mute": ("on",), "stop": (), "status": (), "seek": ("by", "to"), "volume": ("by", "level")}
+CMDS = {"pause": ("on",), "mute": ("on",), "stop": (), "status": (), "seek": ("by", "to"), "volume": ("by", "level"),
+        "pick": ("voice", "quality")}
 
 
 @core.use_route
@@ -398,6 +411,8 @@ def api_cmd(sid: str, body: CmdBody):
         raise HTTPException(400, "seek: by or to")
     if body.cmd == "volume" and len(cmd) == 1:
         raise HTTPException(400, "volume: by or level")
+    if body.cmd == "pick" and len(cmd) == 1:
+        raise HTTPException(400, "pick: voice or quality")
     s = _screen(sid)
     st = _send(s, cmd)
     if body.cmd == "stop":

@@ -22,6 +22,18 @@ const time = s => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
 };
 const qname = q => q ? (/^\d+$/.test(String(q)) ? q + 'p' : String(q)) : '';
+// the keys' icons (drawn: a font without the glyph would show a box), the same as the player's
+const ICO = {
+  rew: '<path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/>', ff: '<path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/>',
+  back: '<path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/>', fwd: '<path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/>',
+  play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>', stop: '<path d="M6 6h12v12H6z"/>',
+  voldown: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>',
+  volup: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/>',
+  mute: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.4-2.4-1.4-1.4-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4z"/>',
+  move: '<path d="M4 11h11.2l-4.6-4.6L12 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/>'};
+const ico = n => `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" style="vertical-align:middle">${ICO[n]}</svg>`;
+const key = (attrs, icon, title, text, primary) => `<button class="dlg-btn${primary ? ' primary' : ''}" ${attrs} title="${esc(i18n(title))}" aria-label="${esc(i18n(title))}">${
+  ico(icon)}${text ? ` <span style="font-size:12px">${esc(i18n(text))}</span>` : ''}</button>`;
 
 let V = {screens: [], recent: []};
 const loadAll = async () => { try { V = await Home.api('/api/media'); } catch(e){ V = {screens: [], recent: []}; } return V; };
@@ -40,18 +52,24 @@ function screenHtml(s, many){
     <input type="range" data-seek min="0" max="${Math.max(1, Math.floor(st.duration || 0))}" value="${Math.floor(st.pos || 0)}" style="width:100%"${st.duration ? '' : ' disabled'}>
     <div class="bindcaption" style="display:flex;justify-content:space-between"><span>${time(st.pos)}</span><span>${time(st.duration)}</span></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
-      <button class="dlg-btn" data-cmd="seek" data-by="-30">${esc(i18n('\u221230 s'))}</button>
-      <button class="dlg-btn primary" data-cmd="pause">${esc(i18n(st.pause ? 'Go on' : 'Pause'))}</button>
-      <button class="dlg-btn" data-cmd="seek" data-by="30">${esc(i18n('+30 s'))}</button>
-      <button class="dlg-btn" data-cmd="stop" style="color:var(--bad)">${esc(i18n('Stop'))}</button></div>
+      ${key('data-cmd="seek" data-by="-60"', 'rew', '1 min back', '1 min')}${key('data-cmd="seek" data-by="-10"', 'back', '10 s back', '10 s')}
+      ${key('data-cmd="pause"', st.pause ? 'play' : 'pause', st.pause ? 'Go on' : 'Pause', '', true)}
+      ${key('data-cmd="seek" data-by="10"', 'fwd', '10 s on', '10 s')}${key('data-cmd="seek" data-by="60"', 'ff', '1 min on', '1 min')}
+      ${key('data-cmd="stop" style="color:var(--bad)"', 'stop', 'Stop')}</div>
     ${f.source && others.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center">
       <select data-move-to>${others.map(o => `<option value="${esc(o.id)}">${esc(o.name + (o.tv_name ? ' \u00b7 ' + o.tv_name : ''))}</option>`).join('')}</select>
-      <button class="dlg-btn" data-move>${esc(i18n('To another screen'))}</button></div>` : ''}` : '';
-  const vol = s.error && !on ? '' : `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center">
-      <button class="dlg-btn" data-cmd="volume" data-by="-5">\u2212</button>
-      <span class="bindcaption">${esc(i18n('Volume'))} ${st.volume == null ? '?' : Math.round(st.volume)}%</span>
-      <button class="dlg-btn" data-cmd="volume" data-by="5">+</button>
-      <button class="dlg-btn" data-cmd="mute">${esc(i18n(st.mute ? 'Sound on' : 'Mute'))}</button></div>`;
+      ${key('data-move', 'move', 'To another screen', 'To another screen')}</div>` : ''}` : '';
+  const film = on && st.film && (st.film.voices || []).length ? st.film : null;    // the film's voices and qualities
+  const picks = film ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center">
+      <label class="bindcaption" style="display:inline-flex;gap:4px;align-items:center">${esc(i18n('Translation'))}
+        <select data-pickv style="max-width:190px">${film.voices.map((v, i) => `<option value="${i + 1}"${i + 1 === film.voice ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      ${(film.qualities || []).length ? `<label class="bindcaption" style="display:inline-flex;gap:4px;align-items:center">${esc(i18n('Quality'))}
+        <select data-pickq>${film.qualities.map(q => `<option value="${esc(q)}"${q === film.quality ? ' selected' : ''}>${esc(q === 'auto' ? i18n('auto') : qname(q))}</option>`).join('')}</select></label>` : ''}</div>` : '';
+  const vol = s.error && !on ? '' : picks + `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center">
+      ${key('data-cmd="volume" data-by="-5"', 'voldown', 'Volume down')}
+      <span class="bindcaption">${st.volume == null ? '?' : Math.round(st.volume)}%</span>
+      ${key('data-cmd="volume" data-by="5"', 'volup', 'Volume up')}
+      ${key('data-cmd="mute"', st.mute ? 'volup' : 'mute', st.mute ? 'Sound on' : 'Mute')}</div>`;
   return `<div class="md-one" data-sid="${esc(s.id)}">${head}${now}${vol}</div>`;
 }
 
@@ -118,6 +136,9 @@ function section(box, tv){          // the media part of a TV's window: its scre
         } catch(e){ out.textContent = i18n(e.message || String(e)); mv.disabled = false; }
         busy = false;
       };
+      const pv = one.querySelector('[data-pickv]'), pq = one.querySelector('[data-pickq]');   // same second, another voice / quality
+      if(pv) pv.onchange = () => run({cmd: 'pick', voice: Number(pv.value)});
+      if(pq) pq.onchange = () => run({cmd: 'pick', quality: pq.value});
       const seek = one.querySelector('[data-seek]');
       if(seek){
         seek.oninput = () => { busy = true; };

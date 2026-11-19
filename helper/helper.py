@@ -1213,7 +1213,8 @@ PLAYER_CTL = {"player": "python3 /opt/yashome-player/ctl.py",      # kind: the p
               "media": "python3 /opt/yashome-media/ctl.py"}
 PLAYER_TIMEOUT = 15
 PLAYER_FIELDS = {"status": (), "play": ("url", "title", "start", "headers", "subs", "proxy", "menu"), "pause": ("on",), "mute": ("on",), "seek": ("by", "to"),
-                 "volume": ("level", "by"), "audio": ("id",), "sub": ("id",), "stop": ()}
+                 "volume": ("level", "by"), "audio": ("id",), "sub": ("id",), "stop": (),
+                 "pick": ("voice", "quality")}                     # the Media player's film: another voice / quality
 PLAYER_URL_RE = re.compile(r"^https?://[^\s\x00-\x1f]{1,2000}$")
 MENU_VOICES, MENU_QUALITIES, MENU_SUBS = 12, 8, 10
 
@@ -1226,6 +1227,8 @@ def player_menu(v):
     out = {"title": str(v.get("title") or "")[:200], "quality": str(v.get("quality") or "")[:20], "voices": []}
     if isinstance(v.get("voice"), int) and not isinstance(v.get("voice"), bool):
         out["voice"] = v["voice"]
+    if isinstance(v.get("sub"), str) and v["sub"]:
+        out["sub"] = v["sub"][:60]
     for x in v["voices"]:
         urls = x.get("urls") if isinstance(x, dict) else None
         if not isinstance(urls, dict) or not 0 < len(urls) <= MENU_QUALITIES or not all(
@@ -1266,6 +1269,9 @@ def player_cmd(body):
         elif k == "subs":
             if not isinstance(v, list) or len(v) > 10 or not all(isinstance(u, str) and PLAYER_URL_RE.match(u) for u in v):
                 raise HttpError(400, "subs: at most 10 http(s) addresses")
+        elif k == "quality":
+            if not isinstance(v, str) or not re.match(r"^[A-Za-z0-9]{1,20}$", v):
+                raise HttpError(400, "quality: a short name (480, 1080p, auto)")
         elif k in ("on", "proxy"):
             if not isinstance(v, bool):
                 raise HttpError(400, f"{k}: true or false")

@@ -65,6 +65,9 @@ sites' servers drop connections or hang and redirect each request to another one
 `play {proxy: true}` sends the address and the subtitle files through it (a source says so with `"proxy": true`, plug-in
 player README: such a film plays only on a Media player).
 
+Films (plug-in player) sends a film to a Media player through `_launch` too, so its place, Continue and Move to apply;
+the subtitles picked there (`sub`, a source's subtitles id or name) are on from the start (the menu's `sub`).
+
 ## ctl.py play with a menu
 
 `play {url, menu: {title?, voice, quality, voices: [{title, qualities, urls: {quality: url}, subs: [{title, lang, url}]}]}}`:

@@ -19,15 +19,23 @@
     "A link": "Ссылка",
     "A film's page on a site or its own address: the house takes it apart and this TV's screen plays it at once (a film seen before goes on; else the voice and quality picked last on that site). On the screen, Enter or a right click opens its menu: voice, quality, subtitles.": "Страница фильма на сайте или его прямой адрес: дом разберёт ссылку, и экран этого телевизора сразу запустит фильм (начатый продолжится; иначе озвучка и качество, выбранные на этом сайте последними). На экране меню открывается по Enter или правому клику: озвучка, качество, субтитры.",
     "loading…": "загрузка…",
-    "−30 s": "−30 с",
-    "+30 s": "+30 с",
     "Go on": "Дальше",
-    "Volume": "Громкость",
     "Sound on": "Включить звук",
     "Mute": "Без звука",
     "Watch": "Смотреть",
     "nothing plays": "ничего не играет",
     "To another screen": "На другой экран",
-    "Moved to {0}: {1}": "Перенесён на {0}: {1}"
+    "Moved to {0}: {1}": "Перенесён на {0}: {1}",
+    "1 min back": "На минуту назад",
+    "10 s back": "На 10 секунд назад",
+    "10 s on": "На 10 секунд вперёд",
+    "1 min on": "На минуту вперёд",
+    "1 min": "1 мин",
+    "10 s": "10 с",
+    "Volume down": "Тише",
+    "Volume up": "Громче",
+    "Translation": "Озвучка",
+    "Quality": "Качество",
+    "auto": "авто"
   }
 }

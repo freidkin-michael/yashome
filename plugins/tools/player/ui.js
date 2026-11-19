@@ -5,9 +5,22 @@
 const esc = Home.escapeHtml;
 const send = (path, body, method) => Home.api(path, {method: method || 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
 const q = o => Object.entries(o).filter(([, v]) => v != null && v !== '').map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
-const CARD = 'border:1px solid var(--line, rgba(148,163,184,.25));border-radius:12px;padding:10px 12px;margin:10px 0';
+const CARD = 'border:1px solid var(--line, rgba(148,163,184,.25));border-radius:12px;padding:10px 12px;margin:10px 0;max-width:760px';
 const MID = '__player_film__';
 let PLAYERS = [], RECENT = [];
+// the keys' icons (drawn: a font without the glyph would show a box), as on a remote
+const ICO = {
+  rew: '<path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/>', ff: '<path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/>',
+  back: '<path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/>', fwd: '<path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/>',
+  play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>', stop: '<path d="M6 6h12v12H6z"/>',
+  next: '<path d="M6 18l8.5-6L6 6v12zM16 6h2v12h-2z"/>',
+  voldown: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>',
+  volup: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/>',
+  mute: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.4-2.4-1.4-1.4-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4z"/>',
+  move: '<path d="M4 11h11.2l-4.6-4.6L12 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/>'};
+const ico = n => `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" style="vertical-align:middle">${ICO[n]}</svg>`;
+const key = (attrs, icon, title, text, primary) => `<button class="dlg-btn${primary ? ' primary' : ''}" ${attrs} title="${esc(i18n(title))}" aria-label="${esc(i18n(title))}" style="min-width:0;padding:6px 9px;height:auto;line-height:1">${
+  ico(icon)}${text ? ` <span style="font-size:12px">${esc(i18n(text))}</span>` : ''}</button>`;
 
 const load = async () => {
   try { PLAYERS = (await Home.api('/api/player')).players || []; } catch(e){ PLAYERS = []; }
@@ -44,39 +57,60 @@ async function poster(img, u){
 const posters = el => el.querySelectorAll('img[data-poster]').forEach(i => poster(i, i.dataset.poster));
 
 // one player: what it plays and its buttons, and a field for a film's address or page
-function html(p, withName){
-  const st = p.state || {}, on = playing(p), w = p.watching;
-  const head = `<div class="row"><span class="rlabel"><b>${esc(withName ? p.name : i18n('Player'))}</b>${withName && p.tv_name
-      ? `<br><span class="bindcaption">${esc(p.tv_name + (p.input ? ' \u00b7 ' + p.input : ''))}</span>` : ''}</span>
-    <span class="rval bindcaption">${p.error ? `<span style="color:var(--bad)">${esc(i18n(p.error))}</span>` : on ? '' : esc(i18n('nothing plays'))}</span></div>`;
+function html(p, withName, noUrl){                // noUrl: Films, where the search on top takes the links
+  const st = p.state || {}, on = playing(p), w = p.watching || {};
+  const others = PLAYERS.filter(o => o.kind === 'media' && o.id !== p.id);      // a film on a Media player moves to another
+  const dur = st.duration || w.duration || 0;        // the source's length shows before the player knows it
+  const pos = st.pos == null ? (on ? 0 : null) : st.pos;
+  const status = p.error ? `<span style="color:var(--bad)">${esc(i18n(p.error))}</span>` : on ? (st.buffering ? esc(i18n('loading\u2026')) : '') : esc(i18n('nothing plays'));
+  const head = `<div style="display:flex;align-items:baseline;gap:8px;min-width:0">
+      <b style="white-space:nowrap">${esc(withName ? p.name : i18n('Player'))}</b>
+      ${withName && p.tv_name ? `<span class="bindcaption" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.tv_name + (p.input ? ' \u00b7 ' + p.input : ''))}</span>` : ''}
+      <span class="bindcaption" style="margin-left:auto;white-space:nowrap">${status}</span></div>`;
+  const film = st.film && (st.film.voices || []).length ? st.film : null;   // a Media player's film: its voices, qualities
+  const qn = q => /^\d+$/.test(String(q)) ? q + 'p' : (q === 'auto' ? i18n('auto') : String(q));
+  const filmPicks = film ? `<label class="bindcaption" style="display:inline-flex;gap:4px;align-items:center">${esc(i18n('Translation'))}
+      <select data-pickv style="max-width:190px">${film.voices.map((v, i) => `<option value="${i + 1}"${i + 1 === film.voice ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+    ${(film.qualities || []).length ? `<label class="bindcaption" style="display:inline-flex;gap:4px;align-items:center">${esc(i18n('Quality'))}
+      <select data-pickq>${film.qualities.map(q => `<option value="${esc(q)}"${q === film.quality ? ' selected' : ''}>${esc(qn(q))}</option>`).join('')}</select></label>` : ''}` : '';
   const pick = type => {
     const ts = (st.tracks || []).filter(t => t.type === type);
     if(!ts.length) return '';
+    if(type === 'audio' && (film || (ts.length === 1 && !ts[0].lang && !ts[0].title))) return '';   // nothing to pick, or the film's voices
     return `<label class="bindcaption" style="display:inline-flex;gap:4px;align-items:center">${esc(i18n(type === 'audio' ? 'Sound' : 'Subtitles'))}
-      <select data-track="${type}">${type === 'sub' ? `<option value="0">${esc(i18n('none'))}</option>` : ''}${
+      <select data-track="${type}" style="max-width:150px">${type === 'sub' ? `<option value="0">${esc(i18n('none'))}</option>` : ''}${
         ts.map(t => `<option value="${t.id}"${t.selected ? ' selected' : ''}>${esc(trackName(t))}</option>`).join('')}</select></label>`;
   };
+  const sep = '<span style="width:1px;align-self:stretch;background:var(--line, rgba(148,163,184,.25));margin:0 2px"></span>';
   const now = on ? `
-    <div class="bindcaption" style="margin-top:6px"><b>${esc(st.title || st.url)}</b>${st.buffering ? ' \u00b7 ' + esc(i18n('loading\u2026')) : ''}</div>
-    <input type="range" data-seek min="0" max="${Math.max(1, Math.floor(st.duration || 0))}" value="${Math.floor(st.pos || 0)}" style="width:100%"${st.duration ? '' : ' disabled'}>
-    <div class="bindcaption" style="display:flex;justify-content:space-between"><span>${time(st.pos)}</span><span>${time(st.duration)}</span></div>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
-      <button class="dlg-btn" data-cmd="seek" data-by="-30" title="${esc(i18n('30 s back'))}">${esc(i18n('\u221230 s'))}</button>
-      <button class="dlg-btn primary" data-cmd="pause">${esc(i18n(st.pause ? 'Go on' : 'Pause'))}</button>
-      <button class="dlg-btn" data-cmd="seek" data-by="30" title="${esc(i18n('30 s on'))}">${esc(i18n('+30 s'))}</button>
-      ${w && w.episode != null ? `<button class="dlg-btn" data-next>${esc(i18n('Next episode'))}</button>` : ''}
-      <button class="dlg-btn" data-cmd="stop" style="color:var(--bad)">${esc(i18n('Stop'))}</button></div>` : '';
-  const vol = p.error && !on ? '' : `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center">
-      <button class="dlg-btn" data-cmd="volume" data-by="-5">\u2212</button>
-      <span class="bindcaption">${esc(i18n('Volume'))} ${st.volume == null ? '?' : Math.round(st.volume)}%</span>
-      <button class="dlg-btn" data-cmd="volume" data-by="5">+</button>
-      <button class="dlg-btn" data-cmd="mute">${esc(i18n(st.mute ? 'Sound on' : 'Mute'))}</button>
-      ${on ? pick('audio') + pick('sub') : ''}</div>`;
+    <div class="bindcaption" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(st.title || st.url || '')}"><b>${esc(st.title || st.url || '')}</b></div>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:2px">
+      <span class="bindcaption" style="min-width:42px">${time(pos)}</span>
+      <span class="pl-seekwrap" style="position:relative;flex:1;display:flex">
+        <input type="range" data-seek min="0" max="${Math.max(1, Math.floor(dur))}" value="${Math.floor(pos || 0)}" style="width:100%"${dur ? '' : ' disabled'}>
+        <span class="pl-tip bindcaption" style="position:absolute;bottom:100%;transform:translateX(-50%);padding:1px 6px;border-radius:4px;background:var(--bg2, #1f2633);pointer-events:none;display:none"></span></span>
+      <span class="bindcaption" style="min-width:42px;text-align:right">${dur ? time(dur) : '--:--'}</span></div>` : '';
+  const keys = on ? `
+      ${key('data-cmd="seek" data-by="-60"', 'rew', '1 min back')}${key('data-cmd="seek" data-by="-10"', 'back', '10 s back')}
+      ${key('data-cmd="pause"', st.pause ? 'play' : 'pause', st.pause ? 'Go on' : 'Pause', '', true)}
+      ${key('data-cmd="seek" data-by="10"', 'fwd', '10 s on')}${key('data-cmd="seek" data-by="60"', 'ff', '1 min on')}
+      ${key('data-cmd="stop" style="color:var(--bad)"', 'stop', 'Stop')}
+      ${w.episode != null ? key('data-next', 'next', 'Next episode') : ''}${sep}` : '';
+  const vol = p.error && !on ? '' : `<div class="pl-keys" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;align-items:center">${keys}
+      ${key('data-cmd="volume" data-by="-5"', 'voldown', 'Volume down')}
+      <span class="bindcaption" style="min-width:34px;text-align:center">${st.volume == null ? '?' : Math.round(st.volume)}%</span>
+      ${key('data-cmd="volume" data-by="5"', 'volup', 'Volume up')}
+      ${key('data-cmd="mute"', st.mute ? 'volup' : 'mute', st.mute ? 'Sound on' : 'Mute')}</div>
+    ${on && (filmPicks || pick('audio') || pick('sub') || (p.kind === 'media' && others.length)) ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center">
+      ${filmPicks}${pick('audio')}${pick('sub')}
+      ${p.kind === 'media' && others.length ? `<span style="display:inline-flex;gap:4px;align-items:center;margin-left:auto">
+        <select data-move-to style="max-width:170px">${others.map(o => `<option value="${esc(o.id)}">${esc(o.tv_name ? `${o.tv_name} (${o.name})` : o.name)}</option>`).join('')}</select>
+        ${key('data-move', 'move', 'Move to')}</span>` : ''}</div>` : ''}`;
   const url = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">
       <input data-url type="url" placeholder="${esc(i18n('a film or its page on a site: https://\u2026'))}" style="flex:1;min-width:180px" autocapitalize="off" data-autosave>
       <button class="dlg-btn${on ? '' : ' primary'}" data-play>${esc(i18n('Open'))}</button></div>${p.tv_name && !withName
       ? `<div class="bindcaption">${esc(i18n('The TV comes on and switches to {0} by itself.', p.input || i18n('its input')))}</div>` : ''}`;
-  return `<div class="pl-one" data-pid="${esc(p.id)}">${head}${now}${vol}${url}</div>`;
+  return `<div class="pl-one" data-pid="${esc(p.id)}">${head}${now}${vol}${noUrl ? '' : url}</div>`;
 }
 
 // the buttons of the players drawn in el; redraw() after each answer
@@ -92,12 +126,33 @@ function wire(el, redraw){
       ...(b.dataset.by ? {by: Number(b.dataset.by)} : {})}), b));
     const nx = one.querySelector('[data-next]');
     if(nx) nx.onclick = () => go(() => send(path + '/next', {}), nx);
+    const mv = one.querySelector('[data-move]');                  // a Media player's film goes on on another one
+    if(mv) mv.onclick = async () => {
+      const to = one.querySelector('[data-move-to]').value;
+      mv.disabled = true;
+      try {
+        const r = await send(`/api/media/${encodeURIComponent(pid)}/move`, {to});
+        Home.toast(i18n('Moved to {0}: {1}', r.screen_name, r.title || ''));
+      } catch(e){ Home.toast(i18n(e.message || String(e))); }
+      await load(); redraw();
+    };
     const seek = one.querySelector('[data-seek]');
     if(seek){
-      seek.oninput = () => { seek.dataset.moving = '1'; };
+      const tip = one.querySelector('.pl-tip');      // the time under the pointer
+      const at = e => { const r = seek.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), r]; };
+      seek.onmousemove = e => {
+        if(!tip || seek.disabled) return;
+        const [f, r] = at(e);
+        tip.textContent = time(f * Number(seek.max)); tip.style.left = (f * r.width) + 'px'; tip.style.display = 'block';
+      };
+      seek.onmouseleave = () => { if(tip) tip.style.display = 'none'; };
+      seek.oninput = () => { seek.dataset.moving = '1'; if(tip){ tip.textContent = time(Number(seek.value)); } };
       seek.onchange = () => go(() => send(path + '/cmd', {cmd: 'seek', to: Number(seek.value)}));
     }
     one.querySelectorAll('[data-track]').forEach(s => s.onchange = () => go(() => send(path + '/cmd', {cmd: s.dataset.track, id: Number(s.value)})));
+    const pv = one.querySelector('[data-pickv]'), pq = one.querySelector('[data-pickq]');     // the film from the same second
+    if(pv) pv.onchange = () => go(() => send(path + '/cmd', {cmd: 'pick', voice: Number(pv.value)}));
+    if(pq) pq.onchange = () => go(() => send(path + '/cmd', {cmd: 'pick', quality: pq.value}));
     const url = one.querySelector('[data-url]'), open = one.querySelector('[data-play]');
     const start = async () => {
       const u = url.value.trim();
@@ -107,6 +162,7 @@ function wire(el, redraw){
       catch(e){ Home.toast(i18n(e.message || String(e))); }
       open.disabled = false;
     };
+    if(!url || !open) return;                         // Films: no field of its own
     open.onclick = start;
     url.onkeydown = e => { if(e.key === 'Enter') start(); };
   });
@@ -127,6 +183,7 @@ function follow(el, draw, every){
 async function film(r, opts){
   opts = opts || {};
   let info = r.info || {}, tr = opts.translation || '', season = opts.season, episode = opts.episode, quality = opts.quality || '';
+  let sub = opts.sub || '';
   const src = r.source, id = r.id;
   if(!PLAYERS.length) await load();
   const draw = () => {
@@ -138,6 +195,8 @@ async function film(r, opts){
       if(!eps.some(e => e.n == episode)) episode = eps.length ? eps[0].n : null;
     } else { season = null; episode = null; }
     if(qs.length && !qs.includes(quality)) quality = qs[0];
+    const subs = info.subtitles || [];                       // a source that names them: picked here, on at the start
+    if(sub && !subs.some(x => String(x.id) === String(sub))) sub = '';
     const rec = RECENT.find(x => x.source === src && String(x.id) === String(id) && (season == null || (x.season == season && x.episode == episode)));
     const cur = opts.player || lastPlayer();
     const sel = (name, label, items, val) => items.length ? `<label class="bindcaption" style="display:flex;flex-direction:column;gap:2px;min-width:120px">${esc(i18n(label))}
@@ -156,6 +215,7 @@ async function film(r, opts){
           ${sel('season', 'Season', seasons.map(s => [s.n, i18n('Season {0}', s.n)]), season)}
           ${sel('episode', 'Episode', eps.map(e => [e.n, e.title ? `${e.n}. ${e.title}` : i18n('Episode {0}', e.n)]), episode)}
           ${sel('quality', 'Quality', qs.map(x => [x, x]), quality)}
+          ${subs.length ? sel('sub', 'Subtitles', [['', i18n('none')], ...subs.map(x => [x.id, x.name || x.id])], sub) : ''}
           ${PLAYERS.length ? sel('player', 'Watch on', PLAYERS.map(p => [p.id, p.tv_name ? `${p.tv_name} (${p.name})` : p.name]), cur || PLAYERS[0].id)
             : `<div class="bindcaption" style="color:var(--bad)">${esc(i18n('No players yet: Settings -> Computers and servers, a computer at a TV -> Player (mpv) -> Install.'))}</div>`}
         </div>
@@ -174,6 +234,7 @@ async function film(r, opts){
       } else if(k === 'season'){ season = Number(s.value); episode = null; }
       else if(k === 'episode') episode = Number(s.value);
       else if(k === 'quality') quality = s.value;
+      else if(k === 'sub') sub = s.value;
       else if(k === 'player'){ opts.player = s.value; keepPlayer(s.value); }
       draw();
     });
@@ -186,7 +247,8 @@ async function film(r, opts){
       out.textContent = i18n('Turning on\u2026');
       try {
         const p = await send(`/api/player/${encodeURIComponent(pid)}/watch`, {source: src, id: String(id), translation: tr || null, season, episode,
-          quality: quality || null, start: Number(b.dataset.watch) || null, title: info.title || '', poster: info.poster || ''});
+          quality: quality || null, start: Number(b.dataset.watch) || null, title: info.title || '', poster: info.poster || '',
+          sub: sub || null});
         PLAYERS = PLAYERS.map(x => x.id === p.id ? p : x);
         if(p.tv_note) Home.toast(i18n(p.tv_note));
         Home.closeModal();
@@ -202,7 +264,7 @@ async function film(r, opts){
 const openRecent = async x => {
   try {
     const r = await Home.api('/api/player/info?' + q({source: x.source, id: x.id, translation: x.translation || ''}));
-    film(r, {translation: x.translation, season: x.season, episode: x.episode, quality: x.quality});
+    film(r, {translation: x.translation, season: x.season, episode: x.episode, quality: x.quality, sub: x.sub});
   } catch(e){ Home.toast(i18n(e.message || String(e))); }
 };
 
@@ -222,9 +284,10 @@ function tab(box){
     out.innerHTML = errs.length ? `<span style="color:var(--bad)">${esc(errs.join('; '))}</span>` : '';
     res.innerHTML = r.searched && !r.searched.length ? `<div class="bindcaption" style="margin-top:10px;color:var(--bad)">${esc(i18n('Nowhere to search: no film site is connected. Give Files the folders of a NAS in Settings -> TVs -> Players, or ask whoever set up the house to add a site.'))}</div>`
       : r.results.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:10px">${
-      r.results.map((x, i) => `<button class="dlg-btn" data-item="${i}" style="display:flex;flex-direction:column;align-items:stretch;text-align:left;padding:6px;height:auto">
+      r.results.map((x, i) => `<button class="dlg-btn" data-item="${i}" title="${esc([x.title, x.year, x.note].filter(Boolean).join(' \u00b7 '))}" style="display:flex;flex-direction:column;align-items:stretch;text-align:left;padding:6px;height:auto;min-width:0;overflow:hidden;white-space:normal">
         ${x.poster ? `<img data-poster="${esc(x.poster)}" alt="" style="width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;visibility:hidden">` : ''}
-        <b style="margin-top:4px">${esc(x.title)}</b><span class="bindcaption">${esc([x.year, x.note, i18n(x.source_name || x.source)].filter(Boolean).join(' \u00b7 '))}</span></button>`).join('')}</div>`
+        <b style="margin-top:4px;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(x.title)}</b>
+        <span class="bindcaption" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc([x.year, x.note, i18n(x.source_name || x.source)].filter(Boolean).join(' \u00b7 '))}</span></button>`).join('')}</div>`
       : `<div class="bindcaption" style="margin-top:10px">${esc(i18n('Nothing found.'))}</div>`;
     posters(res);
     res.querySelectorAll('[data-item]').forEach(b => b.onclick = async () => {
@@ -251,15 +314,21 @@ function tab(box){
     const el = box.querySelector('[data-recent]');
     if(!el) return;
     el.innerHTML = RECENT.length ? `<h3 style="margin:16px 0 6px">${esc(i18n('Continue'))}</h3><div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px">${
-      RECENT.slice(0, 12).map((x, i) => `<button class="dlg-btn" data-rec="${i}" style="flex:0 0 auto;max-width:220px;text-align:left;height:auto;padding:6px 10px">
+      RECENT.slice(0, 12).map((x, i) => `<div style="position:relative;flex:0 0 auto"><button class="dlg-btn" data-rec="${i}" style="max-width:220px;text-align:left;height:auto;padding:6px 26px 6px 10px">
         <b>${esc(x.title || x.id)}</b><br><span class="bindcaption">${esc([epLabel(x), x.pos ? time(x.pos) + (x.duration ? ' / ' + time(x.duration) : '') : ''].filter(Boolean).join(' \u00b7 '))}</span>
         ${x.duration ? `<div style="height:3px;background:var(--line, rgba(148,163,184,.25));border-radius:2px;margin-top:4px"><div style="height:3px;width:${Math.min(100, Math.round(100 * (x.pos || 0) / x.duration))}%;background:var(--accent, #f5b942);border-radius:2px"></div></div>` : ''}
-      </button>`).join('')}</div>` : '';
+      </button><button class="dlg-btn" data-unrec="${i}" title="${esc(i18n('Take it off Continue'))}" aria-label="${esc(i18n('Take it off Continue'))}"
+        style="position:absolute;top:2px;right:2px;min-width:0;width:22px;height:22px;padding:0;line-height:1">\u00d7</button></div>`).join('')}</div>` : '';
     el.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => openRecent(RECENT[Number(b.dataset.rec)]));
+    el.querySelectorAll('[data-unrec]').forEach(b => b.onclick = async () => {
+      const x = RECENT[Number(b.dataset.unrec)];
+      try { await Home.api('/api/player/recent?' + q({source: x.source, id: x.id}), {method: 'DELETE'}); } catch(e){ Home.toast(i18n(e.message || String(e))); }
+      drawRecent();
+    });
   };
   const now = box.querySelector('[data-now]');
   const drawNow = () => {
-    now.innerHTML = PLAYERS.length ? `<h3 style="margin:16px 0 6px">${esc(i18n('Players'))}</h3>` + PLAYERS.map(p => `<section style="${CARD}">${html(p, true)}</section>`).join('') : '';
+    now.innerHTML = PLAYERS.length ? `<h3 style="margin:16px 0 6px">${esc(i18n('Players'))}</h3>` + PLAYERS.map(p => `<section style="${CARD}">${html(p, true, true)}</section>`).join('') : '';
     wire(now, drawNow);
   };
   drawRecent();

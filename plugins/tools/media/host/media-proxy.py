@@ -10,6 +10,7 @@ that answered and fetches the next segments of a playlist ahead. With curl_cffi 
 looks like a browser; without it, plain urllib. Listens on 127.0.0.1 only; nothing is kept on disk."""
 import base64
 import json
+import queue
 import re
 import sys
 import threading
@@ -20,8 +21,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urljoin, urlsplit
 
 TRIES = 8
-AHEAD = 4
-CACHE_MAX = 24                      # segments kept (a few MB each)
+AHEAD = 8                           # segments fetched ahead (~48 s of film)
+WORKERS = 4                         # ... in parallel
+SESSIONS = 4                        # upstream sessions, shared by every request (a session per thread leaked: 19.11 6 GB)
+CACHE_BYTES = 200 * 1024 * 1024     # segments kept, by size
 BODY_MAX = 64 * 1024 * 1024
 CONNECT_S, READ_S = 4, 10
 UA = "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0"
@@ -75,26 +78,54 @@ def rewrite_playlist(text: str, base: str, prefix: str) -> tuple:
     return out, order
 
 
+def _new_session():
+    try:
+        from curl_cffi import requests as cr
+        return ("cffi", cr.Session(impersonate="firefox"))
+    except ImportError:
+        return ("urllib", None)
+
+
+def _close(sess):
+    try:
+        if sess and sess[1] is not None:
+            sess[1].close()               # curl's buffers and connections: freed now, not "some day"
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class Upstream:
-    """Fetching with retries; the server that answered last is tried first (every other try a fresh redirect)."""
+    """Fetching with retries; the server that answered last is tried first (every other try a fresh redirect).
+    A fixed pool of sessions serves every request; a session that failed is closed and replaced."""
 
-    def __init__(self):
-        self.edge, self.tl = {}, threading.local()
-
-    def _session(self):
-        if not hasattr(self.tl, "s"):
-            try:
-                from curl_cffi import requests as cr
-                self.tl.s = ("cffi", cr.Session(impersonate="firefox"))
-            except ImportError:
-                self.tl.s = ("urllib", None)
-        return self.tl.s
+    def __init__(self, sessions=SESSIONS):
+        self.edge = {}
+        self.pool = queue.Queue()
+        for _ in range(sessions):
+            self.pool.put(None)                # made on first use
 
     def _get(self, url, headers):
-        kind, s = self._session()
+        sess = self.pool.get() or _new_session()
+        ok = False
+        try:
+            out = self._one(sess, url, headers)
+            ok = True
+            return out
+        finally:
+            if not ok:
+                _close(sess)
+                sess = None
+            self.pool.put(sess)
+
+    def _one(self, sess, url, headers):
+        kind, s = sess
         if kind == "cffi":
             r = s.get(url, headers=headers, timeout=(CONNECT_S, READ_S), allow_redirects=True)
-            return r.status_code, r.headers.get("Content-Type", ""), r.content[:BODY_MAX], r.url
+            try:
+                return r.status_code, r.headers.get("Content-Type", ""), bytes(r.content[:BODY_MAX]), r.url
+            finally:
+                if hasattr(r, "close"):
+                    r.close()
         import urllib.request
         import urllib.error
         req = urllib.request.Request(url, headers={"User-Agent": UA, **headers})
@@ -120,9 +151,8 @@ class Upstream:
                 if code in (401, 403, 404, 410):
                     return code, ctype, b"", final
                 err = f"HTTP {code}"
-            except Exception as ex:       # noqa: BLE001 - a flaky server: try again
+            except Exception as ex:       # noqa: BLE001 - a flaky server: again
                 err = type(ex).__name__
-                self.tl.__dict__.pop("s", None)
                 if u != url:
                     self.edge.pop(host, None)
             print(f"retry {i + 1} {urlsplit(u).netloc}: {err}", flush=True)
@@ -134,11 +164,14 @@ class Proxy:
     def __init__(self, up=None):
         self.up = up or Upstream()
         self.cache, self.inflight, self.next = OrderedDict(), {}, {}
+        self.size = 0
         self.lock = threading.Lock()
-        self.pool = ThreadPoolExecutor(3)
+        self.pool = ThreadPoolExecutor(WORKERS)
 
-    def get(self, path):
-        """(status, content type, body) of /p/... ; playlists rewritten, segments cached and fetched ahead."""
+    def get(self, path, ahead=True):
+        """(status, content type, body) of /p/... ; playlists rewritten, segments cached and fetched ahead. Only mpv's
+        own requests fetch ahead (ahead=True): a segment fetched ahead does not fetch further - that chain once pulled
+        a whole film into memory (19.11, 6 GB)."""
         parts = split(path)
         if not parts:
             return 404, "text/plain", b"not a proxied address"
@@ -152,7 +185,8 @@ class Proxy:
             if mine:
                 ev = self.inflight[path] = threading.Event()
         if hit:
-            self._ahead(path)
+            if ahead:
+                self._ahead(path)
             return hit
         if not mine:
             ev.wait(120)
@@ -172,16 +206,20 @@ class Proxy:
             res = (code, ctype or "application/octet-stream", body)
             if code == 200:
                 with self.lock:
-                    self.cache[path] = res
-                    while len(self.cache) > CACHE_MAX:
-                        self.cache.popitem(last=False)
+                    if path not in self.cache:
+                        self.cache[path] = res
+                        self.size += len(body)
+                    while self.size > CACHE_BYTES and len(self.cache) > 1:
+                        _, old = self.cache.popitem(last=False)
+                        self.size -= len(old[2])
             return res
         finally:
             if mine:
                 with self.lock:
                     self.inflight.pop(path, None)
                 ev.set()
-                self._ahead(path)
+                if ahead:
+                    self._ahead(path)
 
     def _ahead(self, path):
         with self.lock:
@@ -195,7 +233,7 @@ class Proxy:
 
     def _quiet(self, p):
         try:
-            self.get(p)
+            self.get(p, ahead=False)
         except OSError:
             pass
 

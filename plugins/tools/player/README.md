@@ -53,8 +53,10 @@ def search(query):            # -> [{"id", "title", "year"?, "poster"?, "kind"?:
 def match(url):               # a page address pasted from the site -> the id of its film, None: not this source's
 def info(id, translation=None):
     # -> {"title", "year"?, "poster"?, "description"?, "kind"?, "translations"?: [{"id", "name"}],
-    #     "seasons"?: [{"n", "episodes": [{"n", "title"?}]}], "qualities"?: ["1080p", ...]}
+    #     "seasons"?: [{"n", "episodes": [{"n", "title"?}]}], "qualities"?: ["1080p", ...],
+    #     "subtitles"?: [{"id", "name"}]}     # the film window offers them; Watch sends the pick (on a Media player: on at once)
     # translation given: the seasons and qualities of that translation
+def poster(url):              # a site that refuses plain requests: its posters through the source -> (content type, bytes)
 def stream(id, translation=None, season=None, episode=None, quality=None):
     # -> {"url", "headers"?: {"Referer": ..., "User-Agent": ..., "Cookie": ...}, "subs"?: [url], "title"?,
     #     "proxy"?: True,        # the site's servers need the Media player's proxy: plays only on a Media player
@@ -71,8 +73,9 @@ addresses the sources gave), as the page shows no image from elsewhere.
 - `GET /api/player/search?q=` - `{results: [{source, source_name, id, title, ...}], errors: {source: why}}`
 - `POST /api/player/resolve {url}` - `{source, source_name, id, info}` of a pasted address
 - `GET /api/player/info?source=&id=&translation=` - its info; `GET /api/player/poster?u=` - a poster a source named
-- `POST /api/player/{id}/watch {source, id, translation?, season?, episode?, quality?, start?, title?, poster?}` - its TV on and
-  on its input, the source's stream there; `POST /api/player/{id}/next` - the next episode
+- `POST /api/player/{id}/watch {source, id, translation?, season?, episode?, quality?, start?, title?, poster?, sub?}` - its TV
+  on and on its input, the source's stream there (a Media player gets it through the media plug-in: its Continue, menu,
+  Move to; sub: the subtitles picked); `POST /api/player/{id}/next` - the next episode
 - `GET /api/player/recent`, `DELETE /api/player/recent?source=&id=` - Continue
 
 ## Files
