@@ -327,6 +327,10 @@
    null
   ],
   [
+   "Media player",
+   "mpv with a touch menu (voice, quality, subtitles) on a computer at a TV; installed from the computer's card."
+  ],
+  [
    "NFC tags",
    "Tags and cards that start rules when a phone taps them (open the door, a scene); forged and used links are refused."
   ],
