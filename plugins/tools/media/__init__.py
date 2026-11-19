@@ -1,18 +1,26 @@
-"""media: the role Media player - mpv with a menu made for the touchmouse on the screen of a computer of the house.
+"""media: the role Media player - mpv with a menu made for the touchmouse on the screen of a computer of the house - and
+the house's one handler of a link for those screens (POST /api/media/open: the dashboard's Media tab, the phone's share,
+rules): the house takes the address apart (the player plug-in's sources: the house's own, Files, Link) and sends the
+screen a ready play - the stream, its headers, subtitles, the proxy and the menu of every voice and quality.
 
 A computer (plug-in computers) takes the role from its card (Install, helper/roles/media-install.sh): mpv waiting in its
 user's graphical session (host/yashome-media.service) with its menu (host/media-menu.lua: voice, quality, subtitles,
 opened by Enter, Menu or a right click - the touchmouse's keys), a local HLS proxy for the streams that need one
 (host/media-proxy.py, 127.0.0.1:8767) and the player's ctl.py (plug-in player: the same commands, its own socket).
-The house drives it like a player (plug-in player, when on: Films -> Watch on); this plug-in serves the files the
-installer fetches and lets the role show on the Servers tab whether the plug-in player is on or not."""
+The plug-in player (when on) drives it too, like a player (Films -> Watch on); this plug-in works without it."""
+import asyncio
+import importlib.util
 import io
 import json
 import os
+import sys
 import tarfile
+import threading
 import time
 
+from fastapi import HTTPException
 from fastapi.responses import Response
+from pydantic import Field
 
 import app as core
 
@@ -28,7 +36,7 @@ FILES = ("media-menu.lua", "media-proxy.py", "yashome-media.service", "yashome-m
 PROXY_PORT = 8767
 # the menu's words (media-menu.lua keys) in English; labels.json carries them in the house's language
 LABELS = {"voice": "Voice", "sound": "Sound", "quality": "Quality", "subs": "Subtitles", "off": "off", "subs_off": "Off",
-          "auto": "Auto", "pause": "Pause", "resume": "Play", "close": "Close", "player": "Player"}
+          "auto": "Auto", "pause": "Pause", "resume": "Resume", "close": "Close", "player": "Player"}
 
 
 def labels(lang: str | None = None) -> dict:
@@ -59,3 +67,320 @@ def host_files():
 
 core.app.add_api_route("/plugins/media/host.tar.gz", host_files, methods=["GET"])
 core.open_route(host_files)
+
+
+
+# ---- the house's handler of a link: the screens (computers with the role), open, Continue, the last picks ----
+ROLE = "media"
+STATE = core.plugin_state("media") / "state.json"
+RECENT_MAX = 30
+TV_WAKE_S = 40
+POLL_S = 10
+SETTLE_S = 120                     # a film sent that never played by then: not watched any more
+_lock = threading.Lock()
+_st = {"recent": [], "prefs": {}, "now": {}}     # recent: films with their place; prefs: source -> last picks; now: screen -> film
+_saved = [0.0]
+
+
+def _load_state() -> None:
+    try:
+        d = json.loads(STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(d, dict):
+        _st["recent"] = [r for r in d.get("recent") or [] if isinstance(r, dict)][:RECENT_MAX]
+        _st["prefs"] = {str(k): v for k, v in (d.get("prefs") or {}).items() if isinstance(v, dict)} if isinstance(d.get("prefs"), dict) else {}
+        _st["now"] = {str(k): v for k, v in (d.get("now") or {}).items() if isinstance(v, dict)} if isinstance(d.get("now"), dict) else {}
+
+
+_load_state()
+
+
+def _save_state(force=True) -> None:
+    if force or time.time() - _saved[0] > 30:      # a playing film's place: at most every 30 s
+        _saved[0] = time.time()
+        core.atomic_json_dump(STATE, _st, ensure_ascii=False)
+
+
+def sources_mod():
+    """The player plug-in's sources module: the loaded one, else this plug-in's own copy of it (the plug-in player off)."""
+    m = sys.modules.get("yashome_plugins.player._sources")
+    if m is None:
+        m = sys.modules.get("yashome_media_sources")
+    if m is None:
+        spec = importlib.util.spec_from_file_location("yashome_media_sources", os.path.join(_HERE, "..", "player", "_sources.py"))
+        m = importlib.util.module_from_spec(spec)
+        sys.modules["yashome_media_sources"] = m
+        spec.loader.exec_module(m)
+    return m
+
+
+def screens() -> list:
+    """The computers with the role (not a WSL): {id, name, host, user, tv, input, tv_name}."""
+    pcs = core.use("computers")
+    if pcs is None:
+        raise HTTPException(409, "the plug-in computers is off: the screens are its computers")
+    out = []
+    for c in pcs.with_role(ROLE):
+        if not c.get("wsl"):
+            tv = core.DEVICES.get(c.get("tv") or "") or {}
+            out.append(dict(c, tv_name=tv.get("name")))
+    return out
+
+
+def _screen(sid):
+    ss = screens()
+    if sid:
+        s = next((x for x in ss if x["id"] == sid or str(x["name"]).lower() == str(sid).lower()), None)
+        if s is None:
+            raise HTTPException(404, f"no screen {sid}; there are: " + (", ".join(x["name"] for x in ss) or "none"))
+        return s
+    if len(ss) == 1:
+        return ss[0]
+    if not ss:
+        raise HTTPException(409, "no screen: install the role Media player on a computer at a TV (Computers and servers)")
+    raise HTTPException(400, "which screen: " + ", ".join(x["name"] for x in ss))
+
+
+def _send(s: dict, cmd: dict) -> dict:
+    """One command to its ctl.py through the helper; its state back, the player's error as 409."""
+    try:
+        out = core.helper("POST", "/v1/hosts/player", {"host": s["host"], "user": s["user"], "kind": "media", **cmd}, 20)
+    except HTTPException as e:
+        out = {"ok": False, "error": str(e.detail).removeprefix("helper: ")}
+    if not out.get("ok"):
+        raise HTTPException(409, f"{s['name']}: {out.get('error') or 'no answer'}")
+    return out.get("state") or {}
+
+
+async def _tv_ready(s: dict) -> str:
+    """Its TV on and on its input; "" or why not (the film plays anyway)."""
+    tv = s.get("tv")
+    if not tv or tv not in core.DEVICES:
+        return ""
+    try:
+        st = core.get_status(tv)
+        if not st.get("online") or (st.get("values") or {}).get("power") is not True:
+            await core.control(tv, core.ControlBody(code="power", value=True, source="media"))
+            for _ in range(TV_WAKE_S):
+                st = core.get_status(tv)
+                if st.get("online") and (st.get("values") or {}).get("power") is True:
+                    break
+                await asyncio.sleep(1)
+            else:
+                return "the TV did not come on"
+        if s.get("input") and (st.get("values") or {}).get("input") != s["input"]:
+            await core.control(tv, core.ControlBody(code="input", value=s["input"], source="media"))
+    except HTTPException as e:
+        return str(e.detail)
+    return ""
+
+
+def _resolve(url: str) -> dict:
+    """The first source that knows the address (the house's own first, Link last): {source, id, info}."""
+    src = sources_mod()
+    url = url.strip()
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(400, "an address that starts with http:// or https://")
+    for name, mod in src.sources().items():
+        if not callable(getattr(mod, "match", None)):
+            continue
+        try:
+            iid = src.call(name, "match", url)
+        except src.SourceError:
+            continue
+        if iid is None:
+            continue
+        try:
+            return {"source": name, "id": iid, "info": src.call(name, "info", iid) or {}}
+        except src.SourceError as e:
+            raise HTTPException(503, f"{name}: {e}")
+    raise HTTPException(404, "no source knows this address")
+
+
+def _translation(info: dict, want, pref: str):
+    """The translation id and name: the one asked (id or part of a name), the source's last pick by name, or the first."""
+    tr = [t for t in info.get("translations") or [] if isinstance(t, dict) and t.get("id") is not None]
+    for key in (want, pref):
+        if key:
+            k = str(key).lower()
+            hit = next((t for t in tr if str(t["id"]) == str(key)), None) or next(
+                (t for t in tr if k in str(t.get("name") or "").lower()), None)
+            if hit:
+                return str(hit["id"]), str(hit.get("name") or "")
+    return (str(tr[0]["id"]), str(tr[0].get("name") or "")) if tr else (None, "")
+
+
+def _quality(info: dict, want, pref: str):
+    qs = [str(q) for q in info.get("qualities") or []]
+    for key in (want, pref):
+        if key and str(key) in qs:
+            return str(key)
+    return None                       # the source's own default
+
+
+def _label(f: dict) -> str:
+    t = f.get("title") or ""
+    if f.get("season") is not None and f.get("episode") is not None:
+        t = f"{t} \u00b7 S{f['season']}E{f['episode']}"
+    return t[:200]
+
+
+def _key(f: dict) -> tuple:
+    return (f.get("source"), f.get("id"))
+
+
+def _play_cmd(f: dict, start) -> dict:
+    """The source's stream of film f as ctl.py's play: url, title, headers, subtitles, start, proxy, menu."""
+    src = sources_mod()
+    try:
+        s = src.call(f["source"], "stream", f["id"], translation=f.get("translation"), season=f.get("season"),
+                     episode=f.get("episode"), quality=f.get("quality")) or {}
+    except src.SourceError as e:
+        raise HTTPException(503, f"{f['source']}: {e}")
+    if not isinstance(s.get("url"), str) or not s["url"].startswith(("http://", "https://")):
+        raise HTTPException(502, f"{f['source']}: no stream address")
+    cmd = {"cmd": "play", "url": s["url"], "title": _label(dict(f, title=f.get("title") or s.get("title") or ""))}
+    if s.get("headers"):
+        cmd["headers"] = {str(k): str(v) for k, v in s["headers"].items()}
+    subs = [x if isinstance(x, str) else (x or {}).get("url") for x in s.get("subs") or []]
+    if subs:
+        cmd["subs"] = [u for u in subs if isinstance(u, str)][:10]
+    if start:
+        cmd["start"] = start
+    if s.get("proxy"):
+        cmd["proxy"] = True
+    if isinstance(s.get("menu"), dict):
+        cmd["menu"] = dict(s["menu"], title=cmd["title"])
+    return cmd
+
+
+class OpenBody(core.Body):
+    url: str = Field(max_length=2000)
+    screen: str | None = Field(None, max_length=80)
+    start: float | None = Field(None, ge=0)
+    translation: str | None = Field(None, max_length=200)    # an id of the source, or (part of) a name
+    quality: str | None = Field(None, max_length=200)
+
+
+@core.use_route
+@core.app.post("/api/media/open")
+async def api_open(body: OpenBody):
+    """One address -> played at once on a screen: the source that knows it takes it apart here (the house), the screen
+    gets the ready play (its TV on and on its input). A film seen before goes on from its place with its picks; else the
+    translation asked, the source's last pick by name, or its first; the quality asked, the last, or the source's default;
+    a series from its first episode. screen: an id or a name; omitted when there is one."""
+    s = await asyncio.to_thread(_screen, body.screen)
+    r = await asyncio.to_thread(_resolve, body.url)
+    info, source = r["info"], r["source"]
+    with _lock:
+        rec = next((dict(x) for x in _st["recent"] if _key(x) == (source, r["id"])), None)
+        pref = dict(_st["prefs"].get(source) or {})
+    if rec and not body.translation and not body.quality:
+        f = {k: rec.get(k) for k in ("source", "id", "translation", "translation_name", "season", "episode", "quality",
+                                     "title", "poster")}
+        start = body.start if body.start is not None else (rec.get("pos") if (rec.get("pos") or 0) > 60 else None)
+    else:
+        tid, tname = _translation(info, body.translation, pref.get("translation_name") or "")
+        first = next((str(t["id"]) for t in info.get("translations") or [] if isinstance(t, dict) and t.get("id") is not None), None)
+        if tid is not None and tid != first:
+            try:                          # that translation's qualities (info without one: the first's)
+                src = sources_mod()
+                info = src.call(source, "info", r["id"], tid) or info
+            except Exception:             # noqa: BLE001 - the first's qualities are as good a guess
+                pass
+        season = episode = None
+        ss = info.get("seasons") or []
+        if ss and (ss[0].get("episodes") or []):
+            season, episode = int(ss[0]["n"]), int(ss[0]["episodes"][0]["n"])
+        f = {"source": source, "id": r["id"], "translation": tid, "translation_name": tname or None, "season": season,
+             "episode": episode, "quality": _quality(info, body.quality, pref.get("quality") or ""),
+             "title": str(info.get("title") or "")[:200], "poster": str(info.get("poster") or "")[:2000]}
+        start = body.start
+    cmd = await asyncio.to_thread(_play_cmd, f, start)
+    note = await _tv_ready(s)
+    st = await asyncio.to_thread(_send, s, cmd)
+    with _lock:
+        if f.get("translation_name") or f.get("quality"):
+            _st["prefs"][source] = {"translation_name": f.get("translation_name") or "", "quality": f.get("quality") or ""}
+        _st["recent"] = [dict(f, pos=start or 0, ts=time.time())] + [x for x in _st["recent"] if _key(x) != _key(f)][:RECENT_MAX - 1]
+        _st["now"][s["id"]] = dict(f, playing=False, sent=time.time())
+        _save_state()
+    core.log.info(f"[media] {s['name']}: {cmd['title']} ({source})")
+    return {"screen": s["id"], "screen_name": s["name"], "title": cmd["title"], "translation_name": f.get("translation_name"),
+            "quality": f.get("quality"), "start": start or 0, "tv_note": note, "state": st}
+
+
+class CmdBody(core.Body):
+    cmd: str = Field(max_length=20)
+
+
+@core.use_route
+@core.app.post("/api/media/{sid}/cmd")
+def api_cmd(sid: str, body: CmdBody):
+    """pause (the other way) or stop on a screen; its state back."""
+    if body.cmd not in ("pause", "stop", "status"):
+        raise HTTPException(400, "cmd: pause, stop or status")
+    s = _screen(sid)
+    st = _send(s, {"cmd": body.cmd})
+    if body.cmd == "stop":
+        with _lock:
+            _st["now"].pop(s["id"], None)
+            _save_state()
+    return {"screen": s["id"], "state": st}
+
+
+@core.app.get("/api/media")
+def api_list():
+    """The screens and what the house sent each (its state asked when something plays there)."""
+    out = []
+    for s in screens():
+        with _lock:
+            now = dict(_st["now"].get(s["id"]) or {})
+        out.append({"id": s["id"], "name": s["name"], "tv": s.get("tv"), "tv_name": s.get("tv_name"), "now": now or None})
+    with _lock:
+        recent = [dict(x) for x in _st["recent"][:10]]
+    return {"screens": out, "recent": recent}
+
+
+def _poll_once() -> None:
+    """Where each film the house sent is: the place for Continue; a screen gone idle is free again."""
+    with _lock:
+        busy = list(_st["now"])
+    if not busy:
+        return
+    ss = {s["id"]: s for s in screens()}
+    for sid in busy:
+        s = ss.get(sid)
+        if s is None:
+            continue
+        try:
+            st = _send(s, {"cmd": "status"})
+        except HTTPException:
+            continue
+        with _lock:
+            f = _st["now"].get(sid)
+            if not f:
+                continue
+            if not st.get("idle") and st.get("pos") is not None:
+                first = not f.get("playing")
+                f["playing"] = True
+                rec = next((x for x in _st["recent"] if _key(x) == _key(f)), None)
+                if rec is not None:
+                    rec.update(pos=st["pos"], duration=st.get("duration"), ts=time.time())
+                _save_state(first)
+            elif st.get("idle") and (f.get("playing") or time.time() - float(f.get("sent") or 0) > SETTLE_S):
+                _st["now"].pop(sid, None)         # it ended, or it never started: the screen is free again
+                _save_state()
+
+
+async def _loop():
+    while True:
+        await asyncio.sleep(POLL_S)
+        try:
+            await asyncio.to_thread(_poll_once)
+        except Exception as e:  # noqa: BLE001 - a computer away: next time
+            core.log.warning(f"[media] {getattr(e, 'detail', e)}")
+
+
+core.STARTUP_TASKS.append(_loop)

@@ -10,8 +10,25 @@
     "Off": "Выключены",
     "Auto": "Авто",
     "Pause": "Пауза",
-    "Play": "Продолжить",
     "Close": "Закрыть",
-    "Player": "Плеер"
+    "Player": "Плеер",
+    "Resume": "Продолжить",
+    "Play": "Смотреть",
+    "Media": "Медиа",
+    "a film or its page on a site: https://…": "фильм или его страница на сайте: https://…",
+    "from 0:00": "с 0:00",
+    "No screen yet: install the role Media player on a computer at a TV (Settings -> Devices -> Computers and servers).": "Экранов пока нет: установите роль «Медиаплеер» на компьютер у телевизора (Настройки -> Устройства -> Компьютеры и серверы).",
+    "Stop": "Стоп",
+    "nothing sent": "ничего не отправлено",
+    "Lately": "Недавно",
+    "stopped at {0}": "остановлен на {0}",
+    "Continue": "Продолжить",
+    "Give an address that starts with http:// or https://": "Нужен адрес, начинающийся с http:// или https://",
+    "Where to start: 26:36, 1:26:36 or seconds": "С какого места: 26:36, 1:26:36 или секунды",
+    "The house takes it apart…": "Дом разбирает ссылку…",
+    "Plays on {0}: {1}": "Играет на {0}: {1}",
+    "the TV did not come on": "телевизор не включился",
+    "A link": "Ссылка",
+    "A film's page on a site or its own address: the house takes it apart and this TV's screen plays it at once (a film seen before goes on; else the voice and quality picked last on that site). On the screen, Enter or a right click opens its menu: voice, quality, subtitles.": "Страница фильма на сайте или его прямой адрес: дом разберёт ссылку, и экран этого телевизора сразу запустит фильм (начатый продолжится; иначе озвучка и качество, выбранные на этом сайте последними). На экране меню открывается по Enter или правому клику: озвучка, качество, субтитры."
   }
 }

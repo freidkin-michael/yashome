@@ -19,6 +19,25 @@ user has to be logged in on the screen). Remove (`media-remove.sh`) takes the un
 | (from the player plug-in) `ctl.py` | the player's commands; in `/opt/yashome-media` it uses this socket and knows `proxy` and `menu` |
 | (made at download) `labels.json`, `proxy.port` | the menu's words in the house's language (i18n.json), the proxy's port |
 
+## The house's handler of a link (on the house's computer)
+
+One place takes every link for the Media players: the window of a TV whose computer is one (Media: a link, the screen
+when that TV has more than one, where to start, Play; Pause / Stop; Lately with Continue), the phone's share and anything
+else through the API. The house takes the address apart
+with the player plug-in's sources (the house's own `plugin-data/player/sources/*.py` first, then Files and Link; this
+plug-in loads them itself when the plug-in player is off) and sends the screen a ready play: the stream, its headers and
+subtitles, the proxy when the source says so, and the menu of every voice and quality. The screen's TV is switched on and
+onto its input first (the computer's card says which). A film sent before goes on from its place with its voice and
+quality (Continue: the house asks a playing screen where it is every 10 s); else the voice asked, the source's last pick
+by name (Yarotsky stays Yarotsky from film to film), or its first; the quality asked, the last, or the source's default;
+a series from its first episode. Kept in `plugin-state/media/state.json`.
+
+- `GET /api/media` - `{screens: [{id, name, tv, tv_name, now}], recent: [...]}`
+- `POST /api/media/open {url, screen?, start?, translation?, quality?}` - played at once; `screen` an id or a name,
+  omitted when there is one screen (400 naming them otherwise); `translation` an id or part of a name; `start` seconds.
+  Out: `{screen, screen_name, title, translation_name, quality, start, tv_note, state}`
+- `POST /api/media/{screen}/cmd {cmd: pause | stop | status}`
+
 ## The menu (media-menu.lua)
 
 Made for the touchmouse (its keys reach the screen as keys and clicks): **Enter**, **Menu** or a **right click** (two

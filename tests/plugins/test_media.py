@@ -73,7 +73,7 @@ def test_the_installer_gets_ctl_the_menu_the_proxy_the_units_and_the_words_witho
         assert t.extractfile("ctl.py").read() == (REPO / "plugins/tools/player/host/ctl.py").read_bytes()
         words = json.loads(t.extractfile("labels.json").read())
         assert t.extractfile("proxy.port").read().strip() == b"8767"
-    assert words["voice"] == "Озвучка" and words["subs_off"] == "Выключены" and set(words) == set(me.LABELS)
+    assert words["voice"] == "Озвучка" and words["subs_off"] == "Выключены" and set(words) == set(me.LABELS)   # i18n: the menu's words
     assert me.labels("en") == me.LABELS and me.labels("xx")["close"] == "Close"           # no dictionary: English
 
 
@@ -296,3 +296,114 @@ def test_the_probe_the_hello_responder_and_the_page_know_the_media_player():
     for name in ("media-install.sh", "media-remove.sh"):
         text = (REPO / "helper/roles" / name).read_text()
         assert "/opt/yashome-media" in text and "SUDO_USER" in text
+
+
+FILMS = '''
+NAME = "Films"
+CALLS = []
+
+def match(url):
+    return url if url.startswith("https://films.example.com/") else None
+
+def info(id, translation=None):
+    return {"title": "Film " + id.rsplit("/", 1)[-1], "translations": [{"id": "t1", "name": "Dub (studio)"},
+            {"id": "t2", "name": "Yarotsky Mikhail"}], "qualities": ["720", "480"]}
+
+def stream(id, translation=None, season=None, episode=None, quality=None):
+    CALLS.append((id, translation, quality))
+    u = "https://cdn.example.com/%s/%s.m3u8" % (translation, quality or "480")
+    return {"url": u, "headers": {"Referer": "https://films.example.com/"}, "proxy": True,
+            "subs": [{"url": "https://films.example.com/s.vtt"}],
+            "menu": {"voice": 1, "quality": quality or "480", "voices": [{"title": "Dub", "urls": {"480": u}}]}}
+'''
+
+
+@pytest.fixture
+def handler(house, monkeypatch, tmp_path):
+    d = tmp_path / "sources"
+    d.mkdir()
+    (d / "films.py").write_text(FILMS)
+    src = me.sources_mod()
+    monkeypatch.setattr(src, "USER_DIR", d)
+    monkeypatch.setattr(src, "_user", {})
+    monkeypatch.setattr(me, "STATE", tmp_path / "state.json")
+    monkeypatch.setattr(me, "_st", {"recent": [], "prefs": {}, "now": {}})
+    status = {"idle": False, "pos": 600.0, "duration": 5400.0}
+    real = core._helper
+
+    def helper(method, path, body=None, timeout=15):
+        if path == "/v1/hosts/player" and body.get("cmd") == "status":
+            house.calls.append((path, body))
+            return {"ok": True, "state": dict(status)}
+        return real(method, path, body, timeout)
+    monkeypatch.setattr(core, "_helper", helper)
+    house.status = status
+    return house
+
+
+def calls_of(n):
+    return sys.modules["yashome_player_source_films"].CALLS[-n:]
+
+
+def test_open_takes_a_link_apart_here_and_sends_the_screen_a_ready_play(handler):
+    url = "https://films.example.com/f/1"
+    r = handler.post("/api/media/open", headers=HOUSE, json={"url": url})
+    assert r.status_code == 400 and "living-pc" in r.json()["detail"] and "both" in r.json()["detail"]   # two screens, no WSL
+    assert handler.post("/api/media/open", headers=HOUSE, json={"url": url, "screen": "bedroom"}).status_code == 404  # a plain player
+    r = handler.post("/api/media/open", headers=HOUSE, json={"url": url, "screen": "Living-PC"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["screen"], r.json()["translation_name"], r.json()["quality"]) == ("living-pc", "Dub (studio)", None)
+    path, sent = handler.calls[-1]
+    assert path == "/v1/hosts/player" and sent["kind"] == "media" and sent["cmd"] == "play" and sent["proxy"] is True
+    assert sent["url"] == "https://cdn.example.com/t1/480.m3u8" and sent["headers"] == {"Referer": "https://films.example.com/"}
+    assert sent["subs"] == ["https://films.example.com/s.vtt"] and sent["menu"]["title"] == "Film 1" and "start" not in sent
+    assert json.loads(me.STATE.read_text())["now"]["living-pc"]["id"] == url
+    r = handler.post("/api/media/open", headers=HOUSE, json={"url": "https://nowhere.example.net/x", "screen": "living-pc"})
+    assert r.status_code in (404, 503)
+    assert handler.post("/api/media/open", headers=HOUSE, json={"url": "ftp://x", "screen": "living-pc"}).status_code == 400
+
+
+def test_the_voice_picked_is_kept_by_name_for_the_next_film_and_a_film_seen_before_goes_on(handler):
+    handler.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/1", "screen": "living-pc",
+                                                         "translation": "yaro", "quality": "720"})
+    assert calls_of(1) == [("https://films.example.com/f/1", "t2", "720")]
+    assert me._st["prefs"]["films"] == {"translation_name": "Yarotsky Mikhail", "quality": "720"}
+    me._poll_once()                                                   # the screen plays at 600 s: the place for Continue
+    assert me._st["recent"][0]["pos"] == 600.0 and me._st["now"]["living-pc"]["playing"] is True
+    r = handler.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/2", "screen": "living-pc"}).json()
+    assert calls_of(1) == [("https://films.example.com/f/2", "t2", "720")] and r["translation_name"] == "Yarotsky Mikhail"
+    r = handler.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/1", "screen": "living-pc"}).json()
+    assert r["start"] == 600.0 and handler.calls[-1][1]["start"] == 600.0 and calls_of(1)[0][1:] == ("t2", "720")
+    me._poll_once()
+    handler.status.update(idle=True)                                  # it ended: the screen is free again
+    me._poll_once()
+    assert "living-pc" not in me._st["now"]
+    handler.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/2", "screen": "living-pc"})
+    me._poll_once()                                                   # idle at once: waits a while for the start
+    assert "living-pc" in me._st["now"]
+    me._st["now"]["living-pc"]["sent"] -= me.SETTLE_S + 1
+    me._poll_once()                                                   # never started: free again
+    assert "living-pc" not in me._st["now"]
+
+
+def test_pause_and_stop_on_a_screen_and_one_screen_needs_no_name(handler, monkeypatch):
+    handler.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/1", "screen": "both"})
+    assert handler.post("/api/media/both/cmd", headers=HOUSE, json={"cmd": "pause"}).status_code == 200
+    assert handler.calls[-1][1]["cmd"] == "pause" and handler.calls[-1][1]["kind"] == "media"
+    assert handler.post("/api/media/both/cmd", headers=HOUSE, json={"cmd": "seek"}).status_code == 400
+    handler.post("/api/media/both/cmd", headers=HOUSE, json={"cmd": "stop"})
+    assert "both" not in me._st["now"]
+    v = handler.get("/api/media", headers=HOUSE).json()
+    assert [s["id"] for s in v["screens"]] == ["living-pc", "both"] and v["recent"][0]["id"] == "https://films.example.com/f/1"
+    monkeypatch.setitem(pcs._status["both"], "roles", ["player"])
+    r = handler.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/3"})
+    assert r.status_code == 200 and r.json()["screen"] == "living-pc"
+
+
+def test_the_handler_loads_the_sources_itself_when_the_plug_in_player_is_off(monkeypatch):
+    monkeypatch.delitem(sys.modules, "yashome_plugins.player._sources")
+    monkeypatch.delitem(sys.modules, "yashome_media_sources", raising=False)
+    m = me.sources_mod()
+    assert m.__name__ == "yashome_media_sources" and callable(m.sources) and "link" in m.sources()
+    ui = (REPO / "plugins/tools/media/ui.js").read_text()
+    assert "/api/media/open" in ui and "modalSections" in ui and "header:" not in ui      # in a TV's window, not the header

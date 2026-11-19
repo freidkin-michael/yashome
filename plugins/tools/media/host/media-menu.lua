@@ -10,7 +10,7 @@ local utils = require "mp.utils"
 
 local SCRIPT = debug.getinfo(1, "S").source:gsub("^@", "")
 local L = {voice = "Voice", sound = "Sound", quality = "Quality", subs = "Subtitles", off = "off", subs_off = "Off",
-           auto = "Auto", pause = "Pause", resume = "Play", close = "Close", player = "Player"}
+           auto = "Auto", pause = "Pause", resume = "Resume", close = "Close", player = "Player"}
 do
     local f = io.open((SCRIPT:match("^(.*)/[^/]*$") or ".") .. "/labels.json", "r")
     if f then
@@ -58,7 +58,7 @@ end
 local function play_film(start)
     local v = voice()
     film.quality = pick_quality(v, film.quality)
-    open_url(v.urls[film.quality], start, (film.title ~= "" and (film.title .. " — ") or "") .. v.title)
+    open_url(v.urls[film.quality], start, (film.title ~= "" and (film.title .. " \226\128\148 ") or "") .. v.title)
 end
 
 local function tracks(kind)
@@ -86,7 +86,7 @@ mp.register_event("file-loaded", function()
     local sid = "no"
     for _, t in ipairs(tracks("sub")) do if film.sub and t.title == film.sub then sid = t.id end end
     mp.set_property("sid", tostring(sid))
-    mp.osd_message(voice().title .. " · " .. qname(film.quality), 4)
+    mp.osd_message(voice().title .. " \194\183 " .. qname(film.quality), 4)
 end)
 mp.register_event("end-file", function(e) if e.reason == "error" then mp.set_property("start", "none") end end)
 
@@ -115,7 +115,7 @@ local function render()
                 x0 + 16, y - lh / 2 + 4, bw - 32, bw - 32, lh - 8, lh - 8)
         end
         a[#a + 1] = string.format("{\\an4\\pos(%d,%d)\\fs%d\\bord0\\shad0\\1c%s}%s%s", x0 + 40, y, fs,
-            i == menu.sel and "&H00D7FF&" or "&HFFFFFF&", it.cur and "● " or "   ", esc(it.text))
+            i == menu.sel and "&H00D7FF&" or "&HFFFFFF&", it.cur and "\226\151\143 " or "   ", esc(it.text))
     end
     overlay.data = table.concat(a, "\n")
     overlay:update()
@@ -186,7 +186,7 @@ build_top = function()
         items[#items + 1] = {text = L.sound .. ": " .. an, act = voice_menu}
     end
     if #tracks("sub") > 0 then items[#items + 1] = {text = L.subs .. ": " .. subname, act = sub_menu} end
-    items[#items + 1] = {text = mp.get_property_bool("pause") and ("▶ " .. L.resume) or ("❚❚ " .. L.pause), act = function()
+    items[#items + 1] = {text = mp.get_property_bool("pause") and ("\226\150\182 " .. L.resume) or ("\226\157\154\226\157\154 " .. L.pause), act = function()
         mp.commandv("cycle", "pause"); close_menu() end}
     items[#items + 1] = {text = L.close, act = function() close_menu() end}
     show("top", film and film.title ~= "" and film.title or (mp.get_property("media-title") or L.player), items, 1)
