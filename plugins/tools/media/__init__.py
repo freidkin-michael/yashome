@@ -17,6 +17,7 @@ import sys
 import tarfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import HTTPException
 from fastapi.responses import Response
@@ -46,8 +47,8 @@ LABELS = {"voice": "Voice", "sound": "Sound", "quality": "Quality", "subs": "Sub
 def labels(lang: str | None = None) -> dict:
     """The menu's words in that language (the house's by default); English where i18n.json has none."""
     lang = lang or core.house_lang()
-    try:
-        words = json.loads(open(os.path.join(_HERE, "i18n.json"), encoding="utf-8").read()).get(lang) or {}
+    try:                              # its own word list: not the dashboard's (one "Voice" there is a voice assistant's)
+        words = json.loads(open(os.path.join(_HERE, "assets", "menu.i18n.json"), encoding="utf-8").read()).get(lang) or {}
     except (OSError, ValueError):
         words = {}
     return {k: words.get(v) or v for k, v in LABELS.items()}
@@ -81,6 +82,8 @@ RECENT_MAX = 30
 TV_WAKE_S = 40
 POLL_S = 10
 SETTLE_S = 120                     # a film sent that never played by then: not watched any more
+STATE_TTL = 2.0                    # a screen's state is asked again after this
+_cache: dict = {}                  # screen id -> (ts, state | None, error | None)
 _lock = threading.Lock()
 _st = {"recent": [], "prefs": {}, "now": {}}     # recent: films with their place; prefs: source -> last picks; now: screen -> film
 _saved = [0.0]
@@ -153,8 +156,24 @@ def _send(s: dict, cmd: dict) -> dict:
     except HTTPException as e:
         out = {"ok": False, "error": str(e.detail).removeprefix("helper: ")}
     if not out.get("ok"):
+        with _lock:
+            _cache[s["id"]] = (time.time(), None, out.get("error") or "no answer")
         raise HTTPException(409, f"{s['name']}: {out.get('error') or 'no answer'}")
+    with _lock:
+        _cache[s["id"]] = (time.time(), out.get("state") or {}, None)
     return out.get("state") or {}
+
+
+def _state(s: dict) -> tuple:
+    """(state, error) of a screen, asked at most every STATE_TTL."""
+    with _lock:
+        hit = _cache.get(s["id"])
+    if hit and time.time() - hit[0] < STATE_TTL:
+        return hit[1], hit[2]
+    try:
+        return _send(s, {"cmd": "status"}), None
+    except HTTPException as e:
+        return None, str(e.detail)
 
 
 async def _tv_ready(s: dict) -> str:
@@ -301,32 +320,86 @@ async def api_open(body: OpenBody):
              "episode": episode, "quality": _quality(info, body.quality, pref.get("quality") or ""),
              "title": str(info.get("title") or "")[:200], "poster": str(info.get("poster") or "")[:2000]}
         start = body.start
+    return await _launch(s, f, start)
+
+
+async def _launch(s: dict, f: dict, start) -> dict:
+    """Film f on screen s from start: the source's stream asked again (its addresses age), the TV on, the play sent;
+    kept as what s plays, the film's place and the source's last picks."""
     cmd = await asyncio.to_thread(_play_cmd, f, start)
+    if not f.get("quality") and isinstance(cmd.get("menu"), dict) and cmd["menu"].get("quality"):
+        f["quality"] = str(cmd["menu"]["quality"])[:20]          # the source's own pick: shown, and kept as the last
     note = await _tv_ready(s)
     st = await asyncio.to_thread(_send, s, cmd)
     with _lock:
         if f.get("translation_name") or f.get("quality"):
-            _st["prefs"][source] = {"translation_name": f.get("translation_name") or "", "quality": f.get("quality") or ""}
+            _st["prefs"][f["source"]] = {"translation_name": f.get("translation_name") or "", "quality": f.get("quality") or ""}
         _st["recent"] = [dict(f, pos=start or 0, ts=time.time())] + [x for x in _st["recent"] if _key(x) != _key(f)][:RECENT_MAX - 1]
         _st["now"][s["id"]] = dict(f, playing=False, sent=time.time())
         _save_state()
-    core.log.info(f"[media] {s['name']}: {cmd['title']} ({source})")
+    core.log.info(f"[media] {s['name']}: {cmd['title']} ({f['source']})")
     return {"screen": s["id"], "screen_name": s["name"], "title": cmd["title"], "translation_name": f.get("translation_name"),
             "quality": f.get("quality"), "start": start or 0, "tv_note": note, "state": st}
 
 
+class MoveBody(core.Body):
+    to: str = Field(max_length=80)
+
+
+@core.use_route
+@core.app.post("/api/media/{sid}/move")
+async def api_move(sid: str, body: MoveBody):
+    """The film the house sent to a screen goes on on another one: the same film, voice and quality from the place it is
+    at now; the first screen stops once the other one took it."""
+    a = await asyncio.to_thread(_screen, sid)
+    b = await asyncio.to_thread(_screen, body.to)
+    if a["id"] == b["id"]:
+        raise HTTPException(400, "the same screen")
+    with _lock:
+        f = dict(_st["now"].get(a["id"]) or {})
+    if not f.get("source"):
+        raise HTTPException(409, f"{a['name']}: nothing the house sent plays there")
+    st = await asyncio.to_thread(_send, a, {"cmd": "status"})
+    with _lock:
+        rec = next((dict(x) for x in _st["recent"] if _key(x) == _key(f)), {})
+    pos = st.get("pos") if not st.get("idle") and st.get("pos") is not None else rec.get("pos")
+    f = {k: f.get(k) for k in ("source", "id", "translation", "translation_name", "season", "episode", "quality", "title", "poster")}
+    out = await _launch(b, f, pos or None)
+    try:
+        await asyncio.to_thread(_send, a, {"cmd": "stop"})
+    except HTTPException as e:            # the film plays on the other screen anyway
+        out["note"] = str(e.detail)
+    with _lock:
+        _st["now"].pop(a["id"], None)
+        _save_state()
+    out["from"] = a["id"]
+    return out
+
+
 class CmdBody(core.Body):
     cmd: str = Field(max_length=20)
+    on: bool | None = None                            # pause, mute: on / off (without it: the other way)
+    by: float | None = Field(None, ge=-86400, le=86400)   # seek: seconds from here; volume: steps
+    to: float | None = Field(None, ge=0)              # seek: seconds from the start
+    level: float | None = Field(None, ge=0, le=130)   # volume
+
+
+CMDS = {"pause": ("on",), "mute": ("on",), "stop": (), "status": (), "seek": ("by", "to"), "volume": ("by", "level")}
 
 
 @core.use_route
 @core.app.post("/api/media/{sid}/cmd")
 def api_cmd(sid: str, body: CmdBody):
-    """pause (the other way) or stop on a screen; its state back."""
-    if body.cmd not in ("pause", "stop", "status"):
-        raise HTTPException(400, "cmd: pause, stop or status")
+    """pause / mute {on?}, seek {by | to}, volume {by | level}, stop, status on a screen; its state back."""
+    if body.cmd not in CMDS:
+        raise HTTPException(400, "cmd: " + ", ".join(CMDS))
+    cmd = {"cmd": body.cmd, **{k: getattr(body, k) for k in CMDS[body.cmd] if getattr(body, k) is not None}}
+    if body.cmd == "seek" and len(cmd) == 1:
+        raise HTTPException(400, "seek: by or to")
+    if body.cmd == "volume" and len(cmd) == 1:
+        raise HTTPException(400, "volume: by or level")
     s = _screen(sid)
-    st = _send(s, {"cmd": body.cmd})
+    st = _send(s, cmd)
     if body.cmd == "stop":
         with _lock:
             _st["now"].pop(s["id"], None)
@@ -336,13 +409,17 @@ def api_cmd(sid: str, body: CmdBody):
 
 @core.app.get("/api/media")
 def api_list():
-    """The screens and what the house sent each (its state asked when something plays there)."""
+    """The screens, each with its state (title, place, pause, volume; asked at most every STATE_TTL, in parallel) and
+    the film the house sent it; the films sent lately."""
+    ss = screens()
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        states = list(ex.map(_state, ss))
     out = []
-    for s in screens():
+    for s, (st, err) in zip(ss, states):
         with _lock:
             now = dict(_st["now"].get(s["id"]) or {})
         out.append({"id": s["id"], "name": s["name"], "host": s["host"], "tv": s.get("tv"), "tv_name": s.get("tv_name"),
-                    "now": now or None})
+                    "now": now or None, "state": st, "error": err})
     with _lock:
         recent = [dict(x) for x in _st["recent"][:10]]
     return {"screens": out, "recent": recent}

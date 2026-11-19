@@ -352,7 +352,7 @@ def test_open_takes_a_link_apart_here_and_sends_the_screen_a_ready_play(handler)
     assert handler.post("/api/media/open", headers=HOUSE, json={"url": url, "screen": "bedroom"}).status_code == 404  # a plain player
     r = handler.post("/api/media/open", headers=HOUSE, json={"url": url, "screen": "Living-PC"})
     assert r.status_code == 200, r.text
-    assert (r.json()["screen"], r.json()["translation_name"], r.json()["quality"]) == ("living-pc", "Dub (studio)", None)
+    assert (r.json()["screen"], r.json()["translation_name"], r.json()["quality"]) == ("living-pc", "Dub (studio)", "480")   # the source's pick
     path, sent = handler.calls[-1]
     assert path == "/v1/hosts/player" and sent["kind"] == "media" and sent["cmd"] == "play" and sent["proxy"] is True
     assert sent["url"] == "https://cdn.example.com/t1/480.m3u8" and sent["headers"] == {"Referer": "https://films.example.com/"}
@@ -408,3 +408,53 @@ def test_the_handler_loads_the_sources_itself_when_the_plug_in_player_is_off(mon
     assert m.__name__ == "yashome_media_sources" and callable(m.sources) and "link" in m.sources()
     ui = (REPO / "plugins/tools/media/ui.js").read_text()
     assert "/api/media/open" in ui and "modalSections" in ui and "header:" not in ui      # in a TV's window, not the header
+
+
+def test_the_list_carries_each_screens_state_and_the_quality_the_source_picked(handler):
+    handler.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/1", "screen": "living-pc"})
+    assert me._st["recent"][0]["quality"] == "480"                      # none asked: the source's own pick (its menu)
+    me._cache.clear()
+    v = handler.get("/api/media", headers=HOUSE).json()
+    s = {x["id"]: x for x in v["screens"]}
+    assert s["living-pc"]["state"]["pos"] == 600.0 and s["living-pc"]["error"] is None and s["living-pc"]["now"]["quality"] == "480"
+    n = len(handler.calls)
+    handler.get("/api/media", headers=HOUSE)
+    assert len(handler.calls) == n                                       # asked again only after STATE_TTL
+
+
+def test_seek_volume_and_mute_reach_the_screen_with_only_their_fields(handler):
+    for body, sent in (({"cmd": "seek", "by": -30}, {"cmd": "seek", "by": -30.0}), ({"cmd": "seek", "to": 600}, {"cmd": "seek", "to": 600.0}),
+                       ({"cmd": "volume", "by": 5, "to": 9}, {"cmd": "volume", "by": 5.0}), ({"cmd": "mute"}, {"cmd": "mute"}),
+                       ({"cmd": "pause", "on": False}, {"cmd": "pause", "on": False})):
+        r = handler.post("/api/media/living-pc/cmd", headers=HOUSE, json=body)
+        assert r.status_code == 200, (body, r.text)
+        assert handler.calls[-1][1] == {"host": "192.0.2.61", "user": "tester", "kind": "media", **sent}
+    for bad in ({"cmd": "seek"}, {"cmd": "volume"}, {"cmd": "seek", "to": -1}, {"cmd": "volume", "level": 500}, {"cmd": "rm"}):
+        assert handler.post("/api/media/living-pc/cmd", headers=HOUSE, json=bad).status_code in (400, 422), bad
+
+
+def test_the_menus_words_are_its_own_list_not_the_dashboards():
+    d = json.loads((REPO / "plugins/tools/media/i18n.json").read_text())["ru"]
+    assert not {"Voice", "Off", "off", "Resume", "Close", "Player", "Play"} & set(d)     # another plug-in's "Voice" stays its own
+    assert me.labels("ru")["voice"] != "Voice" and me.labels("ru")["resume"] != "Resume"
+    ui = (REPO / "plugins/tools/player/ui.js").read_text()
+    assert "!mediaOwns(p)" in ui and "i18n('waiting')" not in ui                          # one section per screen
+
+
+def test_a_film_moves_to_another_screen_from_its_place_with_its_picks(handler):
+    url = "https://films.example.com/f/9"
+    handler.post("/api/media/open", headers=HOUSE, json={"url": url, "screen": "living-pc", "translation": "yaro", "quality": "720"})
+    assert handler.post("/api/media/living-pc/move", headers=HOUSE, json={"to": "living-pc"}).status_code == 400
+    assert handler.post("/api/media/living-pc/move", headers=HOUSE, json={"to": "nope"}).status_code == 404
+    assert handler.post("/api/media/both/move", headers=HOUSE, json={"to": "living-pc"}).status_code == 409   # nothing sent there
+    n = len(handler.calls)
+    r = handler.post("/api/media/living-pc/move", headers=HOUSE, json={"to": "both"})
+    assert r.status_code == 200, r.text
+    sent = [c[1] for c in handler.calls[n:] if c[0] == "/v1/hosts/player"]
+    play = next(c for c in sent if c["cmd"] == "play")
+    assert play["host"] == "192.0.2.64" and play["start"] == 600.0                # the place the first screen was at
+    assert calls_of(1) == [(url, "t2", "720")] and r.json()["translation_name"] == "Yarotsky Mikhail"
+    assert sent[-1] == {"host": "192.0.2.61", "user": "tester", "kind": "media", "cmd": "stop"}   # then the first one stops
+    assert set(me._st["now"]) == {"both"} and r.json()["from"] == "living-pc"
+    ui = (REPO / "plugins/tools/media/ui.js").read_text()
+    assert "/move`" in ui and "data-move-to" in ui

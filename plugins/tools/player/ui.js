@@ -48,7 +48,7 @@ function html(p, withName){
   const st = p.state || {}, on = playing(p), w = p.watching;
   const head = `<div class="row"><span class="rlabel"><b>${esc(withName ? p.name : i18n('Player'))}</b>${withName && p.tv_name
       ? `<br><span class="bindcaption">${esc(p.tv_name + (p.input ? ' \u00b7 ' + p.input : ''))}</span>` : ''}</span>
-    <span class="rval bindcaption">${p.error ? `<span style="color:var(--bad)">${esc(i18n(p.error))}</span>` : on ? '' : esc(i18n('waiting'))}</span></div>`;
+    <span class="rval bindcaption">${p.error ? `<span style="color:var(--bad)">${esc(i18n(p.error))}</span>` : on ? '' : esc(i18n('nothing plays'))}</span></div>`;
   const pick = type => {
     const ts = (st.tracks || []).filter(t => t.type === type);
     if(!ts.length) return '';
@@ -299,7 +299,9 @@ async function settingsPage(box){
   follow(pl, () => { pl.innerHTML = PLAYERS.length ? PLAYERS.map(p => `<section style="${CARD}">${html(p, true)}</section>`).join('') : pl.innerHTML; wire(pl, () => {}); });
 }
 
-const ofTv = id => PLAYERS.filter(p => p.tv === id);
+// a Media player's screen has the media plug-in's section in its TV's window (one section per screen, not two)
+const mediaOwns = p => p.kind === 'media' && window.HomeMedia && window.HomeMedia.has();
+const ofTv = id => PLAYERS.filter(p => p.tv === id && !mediaOwns(p));
 
 HomePlugins.register({
   onReload: [load],

@@ -17,7 +17,7 @@ user has to be logged in on the screen). Remove (`media-remove.sh`) takes the un
 | `media-menu.lua` | the menu (below) |
 | `media-proxy.py`, `yashome-media-proxy.service` | the local HLS proxy, 127.0.0.1:8767 only |
 | (from the player plug-in) `ctl.py` | the player's commands; in `/opt/yashome-media` it uses this socket and knows `proxy` and `menu` |
-| (made at download) `labels.json`, `proxy.port` | the menu's words in the house's language (i18n.json), the proxy's port |
+| (made at download) `labels.json`, `proxy.port` | the menu's words in the house's language (`assets/menu.i18n.json`: its own list, not the dashboard's), the proxy's port |
 
 ## The house's handler of a link (on the house's computer)
 
@@ -35,12 +35,16 @@ quality (Continue: the house asks a playing screen where it is every 10 s); else
 by name (Yarotsky stays Yarotsky from film to film), or its first; the quality asked, the last, or the source's default;
 a series from its first episode. Kept in `plugin-state/media/state.json`.
 
-- `GET /api/media` - `{screens: [{id, name, host, tv, tv_name, now}], recent: [...]}` (host: the Yash! app opens
+- `GET /api/media` - `{screens: [{id, name, host, tv, tv_name, now, state, error}], recent: [...]}`; `state` is ctl.py's
+  (title, pos, duration, pause, volume, mute; asked at most every 2 s) (host: the Yash! app opens
   the touchmouse receiver of that computer)
 - `POST /api/media/open {url, screen?, start?, translation?, quality?}` - played at once; `screen` an id or a name,
   omitted when there is one screen (400 naming them otherwise); `translation` an id or part of a name; `start` seconds.
   Out: `{screen, screen_name, title, translation_name, quality, start, tv_note, state}`
-- `POST /api/media/{screen}/cmd {cmd: pause | stop | status}`
+- `POST /api/media/{screen}/move {to}` - the film the house sent there goes on on screen `to` (an id or a name): the
+  same film, voice and quality from its place now; the first screen stops once the other one took it
+- `POST /api/media/{screen}/cmd {cmd, ...}` - `pause` / `mute` `{on?}`, `seek {by | to}`, `volume {by | level}`, `stop`,
+  `status`
 
 ## The menu (media-menu.lua)
 
