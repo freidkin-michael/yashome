@@ -14,8 +14,8 @@ android {
         applicationId = (project.findProperty("yashAppId") as String?) ?: "com.yash.home"
         minSdk = 26
         targetSdk = 34
-        versionCode = 77
-        versionName = "0.43.0"
+        versionCode = 78
+        versionName = "0.44.0"
     }
     androidResources { generateLocaleConfig = false }
 

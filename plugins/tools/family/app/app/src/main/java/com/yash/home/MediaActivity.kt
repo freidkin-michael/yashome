@@ -374,9 +374,9 @@ class MediaActivity : AppCompatActivity() {
                 val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 val k = LinearLayout.LayoutParams(0, dp(46), 1f)
                 keys.addView(iconKey(R.drawable.ir_rew, R.string.film_back60) { cmd(p, JSONObject().put("cmd", "seek").put("by", -60)) }, k)
-                keys.addView(textKey(R.string.film_back10) { cmd(p, JSONObject().put("cmd", "seek").put("by", -10)) }, k)
+                keys.addView(iconKey(R.drawable.ir_left, R.string.film_back10) { cmd(p, JSONObject().put("cmd", "seek").put("by", -10)) }, k)
                 keys.addView(iconKey(if (st.optBoolean("pause")) R.drawable.ir_play else R.drawable.ir_pause, R.string.media_pause) { cmd(p, JSONObject().put("cmd", "pause")) }, k)
-                keys.addView(textKey(R.string.film_fwd10) { cmd(p, JSONObject().put("cmd", "seek").put("by", 10)) }, k)
+                keys.addView(iconKey(R.drawable.ir_right, R.string.film_fwd10) { cmd(p, JSONObject().put("cmd", "seek").put("by", 10)) }, k)
                 keys.addView(iconKey(R.drawable.ir_ff, R.string.film_fwd60) { cmd(p, JSONObject().put("cmd", "seek").put("by", 60)) }, k)
                 keys.addView(iconKey(R.drawable.ir_stop, R.string.media_stop) { cmd(p, JSONObject().put("cmd", "stop")) }, k)
                 c.addView(keys)
