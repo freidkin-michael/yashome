@@ -736,3 +736,39 @@ def test_an_automatic_name_reads_in_the_house_language_and_a_typed_one_is_never_
     assert me.is_auto_name("Hallway motion sensor 3", "Motion sensor", ["Hallway"]) and me.is_auto_name("0x00158d0001", "")
     assert not me.is_auto_name("Hallway PIR", "Motion sensor", ["Hallway"])
     assert not me.is_auto_name("Kitchen motion sensor", "Motion sensor", ["Hallway"])        # not the room it was in
+
+
+
+def test_zigbee2mqtt_that_hangs_is_restarted_after_three_minutes_and_not_again_for_fifteen(monkeypatch):
+    zb = sys.modules["yashome_plugins.zigbee"]
+    calls, health = [], {"v": "unhealthy"}
+
+    def helper(method, path, body=None, timeout=15):
+        calls.append((method, path, body))
+        if path == "/v1/containers":
+            return {"containers": [{"service": "zigbee2mqtt", "name": "yashome-zigbee2mqtt-1", "health": health["v"]}]}
+        return {"ok": True}
+    monkeypatch.setattr(zb.core, "_helper", helper)
+    monkeypatch.setattr(zb, "_hang", {"unhealthy_since": None, "last": 0.0, "done": None})
+    monkeypatch.setattr(zb, "_bridge_online", True)
+    t = {"now": 1_000_000.0}
+    monkeypatch.setattr(zb.time, "time", lambda: t["now"])
+    restarts = lambda: [c for c in calls if c[1] == "/v1/containers/restart"]   # noqa: E731
+    zb._autorestart_once()
+    t["now"] += 120
+    zb._autorestart_once()
+    assert restarts() == []                                         # unhealthy for 2 min: not yet
+    t["now"] += 70
+    zb._autorestart_once()
+    assert restarts() == [("POST", "/v1/containers/restart", {"service": "zigbee2mqtt"})]
+    assert zb._hang["done"][2] == "" and zb._health()[0]["detail"] == "restarted by itself at {0}"
+    t["now"] += 200
+    zb._autorestart_once(); t["now"] += 200; zb._autorestart_once()
+    assert len(restarts()) == 1                                     # not again within 15 minutes
+    health["v"] = "healthy"
+    monkeypatch.setattr(zb, "_bridge_online", False)
+    monkeypatch.setattr(zb, "_bridge_since", t["now"] - 10)
+    t["now"] += 600
+    zb._autorestart_once()
+    assert len(restarts()) == 2                                     # its bridge offline 610 s: once more
+    assert "ZIGBEE_AUTORESTART" in (pathlib.Path(zb.__file__).parent / "README.md").read_text()

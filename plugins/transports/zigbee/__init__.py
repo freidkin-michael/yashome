@@ -1649,8 +1649,72 @@ core.open_route(ui_page)
 core.open_route(ui_socket)
 
 
+# ---- zigbee2mqtt that hangs: restarted by itself ----
+# 19.11 20:58 its coordinator (an SLZB over the LAN) sent a fatal error, zigbee2mqtt stopped (restart=false) and its
+# container stayed up, unhealthy, for 80 minutes: nothing restarts an unhealthy container. Every minute: its bridge
+# offline or its container unhealthy for HANG_S -> the helper restarts that one service (at most every RESTART_EVERY_S;
+# the helper allows it only for zigbee2mqtt and at most every 10 min). ZIGBEE_AUTORESTART=0 turns it off.
+AUTORESTART = (os.environ.get("ZIGBEE_AUTORESTART") or "1").strip() != "0"
+HANG_S = 180
+RESTART_EVERY_S = 900
+_hang = {"unhealthy_since": None, "last": 0.0, "done": None}
+
+
+def _hang_check(now: float, health: str) -> str:
+    """Why zigbee2mqtt counts as hung now ("" = it does not); health is its container's (healthy / unhealthy / ...)."""
+    if health == "unhealthy":
+        _hang["unhealthy_since"] = _hang["unhealthy_since"] or now
+    else:
+        _hang["unhealthy_since"] = None
+    if _bridge_online is False and _bridge_since and now - _bridge_since >= HANG_S:
+        return f"its bridge has been offline for {int(now - _bridge_since)} s"
+    if _hang["unhealthy_since"] and now - _hang["unhealthy_since"] >= HANG_S:
+        return f"its container has been unhealthy for {int(now - _hang['unhealthy_since'])} s"
+    return ""
+
+
+def _autorestart_once() -> None:
+    now = time.time()
+    try:
+        cs = core.helper("GET", "/v1/containers", None, 15).get("containers") or []
+    except HTTPException:
+        return
+    c = next((x for x in cs if x.get("service") == "zigbee2mqtt"), None)
+    if c is None:
+        return
+    why = _hang_check(now, str(c.get("health") or ""))
+    if not why or now - _hang["last"] < RESTART_EVERY_S:
+        return
+    _hang["last"] = now
+    log.warning(f"[z2m] zigbee2mqtt looks hung ({why}): restarting it")
+    try:
+        core.helper("POST", "/v1/containers/restart", {"service": "zigbee2mqtt"}, 120)
+        _hang["done"] = (now, why, "")
+        _hang["unhealthy_since"] = None
+    except HTTPException as e:
+        _hang["done"] = (now, why, str(e.detail))
+        log.warning(f"[z2m] the restart did not go: {e.detail}")
+
+
+async def _autorestart_loop():
+    while True:
+        await asyncio.sleep(60)
+        if AUTORESTART:
+            try:
+                await asyncio.to_thread(_autorestart_once)
+            except Exception as e:  # noqa: BLE001 - the helper away: next minute
+                log.warning(f"[z2m] autorestart check: {e}")
+
+
+core.STARTUP_TASKS.append(_autorestart_loop)
+
+
 def _health():
     if _bridge_online is True:
+        done = _hang.get("done")
+        if done and time.time() - done[0] < 86400:      # the last day: say it was restarted by itself
+            return [core.health_row("zigbee", "ok", "Zigbee (zigbee2mqtt)", "restarted by itself at {0}",
+                                    args=(time.strftime("%H:%M", time.localtime(done[0])),))]
         return [core.health_row("zigbee", "ok", "Zigbee (zigbee2mqtt)")]
     if _bridge_online is False:
         return [core.health_row("zigbee", "bad", "Zigbee (zigbee2mqtt)", "offline",

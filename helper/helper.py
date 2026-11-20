@@ -554,13 +554,41 @@ def stack_containers(cfg):
         labels = (c.get("Config") or {}).get("Labels") or {}
         nets = sorted((c.get("NetworkSettings") or {}).get("Networks") or {})
         mode = (c.get("HostConfig") or {}).get("NetworkMode") or ""
+        health = ((c.get("State") or {}).get("Health") or {}).get("Status") or ""
         out.append({"name": str(c.get("Name") or "").lstrip("/"), "service": labels.get("com.docker.compose.service", ""),
-                    "networks": nets, "netless": not nets and mode != "none"})
+                    "networks": nets, "netless": not nets and mode != "none", "health": health})
     return sorted(out, key=lambda x: x["name"])
 
 
 def get_containers(cfg, _body):
     return 200, {"containers": stack_containers(cfg)}
+
+
+# a service of the stack the house may restart by itself when it hangs (plug-in zigbee: zigbee2mqtt stopped after its
+# coordinator's fatal error and stayed up but dead, 19.11 80 min); nothing else, at most once per RESTART_GAP_S each
+RESTARTABLE = ("zigbee2mqtt",)
+RESTART_GAP_S = 600
+_restarted: dict = {}
+_restart_lock = threading.Lock()
+
+
+def post_containers_restart(cfg, body):
+    """{service}: docker restart of that service's container of the stack; only RESTARTABLE ones, rate limited."""
+    service = str((body or {}).get("service") or "")
+    if service not in RESTARTABLE:
+        raise HttpError(400, "service: " + ", ".join(RESTARTABLE))
+    with _restart_lock:
+        last = _restarted.get(service, 0)
+        if time.time() - last < RESTART_GAP_S:
+            raise HttpError(429, f"{service} was restarted {int(time.time() - last)} s ago")
+        c = next((x for x in stack_containers(cfg) if x["service"] == service), None)
+        if c is None:
+            raise HttpError(404, f"no container of {service}")
+        _restarted[service] = time.time()
+    r = run(["docker", "restart", "-t", "20", c["name"]], cfg, timeout=90)
+    if r is None or r.returncode != 0:
+        raise HttpError(502, "docker restart: " + ((r.stderr if r else "") or "no answer").strip()[-200:])
+    return 200, {"ok": True, "name": c["name"]}
 
 
 def current_job(cfg):
@@ -1621,6 +1649,7 @@ ROUTES = {
     ("POST", "/v1/jobs"): post_jobs,
     ("GET", "/v1/jobs/current"): get_job,
     ("GET", "/v1/containers"): get_containers,
+    ("POST", "/v1/containers/restart"): post_containers_restart,
     ("POST", "/v1/hosts/check"): post_hosts_check,
     ("POST", "/v1/hosts/scan"): post_hosts_scan,
     ("POST", "/v1/hosts/forget"): post_hosts_forget,

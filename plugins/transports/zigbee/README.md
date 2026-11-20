@@ -130,3 +130,12 @@ rule shortcuts, the periodic /get, pairing, the key rename, the setup files (`mk
 `broker.json`, `secret.yaml`), and a frozen check - `tests/plugins/zigbee_parity/`: a made-up
 device list (`make_fixture.py`) fed with the same frames through the plug-in must give exactly the
 devices, channels, states, fired rules and published topics recorded in `expected.json`.
+
+## zigbee2mqtt that hangs
+
+Its coordinator's fatal error can stop zigbee2mqtt (restart=false) while its container stays up, unhealthy (19.11:
+80 minutes without Zigbee). Every minute the plug-in looks: its bridge offline, or its container unhealthy, for 3
+minutes -> the helper restarts that one service (`POST /v1/containers/restart {service: zigbee2mqtt}`, the only service
+it restarts, at most every 10 min; here at most every 15). The health page says "restarted by itself at HH:MM" for a
+day. `ZIGBEE_AUTORESTART=0` in .env turns it off.
+

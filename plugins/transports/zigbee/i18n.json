@@ -175,6 +175,7 @@
     "zigbee2mqtt is offline: joining cannot open": "zigbee2mqtt не в сети: подключение не открыть",
     "no such Zigbee device": "нет такого устройства Zigbee",
     "this device answers: nothing to pair": "устройство отвечает: подключать нечего",
-    "broker not reachable: joining not opened": "брокер недоступен: подключение не открыто"
+    "broker not reachable: joining not opened": "брокер недоступен: подключение не открыто",
+    "restarted by itself at {0}": "перезапущен сам в {0}"
   }
 }

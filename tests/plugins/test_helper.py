@@ -965,3 +965,22 @@ def test_a_pick_of_the_media_players_film_passes_only_a_voice_number_and_a_short
     for bad in ({"quality": "7 2"}, {"quality": 720}, {"voice": "two"}):
         with pytest.raises(helper.HttpError):
             helper.post_hosts_player(cfg, {"host": "192.0.2.61", "user": "fraddy", "kind": "media", "cmd": "pick", **bad})
+
+
+def test_the_helper_restarts_only_zigbee2mqtt_and_not_twice_in_ten_minutes(monkeypatch, tmp_path):
+    ran = []
+    monkeypatch.setattr(helper, "stack_containers", lambda cfg: [{"name": "yashome-zigbee2mqtt-1", "service": "zigbee2mqtt", "health": "unhealthy"},
+                                                                 {"name": "yashome-home-1", "service": "home", "health": "healthy"}])
+    monkeypatch.setattr(helper, "run", lambda cmd, cfg, timeout=10, input=None: ran.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
+    monkeypatch.setattr(helper, "_restarted", {})
+    cfg = helper.Config({"YASHOME_DIR": str(tmp_path)})
+    for bad in ({"service": "home"}, {"service": "rm -rf /"}, {}):
+        with pytest.raises(helper.HttpError) as e:
+            helper.post_containers_restart(cfg, bad)
+        assert e.value.status == 400
+    st, out = helper.post_containers_restart(cfg, {"service": "zigbee2mqtt"})
+    assert st == 200 and out["name"] == "yashome-zigbee2mqtt-1" and ran[-1] == ["docker", "restart", "-t", "20", "yashome-zigbee2mqtt-1"]
+    with pytest.raises(helper.HttpError) as e:
+        helper.post_containers_restart(cfg, {"service": "zigbee2mqtt"})
+    assert e.value.status == 429 and len(ran) == 1
+    assert ("POST", "/v1/containers/restart") in helper.ROUTES

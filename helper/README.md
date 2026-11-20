@@ -47,6 +47,8 @@ things and nothing else.
   yashgen, player, media, touchmouse, thread, matter (scripts in `helper/roles/` and the build plug-in; thread takes a name of
   `/dev/serial/by-id`, never a path, and a baud rate of a fixed list). After every run the hello
   responder (UDP 7708, `helper/roles/hello-install.sh`) is installed there too
+- `POST /v1/containers/restart {"service"}` - `docker restart` of one service of the stack that hangs: only zigbee2mqtt
+  (plug-in zigbee), at most every 10 minutes; `GET /v1/containers` names each one's health
 - `POST /v1/hosts/player {"host", "user", "kind"?, "cmd", ...}` - one command to the player of a computer (plug-in player): only the
   command's own fields, each of its type (an http(s) address for play; `proxy` true or false and a checked `menu` of
   voices and qualities, every address http(s), for the Media player), go on the stdin of the fixed
