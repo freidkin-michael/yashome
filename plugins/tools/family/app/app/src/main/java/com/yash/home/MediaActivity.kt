@@ -52,8 +52,8 @@ class MediaActivity : AppCompatActivity() {
     private val muted = Color.parseColor("#8A93A3")
     private val tick = Handler(Looper.getMainLooper())
     private val posters = LruCache<String, android.graphics.Bitmap>(40)
-    private val again = object : Runnable {                     // the players every 5 s while this is open
-        override fun run() { if (!busy && !dialogOpen && !query.hasFocus()) loadPlayers(); tick.postDelayed(this, 5000) }
+    private val again = object : Runnable {                     // the players every 5 s while this is open (a search box
+        override fun run() { if (!busy && !dialogOpen) loadPlayers(); tick.postDelayed(this, 5000) }   // with the cursor too)
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -95,7 +95,7 @@ class MediaActivity : AppCompatActivity() {
     }
 
     override fun onResume() { super.onResume(); tick.postDelayed(again, 5000) }
-    override fun onPause() { tick.removeCallbacks(again); super.onPause() }
+    override fun onPause() { tick.removeCallbacksAndMessages(null); super.onPause() }      // the refresh and the checks after Watch
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); shared(intent) }
 
     // ---- Share -> Yash!: played at once (plug-in media), then the touchmouse of that computer ----
@@ -296,6 +296,8 @@ class MediaActivity : AppCompatActivity() {
                         ui {
                             Toast.makeText(this, getString(R.string.film_playing_on, p.optString("tv_name").ifEmpty { p.optString("name") }), Toast.LENGTH_SHORT).show()
                             dlg.dismiss(); loadPlayers(); loadRecent()
+                            tick.postDelayed({ loadPlayers() }, 3000)      // the film starts some seconds later:
+                            tick.postDelayed({ loadPlayers() }, 8000)      // its title, place and length then
                         }
                     } catch (e: Exception) { ui { status.text = HomeApi.why(e) } }
                 }
