@@ -9,7 +9,8 @@ on a command line): {"cmd": "status" | "play" | "pause" | "seek" | "volume" | "m
   subtitle files;
 - pause {on?}, mute {on?}: on / off, without it: the other way;
 - seek {by} seconds from here, or {to} seconds from the start;
-- volume {level} 0-130, or {by};
+- volume {level} 0-130, or {by}: the computer's own volume (PipeWire's default output, wpctl - the same one the
+  touchmouse's keys and the desktop set), mpv's when wpctl is not there; mute the same;
 - audio {id}, sub {id}: a track of the playing file (the status lists them), 0 = none.
 Out: {"ok": true, "state": {...}} or {"ok": false, "error": "..."}; exit code 0 either way (1: not JSON in).
 
@@ -24,7 +25,9 @@ import base64
 import json
 import os
 import re
+import shutil
 import socket
+import subprocess
 import sys
 import time
 from urllib.parse import quote
@@ -152,9 +155,33 @@ class Mpv:
             return default        # nothing playing: most properties are "unavailable"
 
 
+SINK = "@DEFAULT_AUDIO_SINK@"
+_VOL = re.compile(r"Volume:\s*([0-9.]+)(\s*\[MUTED\])?")
+
+
+def wpctl(*args) -> str | None:
+    """PipeWire's control of the computer's sound; None: no wpctl here, or it failed (then mpv's own volume)."""
+    if not shutil.which("wpctl"):
+        return None
+    try:
+        r = subprocess.run(["wpctl", *args], capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def system_volume():
+    """(percent, muted) of the default output, or None."""
+    m = _VOL.search(wpctl("get-volume", SINK) or "")
+    return (round(float(m.group(1)) * 100), bool(m.group(2))) if m else None
+
+
 def state(mpv) -> dict:
     idle = bool(mpv.get("idle-active", True))
     out = {"idle": idle, "volume": mpv.get("volume"), "mute": mpv.get("mute")}
+    sv = system_volume()
+    if sv:
+        out["volume"], out["mute"] = sv
     if idle:
         return out
     tracks = []
@@ -231,6 +258,9 @@ def run(req: dict, mpv=None) -> dict:
             mpv("set_property", "force-media-title", str(req.get("title") or "")[:200])
             mpv("loadfile", url, "replace")
         mpv("set_property", "pause", False)
+    elif cmd == "mute" and system_volume():
+        on = req.get("on")
+        wpctl("set-mute", SINK, "toggle" if on is None else ("1" if on else "0"))
     elif cmd in ("pause", "mute"):
         on = req.get("on")
         if on is None:
@@ -242,6 +272,12 @@ def run(req: dict, mpv=None) -> dict:
             mpv("seek", num(req["to"], "to", 0), "absolute")
         else:
             mpv("seek", num(req.get("by"), "by", -86400, 86400), "relative")
+    elif cmd == "volume" and system_volume():
+        if "level" in req:
+            wpctl("set-volume", SINK, f"{num(req['level'], 'level', 0, 130) / 100:.2f}")
+        else:
+            by = num(req.get("by"), "by", -130, 130)
+            wpctl("set-volume", "-l", "1.3", SINK, f"{abs(by) / 100:.2f}{'+' if by >= 0 else '-'}")
     elif cmd == "volume":
         if "level" in req:
             mpv("set_property", "volume", num(req["level"], "level", 0, 130))

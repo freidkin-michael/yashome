@@ -11,7 +11,8 @@ let PLAYERS = [], RECENT = [];
 // the keys' icons (drawn: a font without the glyph would show a box), as on a remote
 const ICO = {
   rew: '<path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/>', ff: '<path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/>',
-  back: '<path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/>', fwd: '<path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/>',
+  back: '<path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  fwd: '<path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
   play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>', stop: '<path d="M6 6h12v12H6z"/>',
   next: '<path d="M6 18l8.5-6L6 6v12zM16 6h2v12h-2z"/>', prev: '<path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/>',
   season: '<path d="M2 18l7-6-7-6v12zm8 0 7-6-7-6v12zM19 6h2v12h-2z"/>',

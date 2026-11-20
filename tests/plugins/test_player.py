@@ -92,12 +92,37 @@ class FakeMpv:
 
 
 @pytest.fixture
-def mpv():
+def mpv(monkeypatch):
+    monkeypatch.setattr(ctl, "wpctl", lambda *a: None)     # no PipeWire: mpv's own volume (a computer's sound: below)
     d = tempfile.mkdtemp(prefix="ypl")          # a unix socket's path is short
     m = FakeMpv(os.path.join(d, "mpv.sock"))
     yield m, lambda req: ctl.run(req, ctl.Mpv(os.path.join(d, "mpv.sock")))
     m.srv.close()
     shutil.rmtree(d)
+
+
+def test_ctl_volume_and_mute_are_the_computers_own_when_it_has_wpctl(mpv, monkeypatch):
+    m, run = mpv
+    sink = {"vol": 0.52, "muted": False}
+    calls = []
+
+    def wpctl(*args):
+        calls.append(list(args))
+        if args[0] == "get-volume":
+            return f"Volume: {sink['vol']:.2f}" + (" [MUTED]" if sink["muted"] else "") + "\n"
+        if args[0] == "set-volume":
+            v = args[-1]
+            sink["vol"] = round(sink["vol"] + (1 if v[-1] == "+" else -1) * float(v[:-1]), 2) if v[-1] in "+-" else float(v)
+        if args[0] == "set-mute":
+            sink["muted"] = not sink["muted"] if args[-1] == "toggle" else args[-1] == "1"
+        return ""
+    monkeypatch.setattr(ctl, "wpctl", wpctl)
+    assert run({"cmd": "status"}) == {"idle": True, "volume": 52, "mute": False}
+    assert run({"cmd": "volume", "by": 5})["volume"] == 57
+    assert ["set-volume", "-l", "1.3", "@DEFAULT_AUDIO_SINK@", "0.05+"] in calls
+    assert run({"cmd": "volume", "by": -10})["volume"] == 47 and run({"cmd": "volume", "level": 30})["volume"] == 30
+    assert run({"cmd": "mute"})["mute"] is True and run({"cmd": "mute", "on": False})["mute"] is False
+    assert m.props["volume"] == 100.0 and m.props["mute"] is False      # mpv's own stays whole: one volume, the computer's
 
 
 def test_ctl_plays_an_address_full_screen_and_drives_it(mpv):

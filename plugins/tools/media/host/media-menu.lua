@@ -277,6 +277,13 @@ close_menu = function()
     render()
 end
 
+-- the arrows seek like the house's card (10 s, up / down a minute); the menu's own bindings win while it is open
+mp.add_key_binding("LEFT", "media-seek-back", function() mp.commandv("osd-msg-bar", "seek", "-10") end, {repeatable = true})
+mp.add_key_binding("RIGHT", "media-seek-on", function() mp.commandv("osd-msg-bar", "seek", "10") end, {repeatable = true})
+mp.add_key_binding("UP", "media-seek-min-on", function() mp.commandv("osd-msg-bar", "seek", "60") end)
+mp.add_key_binding("DOWN", "media-seek-min-back", function() mp.commandv("osd-msg-bar", "seek", "-60") end)
+mp.register_event("file-loaded", function() mp.set_property_bool("fullscreen", true) end)
+
 for _, k in ipairs(OPEN_KEYS) do            -- instead of Enter = next file and a right click = pause
     mp.add_forced_key_binding(k, "media-open-" .. k, function() if menu then menu_fns[k]() else open_menu() end end)
 end

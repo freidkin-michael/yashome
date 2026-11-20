@@ -470,8 +470,11 @@ def api_role(cid: str, role: str, body: RoleBody, request: Request):
         args = {}
         if body.action == "install":
             args = _thread_args(cid, st, body) if role == "thread" else {} if role in ONE else {"house": _house_url()}
+        # a Media player brings the touchmouse receiver along (its keys drive it), when that plug-in is on and it is not there yet
+        then = (role == "media" and body.action == "install" and _mod(ROLES["touchmouse"]["plugin"]) is not None
+                and not _roles(c, st)["touchmouse"]["installed"])
         res = core.helper("POST", "/v1/hosts/run", {"host": c["host"], "user": c.get("user") or USER, "role": role, "action": body.action,
-                                                      "args": args}, 15)
+                                                      "args": args, **({"then": True} if then else {})}, 15)
         _runs[c["host"]] = res.get("run") or {}
         core.log.info(f"[computers] {role} {body.action} on {c['name']} ({c['host']})")
         return _view()

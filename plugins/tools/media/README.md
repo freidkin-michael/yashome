@@ -6,10 +6,18 @@ one; the Servers tab lists where it is. Not in a WSL. This plug-in only serves t
 (`GET /plugins/media/host.tar.gz`, open, no key) and makes the role show while the plug-in player is off; the plug-in
 player drives it (Films -> Watch on, a TV's window) like a plain player.
 
-**What Install does there** (`helper/roles/media-install.sh`, as root through the helper): mpv and python3-venv when
-missing (apt), the files below in `/opt/yashome-media`, a venv there with curl_cffi (pinned; without it the proxy uses
+**What Install does there** (`helper/roles/media-install.sh`, as root through the helper): mpv, python3-venv, mpv-mpris
+(the desktop's play / pause keys reach mpv only through MPRIS) and wireplumber (`wpctl`: the volume and mute of the card
+and of `ctl.py` are the computer's own, the one the touchmouse's keys set) when missing (apt), the files below in `/opt/yashome-media`, a venv there with curl_cffi (pinned; without it the proxy uses
 plain urllib), the user units `yashome-media` and `yashome-media-proxy` enabled for the user the house logs in as (that
 user has to be logged in on the screen). Remove (`media-remove.sh`) takes the units and the folder away; mpv stays.
+
+**The touchmouse comes along**: when the plug-in `touchmouse` is on and the computer has no touchmouse receiver yet, the
+same run installs it too (`touchmouse-install.sh` after this one: the helper's `ROLE_THEN`, asked by the house with
+`"then": true`). It stays a role of its own: Remove of the media player leaves it.
+
+**On the screen**: mpv full screen with no frame; its controls (OSC) show only while the pointer moves and fade 1.5 s
+after; the arrows seek 10 s, up / down a minute, like the card's keys (the menu's own keys win while it is open).
 
 | file (`host/`) | what |
 |---|---|

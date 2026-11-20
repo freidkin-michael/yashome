@@ -231,7 +231,7 @@ async def _webos_control(cfg, code, val):
     key = _webos_keys.get(cfg["id"])
     if not key:
         raise HTTPException(400, f"TV not paired: POST /api/webos/{cfg['id']}/pair")
-    ip, mac = _webos_host(cfg), cfg.get("mac")
+    ip = _webos_host(cfg)
     off = f"{cfg.get('name') or cfg['id']}: the TV is off or unreachable (power it on first)"
     val = _webos_value(cfg, code, val)
     if code != "power" and ((core.status_cache.get(cfg["id"]) or {}).get("values") or {}).get("power") is False:

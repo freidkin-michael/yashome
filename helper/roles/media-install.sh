@@ -20,6 +20,12 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is missing"
 need=""
 command -v mpv >/dev/null 2>&1 || need="mpv"
 python3 -c 'import ensurepip, venv' >/dev/null 2>&1 || need="$need python3-venv"
+# MPRIS: the desktop's play / pause keys (the touchmouse sends them) reach mpv only through it;
+# wpctl (wireplumber): ctl.py sets the computer's own volume, the one the touchmouse and the desktop set
+if command -v dpkg >/dev/null 2>&1; then
+    dpkg -s mpv-mpris >/dev/null 2>&1 || need="$need mpv-mpris"
+fi
+command -v wpctl >/dev/null 2>&1 || need="$need wireplumber"
 if [ -n "$need" ]; then
     command -v apt-get >/dev/null 2>&1 || fail "no$(printf ' %s' $need) here and no apt-get to install it: install it, then again"
     echo "installing$(printf ' %s' $need) (apt)"

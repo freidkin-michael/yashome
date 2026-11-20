@@ -70,6 +70,11 @@ ROLE_SCRIPTS = {("build", "install"): (_BUILD_INSTALL, ("house",)),
                 ("thread", "remove"): ("helper/roles/thread-remove.sh", ()),
                 ("matter", "install"): ("helper/roles/matter-install.sh", ()),
                 ("matter", "remove"): ("helper/roles/matter-remove.sh", ())}
+# a role that brings another along, in the same run and with the same arguments: a Media player is driven from the phone's
+# touchmouse (play / pause, the arrows, the volume), so its install puts the touchmouse receiver there too (it stays a role
+# of its own: a computer without the media player can have it, removing the media player leaves it). Only when the house
+# asks for it ("then": true - its touchmouse plug-in is on: the script takes its files from there)
+ROLE_THEN = {("media", "install"): "helper/roles/touchmouse-install.sh"}
 # a Thread router's data dir (bind-mounted into a privileged container, made by root): only below a base of our own (the
 # same rule as plug-in thread PATH_RE and thread-install.sh inbase)
 THREAD_DATA_BASES = r"(?:/opt/yashome-thread/[A-Za-z0-9_.-]+|/var/lib/yashome-thread(?:-[A-Za-z0-9_.-]+)?|/storage/otbr/[A-Za-z0-9_.-]+)"
@@ -813,7 +818,7 @@ def post_hosts_scan(cfg, body):
         return 200, {"net": str(net), "hosts": list(ex.map(lambda ip: check_host(cfg, ip, user), open22))}
 
 
-def _role_run(cfg, host, user, role, action, script, args, wsl=""):
+def _role_run(cfg, host, user, role, action, script, args, wsl="", then=None):
     key = os.path.join(SSH_KEYS, "id")
     run_ = _runs[host]
     cmd = ["ssh", "-i", key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes",
@@ -821,18 +826,21 @@ def _role_run(cfg, host, user, role, action, script, args, wsl=""):
            "-l", user, host, remote(f"timeout -k 10 {ROLE_TIMEOUT} sudo -n sh -s", wsl) if wsl else priv("sh -s", ROLE_TIMEOUT)]
     rc = None
     try:
-        with open(script, encoding="utf-8") as f:       # the arguments at its top, not on a command line (a key would show in ps)
-            text = "set -- " + " ".join(f"'{a}'" for a in args) + "\n" + f.read()
-        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-        p.stdin.write(text)
-        p.stdin.close()
-        timer = threading.Timer(ROLE_TIMEOUT, p.kill)
-        timer.start()
-        for line in p.stdout:
-            with _runs_lock:
-                run_["log"] = (run_["log"] + [line.rstrip()[:300]])[-ROLE_LOG:]
-        rc = p.wait()
-        timer.cancel()
+        for one in [script] + ([os.path.join(cfg.dir, then)] if then else []):
+            with open(one, encoding="utf-8") as f:       # the arguments at its top, not on a command line (a key would show in ps)
+                text = "set -- " + " ".join(f"'{a}'" for a in args) + "\n" + f.read()
+            p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+            p.stdin.write(text)
+            p.stdin.close()
+            timer = threading.Timer(ROLE_TIMEOUT, p.kill)
+            timer.start()
+            for line in p.stdout:
+                with _runs_lock:
+                    run_["log"] = (run_["log"] + [line.rstrip()[:300]])[-ROLE_LOG:]
+            rc = p.wait()
+            timer.cancel()
+            if rc != 0:
+                break
         if rc == 0 and not wsl:        # the hello responder tells the house's one broadcast what runs here (not from WSL: NAT)
             with open(os.path.join(cfg.dir, HELLO_SCRIPT), encoding="utf-8") as f:
                 h = subprocess.run(cmd, input=f.read(), capture_output=True, text=True, errors="replace", timeout=120)
@@ -870,7 +878,8 @@ def post_hosts_run(cfg, body):
             raise HttpError(409, "a run is going on there")
         _runs[host] = {"host": host, "role": role, "action": action, "state": "running", "started": now_iso(), "ended": None,
                        "rc": None, "log": []}
-    threading.Thread(target=_role_run, args=(cfg, host, user, role, action, script, args, wsl), daemon=True).start()
+    then = ROLE_THEN.get((role, action)) if body.get("then") is True else None
+    threading.Thread(target=_role_run, args=(cfg, host, user, role, action, script, args, wsl, then), daemon=True).start()
     return 202, {"run": dict(_runs[host])}
 
 

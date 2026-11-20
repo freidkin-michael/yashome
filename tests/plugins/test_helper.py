@@ -667,6 +667,31 @@ def test_a_role_runs_its_fixed_script_with_checked_arguments_in_the_background(f
     assert sent.startswith("set -- 'http://192.0.2.10:8765'\necho installing")     # in the script: not on a command line
 
 
+def test_a_media_player_brings_the_touchmouse_along_only_when_the_house_asks(fake_ssh, monkeypatch, tmp_path):
+    cfg, _ = fake_ssh
+    monkeypatch.setenv("FAKE_SSH_MODE", "ok")
+    roles = tmp_path / "helper" / "roles"
+    roles.mkdir(parents=True, exist_ok=True)
+    (roles / "media-install.sh").write_text("echo media here\n")
+    (roles / "touchmouse-install.sh").write_text("echo touchmouse here\n")
+    (tmp_path / ".helper").mkdir(exist_ok=True)
+    (tmp_path / ".helper" / "hosts_known_hosts").write_text("")
+    sent = tmp_path / "ssh.log.in"
+    for i, then in enumerate((True, False, "yes")):
+        host = f"192.0.2.{70 + i}"
+        before = sent.read_text() if sent.exists() else ""
+        helper.post_hosts_run(cfg, {"host": host, "user": "fraddy", "role": "media", "action": "install",
+                                    "args": {"house": "http://192.0.2.10:8765"}, "then": then})
+        for _ in range(100):
+            if helper.get_hosts_runs(cfg, None)[1]["runs"][host]["state"] != "running":
+                break
+            threading.Event().wait(0.05)
+        assert helper.get_hosts_runs(cfg, None)[1]["runs"][host]["state"] == "done"
+        new = sent.read_text()[len(before):]
+        assert "set -- 'http://192.0.2.10:8765'\necho media here" in new
+        assert ("set -- 'http://192.0.2.10:8765'\necho touchmouse here" in new) is (then is True)    # only a real true
+
+
 def test_the_probe_reports_the_roles_installed(fake_ssh, monkeypatch):
     cfg, _ = fake_ssh
     monkeypatch.setenv("FAKE_SSH_MODE", "ok")

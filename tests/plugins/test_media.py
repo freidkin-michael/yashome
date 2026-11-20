@@ -299,6 +299,22 @@ def test_a_film_that_needs_the_proxy_plays_on_a_media_player_with_its_menu_and_n
     assert sent["menu"]["title"] == "Film" and sent["menu"]["voices"][0]["urls"] == {"480": "https://cdn.example.com/480.m3u8"}
 
 
+def test_the_media_player_brings_the_touchmouse_along_when_that_plug_in_is_on_and_it_is_not_there(house, monkeypatch):
+    real = pcs._mod
+    monkeypatch.setattr(pcs, "_mod", lambda name: object() if name == "touchmouse" else real(name))
+    house.post("/api/computers/dell/roles/media", headers=HOUSE, json={"action": "install"})
+    assert house.calls[-1][1]["role"] == "media" and house.calls[-1][1]["then"] is True
+    pcs._status["dell"]["roles"] = ["touchmouse"]                               # there already: only the media player
+    house.post("/api/computers/dell/roles/media", headers=HOUSE, json={"action": "install"})
+    assert "then" not in house.calls[-1][1]
+    house.post("/api/computers/living-pc/roles/media", headers=HOUSE, json={"action": "remove"})
+    assert "then" not in house.calls[-1][1]                                     # removing leaves the touchmouse
+    monkeypatch.setattr(pcs, "_mod", lambda name: None if name == "touchmouse" else real(name))
+    pcs._status["dell"]["roles"] = []
+    house.post("/api/computers/dell/roles/media", headers=HOUSE, json={"action": "install"})
+    assert "then" not in house.calls[-1][1]                                     # its plug-in is off: nothing to install it from
+
+
 def test_computers_installs_the_media_player_anywhere_but_in_a_wsl_and_lists_it(house):
     v = house.get("/api/computers", headers=HOUSE).json()
     assert v["roles"]["media"] == {"title": "Media player", "on": True}
@@ -307,7 +323,7 @@ def test_computers_installs_the_media_player_anywhere_but_in_a_wsl_and_lists_it(
     r = house.post("/api/computers/dell/roles/media", headers=HOUSE, json={"action": "install"})
     assert r.status_code == 200
     assert house.calls[-1] == ("/v1/hosts/run", {"host": "192.0.2.10", "user": "tester", "role": "media", "action": "install",
-                                                 "args": {"house": "http://192.0.2.10:8765"}})
+                                                 "args": {"house": "http://192.0.2.10:8765"}, "then": True})    # + the touchmouse
     assert house.post("/api/computers/living-pc/roles/media", headers=HOUSE, json={"action": "use"}).status_code == 400
     assert house.post("/api/computers/kid/roles/media", headers=HOUSE, json={"action": "install"}).status_code == 409
     house.post("/api/computers/living-pc/roles/media", headers=HOUSE, json={"action": "remove"})
