@@ -12,5 +12,19 @@
     "Checking the camera…": "Проверяю камеру…",
     "last frame": "последний кадр",
     "IP cameras on the dashboard and panels, shown through the house so a camera's password never reaches a browser.": "IP-камеры на дашборде и панелях; картинка идёт через дом, поэтому пароль камеры не попадает в браузер."
+  },
+  "he": {
+    "Cameras": "מצלמות",
+    "Loading cameras…": "טוען מצלמות…",
+    "— no cameras —": "— אין מצלמות —",
+    "rear camera": "מצלמה אחורית",
+    "front camera": "מצלמה קדמית",
+    "No picture: the phone is off, its screen is locked, or the camera is in use.": "אין תמונה: הטלפון כבוי, המסך שלו נעול, או שהמצלמה בשימוש.",
+    "frame at": "פריים ב",
+    "The camera gives a black frame: the phone's screen is off or the lens is covered.": "המצלמה נותנת פריים שחור: המסך של הטלפון כבוי או שהעדשה מכוסה.",
+    "Every camera gives a black frame now: the phones' screens are off.": "כל מצלמה נותנת עכשיו פריים שחור: המסכים של הטלפונים כבויים.",
+    "Checking the camera…": "בודק את המצלמה…",
+    "last frame": "פריים אחרון",
+    "IP cameras on the dashboard and panels, shown through the house so a camera's password never reaches a browser.": "מצלמות IP בלוח הבקרה ובלוחות, מוצגות דרך הבית כך שסיסמת מצלמה אף פעם לא מגיעה לדפדפן."
   }
 }

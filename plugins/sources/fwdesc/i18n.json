@@ -12,5 +12,19 @@
     "the nodes' secrets file is not readable: {0}": "файл секретов узлов не читается: {0}",
     "Point ESPHOME_SECRETS in .env at that file": "Укажите этот файл в ESPHOME_SECRETS в .env",
     "Reads what a yashGen device says of itself (its channels, its hardware) and checks that no secret is inside.": "Читает, что устройство yashGen сообщает о себе (каналы, железо), и проверяет, что в этом нет секретов."
+  },
+  "he": {
+    "Firmware and hardware": "קושחה וחומרה",
+    "Build not from this house": "בנייה שלא מהבית הזה",
+    "The description does not match its hash": "התיאור לא תואם את ה-hash שלו",
+    "Board": "לוח",
+    "Powered from pins": "מוזן מפינים",
+    "The firmware was not built in the Yash builder, so its wiring is unknown. Rebuild it in the builder to see the pin map.": "הקושחה לא נבנתה בבונה של Yash, ולכן החיווט שלה לא ידוע. בנה אותה מחדש בבונה כדי לראות את מפת הפינים.",
+    "Built in the Yash builder, {0}": "נבנה בבונה של Yash, {0}",
+    "Device descriptions": "תיאורי מכשירים",
+    "secret check on the nodes' secrets file": "בדיקת סודות בקובץ הסודות של הצמתים",
+    "the nodes' secrets file is not readable: {0}": "אי אפשר לקרוא את קובץ הסודות של הצמתים: {0}",
+    "Point ESPHOME_SECRETS in .env at that file": "הפנה את ESPHOME_SECRETS בקובץ ‎.env לקובץ הזה",
+    "Reads what a yashGen device says of itself (its channels, its hardware) and checks that no secret is inside.": "קורא מה שמכשיר yashGen אומר על עצמו (הערוצים שלו, החומרה שלו) ובודק שאין בפנים סוד."
   }
 }

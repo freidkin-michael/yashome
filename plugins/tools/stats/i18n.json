@@ -3,5 +3,10 @@
     "Stats": "Статистика",
     "Counts": "Счётчики",
     "Numbers for an outside status page (Homepage): devices online and offline, rules, events a minute. The house does not need it.": "Числа для внешней страницы статуса (Homepage): устройства онлайн и офлайн, правила, события в минуту. Самому дому не нужен."
+  },
+  "he": {
+    "Stats": "סטטיסטיקה",
+    "Counts": "ספירות",
+    "Numbers for an outside status page (Homepage): devices online and offline, rules, events a minute. The house does not need it.": "מספרים לדף סטטוס חיצוני (Homepage): מכשירים מחוברים ומנותקים, כללים, אירועים לדקה. הבית לא צריך את זה."
   }
 }

@@ -6,5 +6,13 @@
     "Only needed for ESP firmware": "Нужен только для прошивок ESP",
     "Settings -> Computers and servers": "Настройки → Компьютеры и серверы",
     "Compiles the firmware of the house's ESP devices (panels, sensors, blasters) and the Android apps. Needed to make or update firmware.": "Собирает прошивки ESP-устройств дома (панели, датчики, бластеры) и Android-приложения. Нужен, чтобы сделать или обновить прошивку."
+  },
+  "he": {
+    "Build server": "שרת בנייה",
+    "not set": "לא הוגדר",
+    "ESPHome {0}": "ESPHome {0}",
+    "Only needed for ESP firmware": "נדרש רק לקושחת ESP",
+    "Settings -> Computers and servers": "הגדרות -> מחשבים ושרתים",
+    "Compiles the firmware of the house's ESP devices (panels, sensors, blasters) and the Android apps. Needed to make or update firmware.": "מהדר את הקושחה של מכשירי ה-ESP של הבית (לוחות, חיישנים, משדרים) ואת אפליקציות ה-Android. נדרש כדי ליצור או לעדכן קושחה."
   }
 }

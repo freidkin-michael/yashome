@@ -94,13 +94,14 @@ console.log(JSON.stringify({src: techEntity({code: 'x1', label: 'Bluetooth ru', 
 
 
 class EntityLabels(unittest.TestCase):
-    def test_every_known_label_has_its_own_russian_text(self):
+    def test_every_known_label_has_its_own_russian_and_hebrew_text(self):
         src = (ROOT / "i18n.js").read_text()
         body = _take_from(src, "const ENTITY_LABELS = {")
         o = _node("const ENTITY_LABELS = " + body + "console.log(JSON.stringify(ENTITY_LABELS));")
         self.assertGreater(len(o), 20)
-        for key, (en, ru) in o.items():
+        for key, (en, ru, he) in o.items():
             self.assertTrue(re.search("[а-яё]", ru, re.I), key)    # Russian letters, not the English text
+            self.assertTrue(re.search("[\u05d0-\u05ea]", he), key)  # Hebrew letters
             self.assertNotEqual(en, ru, key)
         for must in ("engineering mode", "bluetooth", "state", "response time"):
             self.assertIn(must, o)

@@ -20,5 +20,27 @@
     "November": "ноября",
     "December": "декабря",
     "No answer (HTTP {0})": "Нет ответа (HTTP {0})"
+  },
+  "he": {
+    "Sun": "א׳",
+    "Mon": "ב׳",
+    "Tue": "ג׳",
+    "Wed": "ד׳",
+    "Thu": "ה׳",
+    "Fri": "ו׳",
+    "Sat": "ש׳",
+    "January": "בינואר",
+    "February": "בפברואר",
+    "March": "במרץ",
+    "April": "באפריל",
+    "May": "במאי",
+    "June": "ביוני",
+    "July": "ביולי",
+    "August": "באוגוסט",
+    "September": "בספטמבר",
+    "October": "באוקטובר",
+    "November": "בנובמבר",
+    "December": "בדצמבר",
+    "No answer (HTTP {0})": "אין תשובה (HTTP {0})"
   }
 }

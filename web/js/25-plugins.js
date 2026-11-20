@@ -99,7 +99,7 @@ const HomePlugins = {
   },
 };
 // dates and times as the UI language writes them, not the browser's locale
-const LOCALE = I18N_LANG === 'ru' ? 'ru-RU' : undefined;
+const LOCALE = {ru: 'ru-RU', he: 'he-IL'}[I18N_LANG];
 // how long ago, in the UI language: minutes below an hour, hours below two days, then days
 function agoText(sec){
   const day = 86400;

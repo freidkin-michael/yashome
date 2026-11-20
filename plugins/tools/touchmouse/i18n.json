@@ -26,5 +26,33 @@
     "Nothing found yet: start the receiver on the TV box or the computer (the plug-in guide says how), then open this window again.": "Пока ничего не найдено: запустите приёмник на ТВ-приставке или компьютере (как - сказано в описании плагина), затем откройте это окно снова.",
     "Touch mouse": "Тачпад-мышь",
     "A phone or a wall panel as a touchpad and keyboard for a TV box or a computer of the house.": "Телефон или настенная панель как тачпад и клавиатура для ТВ-приставки или компьютера дома."
+  },
+  "he": {
+    "Touchmouse": "עכבר מגע",
+    "id, latin letters: tv-box": "מזהה, אותיות לטיניות: tv-box",
+    "name": "שם",
+    "address: 192.0.2.30": "כתובת: 192.0.2.30",
+    "a device": "מכשיר",
+    "A phone as the touchpad of a TV box or a computer": "טלפון כמשטח המגע של ממיר טלוויזיה או מחשב",
+    "Latin letters: the receiver's id in the house.": "אותיות לטיניות: המזהה של המקלט בבית.",
+    "What a phone or a panel shows for this receiver.": "מה שטלפון או לוח מציגים עבור המקלט הזה.",
+    "The address of the computer or TV box the receiver runs on.": "הכתובת של המחשב או ממיר הטלוויזיה שהמקלט רץ עליו.",
+    "The receiver's port: 7709 unless it was started with another.": "היציאה של המקלט: 7709 אלא אם הופעל עם אחרת.",
+    "The system of that computer or box: Linux or Android.": "המערכת של המחשב או הממיר הזה: Linux או Android.",
+    "Adds the receiver; a phone or a panel can then move its pointer.": "מוסיף את המקלט; טלפון או לוח יכולים אז להזיז את הסמן שלו.",
+    "Takes the receiver out; one that comes with a device has no Delete: it goes with its device.": "מוציא את המקלט; למקלט שמגיע עם מכשיר אין \"מחק\": הוא הולך עם המכשיר שלו.",
+    "System": "מערכת",
+    "Port": "יציאה",
+    "Address": "כתובת",
+    "Id": "מזהה",
+    "Add": "הוסף",
+    "found in the network": "נמצא ברשת",
+    "A phone or a wall panel moves the pointer of a TV box or a computer. The ones the house found are listed here.": "טלפון או לוח קיר מזיזים את הסמן של ממיר טלוויזיה או מחשב. אלה שהבית מצא מופיעים כאן.",
+    "Advanced": "מתקדם",
+    "Add a receiver by hand: one the house did not find by itself.": "הוסף מקלט ידנית: אחד שהבית לא מצא בעצמו.",
+    "added by hand": "נוסף ידנית",
+    "Nothing found yet: start the receiver on the TV box or the computer (the plug-in guide says how), then open this window again.": "עדיין לא נמצא דבר: הפעל את המקלט בממיר הטלוויזיה או במחשב (מדריך התוסף מסביר איך), ואז פתח שוב את החלון.",
+    "Touch mouse": "עכבר מגע",
+    "A phone or a wall panel as a touchpad and keyboard for a TV box or a computer of the house.": "טלפון או לוח קיר כמשטח מגע ומקלדת לממיר טלוויזיה או למחשב של הבית."
   }
 }

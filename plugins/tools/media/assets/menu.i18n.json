@@ -15,5 +15,22 @@
     "Next episode": "Следующая серия",
     "Next season": "Следующий сезон",
     "Starting...": "Запускаю..."
+  },
+  "he": {
+    "Voice": "קול",
+    "Sound": "צליל",
+    "Quality": "איכות",
+    "Subtitles": "כתוביות",
+    "off": "כבוי",
+    "Off": "כבוי",
+    "Auto": "אוטומטי",
+    "Pause": "השהה",
+    "Resume": "המשך",
+    "Close": "סגור",
+    "Player": "נגן",
+    "Previous episode": "הפרק הקודם",
+    "Next episode": "הפרק הבא",
+    "Next season": "העונה הבאה",
+    "Starting...": "מתחיל..."
   }
 }

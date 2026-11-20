@@ -90,7 +90,7 @@ function stNamingIssues(devices, roomOf, lang){
     const nw = words(name), hits = r => words(r).filter(w => w.length >= 3).some(w => nw.some(x => x.startsWith(stem(w))));
     const other = mine && !hits(mine) ? rooms.find(r => r !== mine && hits(r)) : null;
     if(other) out.push({id: d.id, why: 'room', args: [other, mine]});
-    if(ST_CODE_NAME.test(name.trim()) || (lang === 'ru' && /[a-z]/i.test(name) && !/[\u0430-\u044f\u0451]/i.test(name))) out.push({id: d.id, why: 'code', args: []});
+    if(ST_CODE_NAME.test(name.trim()) || (lang === 'ru' && /[a-z]/i.test(name) && !/[\u0430-\u044f\u0451]/i.test(name)) || (lang === 'he' && /[a-z]/i.test(name) && !/[\u05d0-\u05ea]/.test(name))) out.push({id: d.id, why: 'code', args: []});
   }
   return out;
 }

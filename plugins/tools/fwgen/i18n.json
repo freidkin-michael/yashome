@@ -7,5 +7,14 @@
     "The computer it runs on: Settings -> Devices -> Computers and servers.": "Компьютер, на котором он работает: Настройки → Устройства → Компьютеры и серверы.",
     "The yashGen firmware builder: a device described in its editor becomes ESPHome firmware. Settings -> yashGen opens it and picks the computer it runs on.": "Конструктор прошивок yashGen: устройство, описанное в его редакторе, становится прошивкой ESPHome. Настройки → yashGen открывают его и выбирают компьютер, на котором он работает.",
     "Open the yashGen firmware builder": "Открыть генератор прошивок yashGen"
+  },
+  "he": {
+    "Firmware builder": "בונה קושחה",
+    "Describe a device, get its ESPHome firmware, flash it over USB.": "תאר מכשיר, קבל את קושחת ה-ESPHome שלו, צרוב אותה ב-USB.",
+    "Open the builder": "פתח את הבונה",
+    "Open the yashGen firmware builder in a new tab": "פתח את בונה הקושחה yashGen בלשונית חדשה",
+    "The computer it runs on: Settings -> Devices -> Computers and servers.": "המחשב שהוא רץ עליו: \"הגדרות -> מכשירים -> מחשבים ושרתים\".",
+    "The yashGen firmware builder: a device described in its editor becomes ESPHome firmware. Settings -> yashGen opens it and picks the computer it runs on.": "בונה הקושחה yashGen: מכשיר שמתואר בעורך שלו הופך לקושחת ESPHome. \"הגדרות -> yashGen\" פותח אותו ובוחר את המחשב שהוא רץ עליו.",
+    "Open the yashGen firmware builder": "פתח את בונה הקושחה yashGen"
   }
 }

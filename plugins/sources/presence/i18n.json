@@ -18,5 +18,25 @@
     "Install and start the host piece (the plug-in's README)": "Установите и запустите часть на хосте (README плагина)",
     "Is the host piece running on its host?": "Работает ли часть на своём хосте?",
     "Sees which family phones are on the home Wi-Fi: at home or away, arrival and departure for rules. Needs its piece on the host.": "Видит, какие телефоны семьи в домашнем Wi-Fi: дома или нет, приход и уход для правил. Нужна его часть на хосте."
+  },
+  "he": {
+    "Presence": "נוכחות",
+    "At home": "בבית",
+    "Phones unseen for days": "טלפונים שלא נראו ימים",
+    "Days unseen": "ימים בלי שנראה",
+    "Event": "אירוע",
+    "presence: no link": "נוכחות: אין חיבור",
+    "presence: no phone seen for {0} days": "נוכחות: לא נראה טלפון {0} ימים",
+    "gesture:arrival": "הגעה",
+    "gesture:departure": "יציאה",
+    "no report from the host piece yet": "עדיין אין דיווח מהרכיב שבמארח",
+    "the host piece is silent for {0} min": "הרכיב שבמארח שותק {0} דק׳",
+    "Who is home": "מי בבית",
+    "At home: someone is in": "בבית: מישהו בפנים",
+    "At home: nobody": "בבית: אף אחד",
+    "No phone seen for a while": "לא נראה טלפון זמן מה",
+    "Install and start the host piece (the plug-in's README)": "התקן והפעל את הרכיב שבמארח (ה-README של התוסף)",
+    "Is the host piece running on its host?": "האם הרכיב שבמארח רץ במארח שלו?",
+    "Sees which family phones are on the home Wi-Fi: at home or away, arrival and departure for rules. Needs its piece on the host.": "רואה אילו טלפונים של המשפחה נמצאים ב-Wi-Fi הביתי: בבית או בחוץ, הגעה ויציאה לכללים. צריך את הרכיב שלו במארח."
   }
 }
