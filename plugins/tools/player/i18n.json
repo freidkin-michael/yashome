@@ -71,7 +71,7 @@
   "The next episode of the series this player shows (it also starts by itself when one ends).": "Следующая серия того, что показывает этот плеер (она включается и сама, когда серия кончилась).",
   "no source knows this address": "ни один источник не знает этот адрес",
   "no video on this page (a site that hides it needs a source of its own)": "на этой странице нет видео (для сайта, который его прячет, нужен свой источник)",
-  "that was the last episode": "это была последняя серия",
+  "that was the last episode": "это последняя серия",
   "this player watches nothing of a source now": "этот плеер сейчас ничего не смотрит из источников",
   "Files": "Файлы",
   "Link": "Ссылка",
@@ -89,6 +89,11 @@
   "Volume up": "Громче",
   "Move to": "Перенести на",
   "Moved to {0}: {1}": "Перенесён на {0}: {1}",
-  "Take it off Continue": "Убрать из «Продолжить»"
+  "Take it off Continue": "Убрать из «Продолжить»",
+  "Previous episode": "Предыдущая серия",
+  "Next season": "Следующий сезон",
+  "that was the first episode": "это первая серия",
+  "that was the last season": "это последний сезон",
+  "this screen plays no series now": "сейчас здесь не сериал"
  }
 }

@@ -447,33 +447,64 @@ async def api_watch(pid: str, body: WatchBody):
     return await _watch_on(p, w, body.start)
 
 
+def _step_of(w: dict, step: str):
+    """(season, episode) a step goes to from this one: next, prev, season (the next season's first); None: none."""
+    if step == "next":
+        return _next_of(w)
+    order = _order(w)
+    cur = (w["season"], w["episode"]) if order else None
+    if step == "prev":
+        return next((x for x in reversed(order) if x < cur), None)
+    return next((x for x in order if x[0] > cur[0]), None) if order else None
+
+
 def _next_of(w: dict):
     """(season, episode) after this one, from the source's info; None: the last one, or not a series."""
+    order = _order(w)
+    later = [x for x in order if x > (w["season"], w["episode"])] if order else []
+    return later[0] if later else None
+
+
+def _order(w: dict) -> list:
+    """[(season, episode)] of what w watches (its translation), in order; [] for a film."""
     if w.get("season") is None or w.get("episode") is None:
-        return None
+        return []
     try:
         seasons = (src.call(w["source"], "info", w["id"], w.get("translation")) or {}).get("seasons") or []
     except src.SourceError:
-        return None
+        return []
     order = [(int(s.get("n")), int(e.get("n"))) for s in seasons for e in s.get("episodes") or []
              if str(s.get("n")).lstrip("-").isdigit() and str(e.get("n")).lstrip("-").isdigit()]
-    order.sort()
-    later = [x for x in order if x > (w["season"], w["episode"])]
-    return later[0] if later else None
+    return sorted(set(order))
+
+
+class StepBody(core.Body):
+    step: str = Field("next", pattern="^(next|prev|season)$")
 
 
 @core.use_route
 @core.app.post("/api/player/{pid}/next")
-async def api_next(pid: str):
-    """The next episode of what this player watches."""
+async def api_next(pid: str, body: StepBody | None = None):
+    """A series on this player: step next (the next episode; the default), prev (the one before) or season (the next
+    season's first). A Media player: the media plug-in does it (it also does the TV menu's asks and the end)."""
+    step = body.step if body else "next"
     p = await asyncio.to_thread(_player, pid)
+    mp = core.use("media") if p.get("kind") == "media" else None
+    if mp is not None and hasattr(mp, "episode_step"):
+        with _lock:
+            w = dict(_watch["now"].get(pid) or {})
+        with mp._lock:
+            on = dict(mp._st["now"].get(pid) or {})
+        out = await mp.episode_step(pid, step, None if on.get("season") is not None else (w or None))
+        return {**_view(p, out.get("state") or {}), "tv_note": out.get("tv_note") or "", "watching": _watch["now"].get(pid)}
     w = _watch["now"].get(pid)
     if not w:
         raise HTTPException(409, "this player watches nothing of a source now")
-    nxt = await asyncio.to_thread(_next_of, w)
-    if not nxt:
-        raise HTTPException(409, "that was the last episode")
-    return await _watch_on(p, dict(w, season=nxt[0], episode=nxt[1]))
+    to = await asyncio.to_thread(_step_of, w, step)
+    if not to:
+        raise HTTPException(409, {"next": "that was the last episode", "prev": "that was the first episode",
+                                  "season": "that was the last season"}[step])
+    return await _watch_on(p, dict(w, season=to[0], episode=to[1]))
 
 
 @core.app.get("/api/player/recent")
@@ -512,16 +543,32 @@ def api_folders(body: FoldersBody, request: Request):
     return {"folders": out}
 
 
+def _launched(sid: str, f: dict, start, duration) -> None:
+    """The media plug-in started a film on a Media player (an episode by itself, by the TV's menu, a link): what it
+    watches and Continue here follow."""
+    w = {k: f.get(k) for k in ("source", "id", "translation", "season", "episode", "quality", "title", "poster", "sub")}
+    with _lock:
+        _watch["now"][sid] = dict(w, playing=False, ended=False, pos=start or 0, duration=duration)
+        rec = [r for r in _watch["recent"] if _key(r) != _key(w)]
+        _watch["recent"] = [dict(w, pos=start or 0, ts=time.time())] + rec[:RECENT_MAX - 1]
+        _save_watch(True)
+
+
 async def _loop():
-    """A film that ended near its end on a player: the next episode there, by itself. Players with a film are asked every 10 s."""
+    """A film that ended near its end on a player: the next episode there, by itself. Players with a film are asked every
+    10 s. A Media player's next episode is the media plug-in's (it asks its screens itself)."""
     while True:
         await asyncio.sleep(10)
         try:
+            mp = core.use("media")
             with _lock:
                 busy = [pid for pid, w in _watch["now"].items() if w.get("playing") or w.get("ended")]
             for pid in busy:
                 p = next((x for x in await asyncio.to_thread(players) if x["id"] == pid), None)
                 if p is None:
+                    continue
+                if p.get("kind") == "media" and mp is not None and hasattr(mp, "episode_step"):
+                    await asyncio.to_thread(_state, p)          # its place for Continue; the next episode: the media plug-in
                     continue
                 await asyncio.to_thread(_state, p)
                 w = _watch["now"].get(pid) or {}

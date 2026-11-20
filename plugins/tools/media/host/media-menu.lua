@@ -10,7 +10,8 @@ local utils = require "mp.utils"
 
 local SCRIPT = debug.getinfo(1, "S").source:gsub("^@", "")
 local L = {voice = "Voice", sound = "Sound", quality = "Quality", subs = "Subtitles", off = "off", subs_off = "Off",
-           auto = "Auto", pause = "Pause", resume = "Resume", close = "Close", player = "Player"}
+           auto = "Auto", pause = "Pause", resume = "Resume", close = "Close", player = "Player",
+           prev_ep = "Previous episode", next_ep = "Next episode", next_season = "Next season", starting = "Starting..."}
 do
     local f = io.open((SCRIPT:match("^(.*)/[^/]*$") or ".") .. "/labels.json", "r")
     if f then
@@ -24,6 +25,7 @@ mp.set_property_native("user-data/media-menu", 1)
 local film = nil        -- {title, voices = {{title, qualities, urls = {q = url}, subs = {{title, lang, url}}}}, voice, quality, sub}
 local cur_url = nil     -- the address we opened: another file (opened by anyone else) drops the film
 local our_title = nil   -- the title we set: only that one is taken off another file
+local ask_n = 0          -- the episodes asked of the house (user-data/media-ask: ctl.py status shows it, the house plays it)
 local overlay = mp.create_osd_overlay("ass-events")
 local menu = nil        -- {level, title, items = {{text, act, cur}}, sel, x0, x1, y0, lh}
 local timer = nil
@@ -196,6 +198,18 @@ build_top = function()
         items[#items + 1] = {text = L.sound .. ": " .. an, act = voice_menu}
     end
     if #tracks("sub") > 0 then items[#items + 1] = {text = L.subs .. ": " .. subname, act = sub_menu} end
+    local sr = film and film.series            -- a series: the previous / next episode, the next season (the house plays it)
+    if sr then
+        local function ask(kind)
+            ask_n = ask_n + 1
+            mp.set_property_native("user-data/media-ask", {n = ask_n, ask = kind})
+            close_menu()
+            mp.osd_message(L.starting, 8)
+        end
+        if sr.next then items[#items + 1] = {text = "\226\143\173 " .. L.next_ep, act = function() ask("next") end} end
+        if sr.prev then items[#items + 1] = {text = "\226\143\174 " .. L.prev_ep, act = function() ask("prev") end} end
+        if sr.season_next then items[#items + 1] = {text = "\226\143\173\226\143\173 " .. L.next_season, act = function() ask("season") end} end
+    end
     items[#items + 1] = {text = mp.get_property_bool("pause") and ("\226\150\182 " .. L.resume) or ("\226\157\154\226\157\154 " .. L.pause), act = function()
         mp.commandv("cycle", "pause"); close_menu() end}
     items[#items + 1] = {text = L.close, act = function() close_menu() end}
@@ -276,7 +290,8 @@ mp.register_script_message("media-load", function(js)
         mp.msg.error("media-load: " .. tostring(err or "no voices")); return
     end
     film = {title = d.title or "", voices = d.voices, voice = tonumber(d.voice) or 1, quality = tostring(d.quality or ""),
-            sub = type(d.sub) == "string" and d.sub ~= "" and d.sub or nil}       -- the subtitles picked: on at the start
+            sub = type(d.sub) == "string" and d.sub ~= "" and d.sub or nil,       -- the subtitles picked: on at the start
+            series = type(d.series) == "table" and d.series or nil}              -- a series: its episode items
     if not film.voices[film.voice] then film.voice = 1 end
     play_film(tonumber(d.start) or 0)
 end)

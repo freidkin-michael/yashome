@@ -13,7 +13,8 @@ const ICO = {
   rew: '<path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/>', ff: '<path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/>',
   back: '<path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/>', fwd: '<path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/>',
   play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>', stop: '<path d="M6 6h12v12H6z"/>',
-  next: '<path d="M6 18l8.5-6L6 6v12zM16 6h2v12h-2z"/>',
+  next: '<path d="M6 18l8.5-6L6 6v12zM16 6h2v12h-2z"/>', prev: '<path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/>',
+  season: '<path d="M2 18l7-6-7-6v12zm8 0 7-6-7-6v12zM19 6h2v12h-2z"/>',
   voldown: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>',
   volup: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/>',
   mute: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.4-2.4-1.4-1.4-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4z"/>',
@@ -95,7 +96,8 @@ function html(p, withName, noUrl){                // noUrl: Films, where the sea
       ${key('data-cmd="pause"', st.pause ? 'play' : 'pause', st.pause ? 'Go on' : 'Pause', '', true)}
       ${key('data-cmd="seek" data-by="10"', 'fwd', '10 s on')}${key('data-cmd="seek" data-by="60"', 'ff', '1 min on')}
       ${key('data-cmd="stop" style="color:var(--bad)"', 'stop', 'Stop')}
-      ${w.episode != null ? key('data-next', 'next', 'Next episode') : ''}${sep}` : '';
+      ${w.episode != null ? key('data-step="prev"', 'prev', 'Previous episode') + key('data-step="next"', 'next', 'Next episode')
+        + key('data-step="season"', 'season', 'Next season') : ''}${sep}` : '';
   const vol = p.error && !on ? '' : `<div class="pl-keys" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;align-items:center">${keys}
       ${key('data-cmd="volume" data-by="-5"', 'voldown', 'Volume down')}
       <span class="bindcaption" style="min-width:34px;text-align:center">${st.volume == null ? '?' : Math.round(st.volume)}%</span>
@@ -124,8 +126,7 @@ function wire(el, redraw){
     };
     one.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => go(() => send(path + '/cmd', {cmd: b.dataset.cmd,
       ...(b.dataset.by ? {by: Number(b.dataset.by)} : {})}), b));
-    const nx = one.querySelector('[data-next]');
-    if(nx) nx.onclick = () => go(() => send(path + '/next', {}), nx);
+    one.querySelectorAll('[data-step]').forEach(b => b.onclick = () => go(() => send(path + '/next', {step: b.dataset.step}), b));   // a series: the episode before / after, the next season
     const mv = one.querySelector('[data-move]');                  // a Media player's film goes on on another one
     if(mv) mv.onclick = async () => {
       const to = one.querySelector('[data-move-to]').value;

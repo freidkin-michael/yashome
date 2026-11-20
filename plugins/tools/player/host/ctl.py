@@ -44,6 +44,9 @@ HEADERS_MAX = 10
 SUBS_MAX = 10
 
 
+ASKS = ("prev", "next", "season")     # what the menu may ask the house for (media-menu.lua, user-data/media-ask)
+
+
 class Error(Exception):
     pass
 
@@ -63,6 +66,16 @@ def proxied(url: str, headers: dict, port: int) -> str:
     h = base64.urlsafe_b64encode(json.dumps(headers or {}, separators=(",", ":")).encode()).decode().rstrip("=") or "e30"
     scheme, rest = url.split("://", 1)
     return f"http://127.0.0.1:{port}/p/{h}/{scheme}/{quote(rest, safe='/:?&=%@+,;~!$*()[]')}"
+
+
+def series_of(v):
+    """A series' place for the menu's episode items: {season, episode, prev, next, season_next}, or None."""
+    if not isinstance(v, dict):
+        return None
+    s, e = v.get("season"), v.get("episode")
+    if not (isinstance(s, int) and isinstance(e, int)) or isinstance(s, bool) or isinstance(e, bool) or not (0 <= s < 1000 and 0 <= e < 10000):
+        return None
+    return {"season": s, "episode": e, **{k: v.get(k) is True for k in ("prev", "next", "season_next")}}
 
 
 def check_menu(menu, headers: dict, port) -> dict:
@@ -87,8 +100,11 @@ def check_menu(menu, headers: dict, port) -> dict:
         qs = [str(q)[:20] for q in v.get("qualities") or urls if str(q)[:20] in urls][:QUALITIES_MAX] or list(urls)
         voices.append({"title": str(v.get("title") or "")[:80], "qualities": qs, "urls": urls, "subs": subs})
     voice = menu.get("voice") if isinstance(menu.get("voice"), int) and 1 <= menu["voice"] <= len(voices) else 1
-    return {"title": str(menu.get("title") or "")[:200], "voices": voices, "voice": voice,
-            "quality": str(menu.get("quality") or "")[:20], "sub": str(menu.get("sub") or "")[:60] or None}
+    out = {"title": str(menu.get("title") or "")[:200], "voices": voices, "voice": voice,
+           "quality": str(menu.get("quality") or "")[:20], "sub": str(menu.get("sub") or "")[:60] or None}
+    if series_of(menu.get("series")):    # a series: the menu offers the previous / next episode, the next season
+        out["series"] = series_of(menu["series"])
+    return out
 
 
 class Mpv:
@@ -151,6 +167,9 @@ def state(mpv) -> dict:
         out["film"] = {"voice": film.get("voice"), "quality": film.get("quality"),
                        "voices": [str(v)[:80] for v in film.get("voices") or []][:VOICES_MAX],
                        "qualities": [str(q)[:20] for q in film.get("qualities") or []][:QUALITIES_MAX]}
+    ask = mpv.get("user-data/media-ask") if ROLE_DIR == "yashome-media" else None
+    if isinstance(ask, dict) and isinstance(ask.get("n"), int) and ask.get("ask") in ASKS:
+        out["ask"] = {"n": ask["n"], "ask": ask["ask"]}  # an episode asked on the TV's menu: the house plays it
     out.update({"title": mpv.get("media-title") or "", "url": mpv.get("path") or "", "pause": mpv.get("pause"),
                 "pos": mpv.get("time-pos"), "duration": mpv.get("duration"), "tracks": tracks,
                 "buffering": mpv.get("paused-for-cache") or False})

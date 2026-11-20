@@ -379,11 +379,24 @@ class MediaActivity : AppCompatActivity() {
                 keys.addView(textKey(R.string.film_fwd10) { cmd(p, JSONObject().put("cmd", "seek").put("by", 10)) }, k)
                 keys.addView(iconKey(R.drawable.ir_ff, R.string.film_fwd60) { cmd(p, JSONObject().put("cmd", "seek").put("by", 60)) }, k)
                 keys.addView(iconKey(R.drawable.ir_stop, R.string.media_stop) { cmd(p, JSONObject().put("cmd", "stop")) }, k)
-                if (w.has("episode") && !w.isNull("episode")) keys.addView(iconKey(R.drawable.ir_next, R.string.film_next) {
-                    busy = true
-                    bg { try { HomeApi.postJson(this, "/api/player/" + enc(p.optString("id")) + "/next", JSONObject()) } catch (e: Exception) { say(e) }; ui { busy = false; loadPlayers() } }
-                }, k)
                 c.addView(keys)
+                if (w.has("episode") && !w.isNull("episode")) {          // a series: the episode before / after, the next season
+                    val eps = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    fun step(s: String) {
+                        busy = true; out.text = getString(R.string.media_sending)
+                        bg {
+                            try { HomeApi.postJson(this, "/api/player/" + enc(p.optString("id")) + "/next", JSONObject().put("step", s)); ui { out.text = "" } }
+                            catch (e: Exception) { say(e) }
+                            ui { busy = false; loadPlayers() }
+                            tick.postDelayed({ loadPlayers() }, 5000)
+                        }
+                    }
+                    eps.addView(small(getString(R.string.film_ep_now, w.optInt("season"), w.optInt("episode"))), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    eps.addView(iconKey(R.drawable.ir_prev, R.string.film_prev) { step("prev") }, LinearLayout.LayoutParams(dp(52), dp(44)))
+                    eps.addView(iconKey(R.drawable.ir_next, R.string.film_next) { step("next") }, LinearLayout.LayoutParams(dp(52), dp(44)))
+                    eps.addView(textKey(R.string.film_next_season) { step("season") })
+                    c.addView(eps)
+                }
                 val film = st.optJSONObject("film")
                 val vs = film?.optJSONArray("voices")
                 if (film != null && vs != null && vs.length() > 0) {

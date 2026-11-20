@@ -572,3 +572,97 @@ def test_the_cards_pick_another_voice_or_quality_through_the_films_menu(media_ct
     assert handler.post("/api/media/living-pc/cmd", headers=HOUSE, json={"cmd": "pick"}).status_code == 400
     lua = (HOST / "media-menu.lua").read_text()
     assert 'register_script_message("media-pick"' in lua and '"user-data/media-film"' in lua
+
+
+SERIES = '''
+NAME = "Series"
+CALLS = []
+
+def match(url):
+    return url if url.startswith("https://series.example.com/") else None
+
+def info(id, translation=None):
+    return {"title": "Show", "kind": "series", "translations": [{"id": "LostFilm", "name": "LostFilm"}], "qualities": ["720"],
+            "seasons": [{"n": 1, "episodes": [{"n": 1}, {"n": 2}]}, {"n": 2, "episodes": [{"n": 1}]}]}
+
+def stream(id, translation=None, season=None, episode=None, quality=None):
+    CALLS.append((season, episode, translation))
+    u = "https://cdn.example.com/s%se%s.m3u8" % (season, episode)
+    return {"url": u, "proxy": True, "duration": 2700, "season": season, "episode": episode,
+            "menu": {"voice": 1, "quality": "720", "voices": [{"title": "LostFilm", "urls": {"720": u}}]}}
+'''
+
+
+@pytest.fixture
+def series(handler):
+    d = me.sources_mod().USER_DIR
+    (d / "series.py").write_text(SERIES)
+    me.sources_mod()._user.clear()
+    return handler
+
+
+def eps_sent(c, n=1):
+    return [(b["url"], b.get("menu", {}).get("series")) for p, b in c.calls if p == "/v1/hosts/player" and b.get("cmd") == "play"][-n:]
+
+
+def test_a_series_steps_to_the_next_and_previous_episode_and_the_next_season_by_hand(series):
+    """The cards (and the app) step a series on a Media player: next, prev, season; the TV's menu learns where it is."""
+    r = series.post("/api/media/open", headers=HOUSE, json={"url": "https://series.example.com/show", "screen": "living-pc"})
+    assert r.status_code == 200, r.text
+    assert eps_sent(series) == [("https://cdn.example.com/s1e1.m3u8",
+                                 {"season": 1, "episode": 1, "prev": False, "next": True, "season_next": True})]
+    assert series.post("/api/media/living-pc/episode", headers=HOUSE, json={"step": "prev"}).status_code == 409   # the first
+    assert series.post("/api/media/living-pc/episode", headers=HOUSE, json={"step": "next"}).status_code == 200
+    assert eps_sent(series)[0] == ("https://cdn.example.com/s1e2.m3u8",
+                                   {"season": 1, "episode": 2, "prev": True, "next": True, "season_next": True})
+    assert sys.modules["yashome_player_source_series"].CALLS[-1] == (1, 2, "LostFilm")          # its translation kept
+    r = series.post("/api/player/living-pc/next", headers=HOUSE, json={"step": "season"})       # Films' card: the same
+    assert r.status_code == 200, r.text
+    assert eps_sent(series)[0][0] == "https://cdn.example.com/s2e1.m3u8"
+    assert (player._watch["now"]["living-pc"]["season"], player._watch["now"]["living-pc"]["episode"]) == (2, 1)
+    r = series.post("/api/media/living-pc/episode", headers=HOUSE, json={"step": "next"})
+    assert r.status_code == 409 and "last" in r.json()["detail"]
+    assert series.post("/api/media/living-pc/episode", headers=HOUSE, json={"step": "back"}).status_code == 422
+    assert series.post("/api/player/living-pc/next", headers=HOUSE, json={"step": "prev"}).status_code == 200
+    assert eps_sent(series)[0][0] == "https://cdn.example.com/s1e2.m3u8"
+    series.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/1", "screen": "living-pc"})
+    r = series.post("/api/media/living-pc/episode", headers=HOUSE, json={"step": "next"})
+    assert r.status_code == 409 and "no series" in r.json()["detail"]                           # a film
+    assert eps_sent(series)[0][1] is None                                                        # its menu: no episode items
+
+
+def test_an_episode_asked_on_the_tvs_menu_or_seen_to_its_end_starts_the_next_by_itself(series):
+    import asyncio
+    series.post("/api/media/open", headers=HOUSE, json={"url": "https://series.example.com/show", "screen": "living-pc"})
+    series.status.update(idle=False, pos=100.0, duration=2700.0, ask={"n": 3, "ask": "next"})
+    assert [(sid, step) for sid, step, f in me._poll_once()] == [("living-pc", "next")]          # asked on the TV
+    assert me._poll_once() == []                                                                  # once
+    series.status.update(pos=2600.0)
+    me._poll_once()
+    series.status.clear()
+    series.status.update(idle=True)                                                               # mpv idles at the end
+    todo = me._poll_once()
+    assert [(sid, step, f["episode"]) for sid, step, f in todo] == [("living-pc", "next", 1)]
+    out = asyncio.run(me.episode_step(*todo[0]))
+    assert out["title"].endswith("S1E2") and eps_sent(series)[0][0] == "https://cdn.example.com/s1e2.m3u8"
+    me._st["now"]["living-pc"].update(playing=True, pos=300.0, duration=2700.0)                  # stopped early: no next
+    assert me._poll_once() == [] and "living-pc" not in me._st["now"]
+
+
+def test_ctl_and_the_helper_carry_a_series_place_and_the_menus_ask(media_ctl):
+    m = media_ctl.check_menu({"voices": [{"urls": {"720": "https://cdn.example.com/a.m3u8"}}],
+                              "series": {"season": 2, "episode": 5, "prev": True, "next": 1, "x": "y"}}, {}, None)
+    assert m["series"] == {"season": 2, "episode": 5, "prev": True, "next": False, "season_next": False}
+    assert "series" not in media_ctl.check_menu({"voices": [{"urls": {"720": "https://cdn.example.com/a.m3u8"}}],
+                                                 "series": {"season": "2", "episode": 5}}, {}, None)
+    mpv = Mpv()
+    mpv.props.update({"idle-active": False, "user-data/media-ask": {"n": 4, "ask": "season"}})
+    assert media_ctl.state(mpv)["ask"] == {"n": 4, "ask": "season"}
+    mpv.props["user-data/media-ask"] = {"n": 5, "ask": "rm -rf"}
+    assert "ask" not in media_ctl.state(mpv)
+    hp = load(REPO / "helper/helper.py", "helper_series")
+    got = hp.player_menu({"voices": [{"urls": {"720": "https://cdn.example.com/a.m3u8"}}], "series": {"season": 1, "episode": 2, "next": True}})
+    assert got["series"] == {"season": 1, "episode": 2, "prev": False, "next": True, "season_next": False}
+    lua = (HOST / "media-menu.lua").read_text()
+    assert 'mp.set_property_native("user-data/media-ask", {n = ask_n, ask = kind})' in lua
+    assert all(f'ask("{k}")' in lua for k in media_ctl.ASKS) and set(media_ctl.ASKS) == set(me.STEPS)

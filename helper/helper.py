@@ -1257,6 +1257,9 @@ def player_menu(v):
         out["voice"] = v["voice"]
     if isinstance(v.get("sub"), str) and v["sub"]:
         out["sub"] = v["sub"][:60]
+    sr = v.get("series")                  # a series' place: the menu's episode items (ctl.py checks it again)
+    if isinstance(sr, dict) and all(isinstance(sr.get(k), int) and not isinstance(sr.get(k), bool) for k in ("season", "episode")):
+        out["series"] = {"season": sr["season"], "episode": sr["episode"], **{k: sr.get(k) is True for k in ("prev", "next", "season_next")}}
     for x in v["voices"]:
         urls = x.get("urls") if isinstance(x, dict) else None
         if not isinstance(urls, dict) or not 0 < len(urls) <= MENU_QUALITIES or not all(

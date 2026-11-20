@@ -41,7 +41,8 @@ FILES = ("media-menu.lua", "media-proxy.py", "yashome-media.service", "yashome-m
 PROXY_PORT = 8767
 # the menu's words (media-menu.lua keys) in English; labels.json carries them in the house's language
 LABELS = {"voice": "Voice", "sound": "Sound", "quality": "Quality", "subs": "Subtitles", "off": "off", "subs_off": "Off",
-          "auto": "Auto", "pause": "Pause", "resume": "Resume", "close": "Close", "player": "Player"}
+          "auto": "Auto", "pause": "Pause", "resume": "Resume", "close": "Close", "player": "Player",
+          "prev_ep": "Previous episode", "next_ep": "Next episode", "next_season": "Next season", "starting": "Starting..."}
 
 
 def labels(lang: str | None = None) -> dict:
@@ -80,7 +81,7 @@ ROLE = "media"
 STATE = core.plugin_state("media") / "state.json"
 RECENT_MAX = 30
 TV_WAKE_S = 40
-POLL_S = 10
+POLL_S = 5                         # the films sent are asked this often (an episode asked on the TV starts within it)
 SETTLE_S = 120                     # a film sent that never played by then: not watched any more
 STATE_TTL = 2.0                    # a screen's state is asked again after this
 _cache: dict = {}                  # screen id -> (ts, state | None, error | None)
@@ -253,6 +254,69 @@ def _key(f: dict) -> tuple:
     return (f.get("source"), f.get("id"))
 
 
+# ---- series: the previous / next episode, the next season - by hand (the cards, the TV's menu) and by itself at the end ----
+STEPS = ("next", "prev", "season")
+NEXT_AT = 0.9                         # an episode seen this far (the credits): the next one starts by itself
+
+
+def episodes(f: dict) -> list:
+    """[(season, episode)] of the translation f watches, in order (the source's info); [] for a film."""
+    if f.get("season") is None or f.get("episode") is None:
+        return []
+    try:
+        info = sources_mod().call(f["source"], "info", f["id"], f.get("translation")) or {}
+    except Exception:                 # noqa: BLE001 - a source away: no episode items this time
+        return []
+    n = lambda x: isinstance(x, dict) and str(x.get("n")).lstrip("-").isdigit()   # noqa: E731
+    return sorted({(int(s["n"]), int(e["n"])) for s in info.get("seasons") or [] if n(s) for e in s.get("episodes") or [] if n(e)})
+
+
+def step_of(order: list, cur: tuple, step: str):
+    """The episode a step goes to: next, prev (the one before), season (the next season's first); None: there is none."""
+    if step == "next":
+        return next((x for x in order if x > cur), None)
+    if step == "prev":
+        return next((x for x in reversed(order) if x < cur), None)
+    return next((x for x in order if x[0] > cur[0]), None) if step == "season" else None
+
+
+def _series(f: dict) -> dict | None:
+    order = episodes(f)
+    if not order:
+        return None
+    cur = (int(f["season"]), int(f["episode"]))
+    return {"season": cur[0], "episode": cur[1], "prev": step_of(order, cur, "prev") is not None,
+            "next": step_of(order, cur, "next") is not None, "season_next": step_of(order, cur, "season") is not None}
+
+
+async def episode_step(sid: str, step: str, f: dict | None = None) -> dict:
+    """The previous / next episode or the next season's first on a screen (what it watches now, or film f); 409 when
+    there is none or it watches no series."""
+    s = await asyncio.to_thread(_screen, sid)
+    if f is None:
+        with _lock:
+            f = dict(_st["now"].get(s["id"]) or {})
+    if f.get("season") is None or f.get("episode") is None:
+        raise HTTPException(409, "this screen plays no series now")
+    to = step_of(await asyncio.to_thread(episodes, f), (int(f["season"]), int(f["episode"])), step)
+    if to is None:
+        raise HTTPException(409, {"next": "that was the last episode", "prev": "that was the first episode",
+                                  "season": "that was the last season"}[step])
+    f = {k: f.get(k) for k in ("source", "id", "translation", "translation_name", "quality", "title", "poster", "sub")}
+    return await _launch(s, dict(f, season=to[0], episode=to[1]), None)
+
+
+class EpisodeBody(core.Body):
+    step: str = Field("next", pattern="^(next|prev|season)$")
+
+
+@core.use_route
+@core.app.post("/api/media/{sid}/episode")
+async def api_episode(sid: str, body: EpisodeBody):
+    """A series on a screen: step next (the next episode), prev (the one before) or season (the next season's first)."""
+    return await episode_step(sid, body.step)
+
+
 def _play_cmd(f: dict, start) -> dict:
     """The source's stream of film f as ctl.py's play: url, title, headers, subtitles, start, proxy, menu."""
     src = sources_mod()
@@ -283,6 +347,9 @@ def _play_cmd(f: dict, start) -> dict:
             hit = next((x for x in v.get("subs") or [] if f["sub"] in (x.get("lang"), x.get("title"))), None)
             if hit:
                 cmd["menu"]["sub"] = str(hit.get("title") or "")[:60]
+        sr = _series(f)               # a series: the TV's menu offers the previous / next episode, the next season
+        if sr:
+            cmd["menu"]["series"] = sr
     return cmd
 
 
@@ -344,8 +411,15 @@ async def _launch(s: dict, f: dict, start) -> dict:
         if f.get("translation_name") or f.get("quality"):
             _st["prefs"][f["source"]] = {"translation_name": f.get("translation_name") or "", "quality": f.get("quality") or ""}
         _st["recent"] = [dict(f, pos=start or 0, ts=time.time())] + [x for x in _st["recent"] if _key(x) != _key(f)][:RECENT_MAX - 1]
-        _st["now"][s["id"]] = dict(f, playing=False, sent=time.time(), duration=duration)
+        _st["now"][s["id"]] = dict(f, playing=False, sent=time.time(), duration=duration,
+                                   ask_n=((st or {}).get("ask") or {}).get("n", 0))   # an ask of the TV's menu counts after this
         _save_state()
+    pl = core.use("player")            # the plug-in player (when on) keeps what its Media players watch: Films, Continue
+    if pl is not None and hasattr(pl, "_launched"):
+        try:
+            pl._launched(s["id"], dict(f), start, duration)
+        except Exception as e:         # noqa: BLE001 - another plug-in's bookkeeping never stops a film
+            core.log.warning(f"[media] the player's bookkeeping: {e}")
     core.log.info(f"[media] {s['name']}: {cmd['title']} ({f['source']})")
     return {"screen": s["id"], "screen_name": s["name"], "title": cmd["title"], "translation_name": f.get("translation_name"),
             "quality": f.get("quality"), "start": start or 0, "tv_note": note, "state": st, "duration": duration}
@@ -440,12 +514,14 @@ def api_list():
     return {"screens": out, "recent": recent}
 
 
-def _poll_once() -> None:
-    """Where each film the house sent is: the place for Continue; a screen gone idle is free again."""
+def _poll_once() -> list:
+    """Where each film the house sent is: the place for Continue; a screen gone idle is free again. What to do next:
+    [(screen id, step, film)] - an episode asked on the TV's menu, or the next one of a series seen to its end."""
+    todo = []
     with _lock:
         busy = list(_st["now"])
     if not busy:
-        return
+        return todo
     ss = {s["id"]: s for s in screens()}
     for sid in busy:
         s = ss.get(sid)
@@ -459,9 +535,14 @@ def _poll_once() -> None:
             f = _st["now"].get(sid)
             if not f:
                 continue
+            ask = st.get("ask") if isinstance(st.get("ask"), dict) else None
+            if ask and isinstance(ask.get("n"), int) and ask["n"] > int(f.get("ask_n") or 0) and ask.get("ask") in STEPS:
+                f["ask_n"] = ask["n"]
+                todo.append((sid, ask["ask"], dict(f)))
             if not st.get("idle") and st.get("pos") is not None:
                 first = not f.get("playing")
                 f["playing"] = True
+                f["pos"], f["duration"] = st["pos"], st.get("duration") or f.get("duration")
                 rec = next((x for x in _st["recent"] if _key(x) == _key(f)), None)
                 if rec is not None:
                     rec.update(pos=st["pos"], duration=st.get("duration"), ts=time.time())
@@ -469,15 +550,28 @@ def _poll_once() -> None:
             elif st.get("idle") and (f.get("playing") or time.time() - float(f.get("sent") or 0) > SETTLE_S):
                 _st["now"].pop(sid, None)         # it ended, or it never started: the screen is free again
                 _save_state()
+                d, pos = float(f.get("duration") or 0), float(f.get("pos") or 0)
+                if f.get("playing") and f.get("season") is not None and d and pos >= d * NEXT_AT:
+                    todo.append((sid, "next", dict(f)))     # an episode seen to its end: the next one by itself
+    return todo
 
 
 async def _loop():
     while True:
         await asyncio.sleep(POLL_S)
         try:
-            await asyncio.to_thread(_poll_once)
+            todo = await asyncio.to_thread(_poll_once)
         except Exception as e:  # noqa: BLE001 - a computer away: next time
             core.log.warning(f"[media] {getattr(e, 'detail', e)}")
+            continue
+        for sid, step, f in todo:
+            try:
+                out = await episode_step(sid, step, f)
+                core.log.info(f"[media] {sid}: {step} -> {out.get('title')}")
+            except HTTPException as e:
+                core.log.info(f"[media] {sid}: {step}: {e.detail}")       # the last episode: the screen stays free
+            except Exception as e:  # noqa: BLE001
+                core.log.warning(f"[media] {sid}: {step}: {e}")
 
 
 core.STARTUP_TASKS.append(_loop)

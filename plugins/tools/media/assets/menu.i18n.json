@@ -10,6 +10,10 @@
     "Pause": "Пауза",
     "Resume": "Продолжить",
     "Close": "Закрыть",
-    "Player": "Плеер"
+    "Player": "Плеер",
+    "Previous episode": "Предыдущая серия",
+    "Next episode": "Следующая серия",
+    "Next season": "Следующий сезон",
+    "Starting...": "Запускаю..."
   }
 }
