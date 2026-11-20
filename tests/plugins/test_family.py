@@ -1586,11 +1586,27 @@ def test_home_is_the_phone_s_own_items_else_the_house_favourites_and_no_favourit
     home = kid["tabs"][0]
     assert home["id"] == "my" and home.get("from") == "favourites" and [x["id"] for x in home["cards"]] == [ctl], home   # its rights still
     assert home["cards"][0]["title"] == "Fav one" and "my" not in home["cards"][0]
+    assert home["cards"][0]["fav"] == {"dev": ctl, "code": ""}                     # the app's edit starts from what Home shows
     assert "fav" not in [t["id"] for t in kid["tabs"]]
     assert c.get("/api/family/me/ui?lang=ru", headers=_phone(PHONE)).json()["tabs"][0]["title"] == "Главная"     # i18n
     assert c.put("/api/family/kid/screen", headers=HOUSE, json={"items": [{"dev": seen, "code": ""}]}).status_code == 200
     home = c.get("/api/family/me/ui", headers=_phone(PHONE)).json()["tabs"][0]
     assert "from" not in home and [x["id"] for x in home["cards"]] == [seen] and home["cards"][0]["my"] == {"dev": seen, "code": ""}
+
+
+def test_the_phone_edits_its_own_home_with_the_options_of_its_rights(phones):
+    """The app's "+" asks GET /api/family/me/screen/options (only what its rights see, even a restricted phone) and saves
+    PUT /api/family/me/screen: the same screen the dashboard edits; a device outside its rights is dropped."""
+    c = TestClient(core.app)
+    seen, hidden = phones["seen"], phones["hidden"]
+    r = c.get("/api/family/me/screen/options?lang=ru", headers=_phone(PHONE))
+    assert r.status_code == 200, r.text
+    devs = [d["dev"] for d in r.json()["devices"]]
+    assert seen in devs and hidden not in devs
+    assert c.get("/api/family/me/screen/options").status_code in (401, 403, 404)
+    r = c.put("/api/family/me/screen", headers=_phone(PHONE), json={"items": [{"dev": hidden, "code": ""}, {"dev": seen, "code": ""}]})
+    assert r.status_code == 200 and r.json()["items"] == [{"dev": seen, "code": ""}], r.text
+    assert c.get("/api/family/kid/screen", headers=HOUSE).json()["items"] == [{"dev": seen, "code": ""}]
 
 
 def test_the_phone_s_rooms_are_chosen_in_the_dashboard_and_the_phone_s_own_put_keeps_them(phones, monkeypatch):

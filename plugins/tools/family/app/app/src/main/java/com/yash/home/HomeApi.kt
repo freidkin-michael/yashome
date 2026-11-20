@@ -136,6 +136,17 @@ object HomeApi {
 
     // ---- the house's Media players (plug-in media): its screens, a link played at once, pause / stop ----
     fun media(ctx: Context) = JSONObject(call(req(ctx, "/api/media").build()))
+
+    // ---- the house's routes as JSON, for screens that mirror the dashboard (Films: plug-in player) ----
+    fun getJson(ctx: Context, path: String) = JSONObject(call(req(ctx, path).build()))
+    fun postJson(ctx: Context, path: String, body: JSONObject) = JSONObject(call(req(ctx, path).post(jsonBody(body)).build()))
+    fun delete(ctx: Context, path: String) { call(req(ctx, path).delete().build()) }
+    /** A poster the house fetched for a source (GET /api/player/poster?u=): its bytes, at most 2 MB. */
+    fun bytes(ctx: Context, path: String): ByteArray = http.newCall(req(ctx, path).build()).execute().use { resp ->
+        if (!resp.isSuccessful) throw ApiError(resp.code, "")
+        val b = resp.body?.bytes() ?: ByteArray(0)
+        if (b.size > 2 * 1024 * 1024) throw ApiError(413, "too big") else b
+    }
     fun mediaOpen(ctx: Context, url: String, screen: String?, start: Double?): JSONObject {
         val o = JSONObject().put("url", url)
         if (!screen.isNullOrEmpty()) o.put("screen", screen)

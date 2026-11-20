@@ -43,6 +43,7 @@ class DashboardActivity : AppCompatActivity() {
     private lateinit var statusView: TextView
     private lateinit var navRow: LinearLayout
     private lateinit var list: LinearLayout
+    private lateinit var scroll: ScrollView
     private lateinit var cloudBox: LinearLayout
     private var cloudListener: ValueEventListener? = null
 
@@ -73,19 +74,11 @@ class DashboardActivity : AppCompatActivity() {
         }
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(cloudBox); addView(list) }
         root.addView(statusView)
-        root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        scroll = ScrollView(this).apply { addView(content) }
+        root.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         root.addView(navRow, LinearLayout.LayoutParams(MATCH_PARENT, dp(58)))
         setContentView(root)
-        supportActionBar?.apply {
-            setDisplayShowTitleEnabled(false)
-            setDisplayShowCustomEnabled(true)
-            customView = android.widget.ImageView(this@DashboardActivity).apply {
-                setImageResource(R.drawable.yash_wordmark_header)
-                adjustViewBounds = true
-                contentDescription = getString(R.string.app_name)
-                layoutParams = androidx.appcompat.app.ActionBar.LayoutParams(WRAP_CONTENT, dp(36))
-            }
-        }
+        Header.apply(this) { home() }                  // the wordmark: Home, rooms closed, at the top
         Perms.firstRun(this)
         Perms.askLocationOnce(this)
         Perms.askBackgroundOnce(this)
@@ -127,7 +120,7 @@ class DashboardActivity : AppCompatActivity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 5, 0, R.string.ask_title).setIcon(android.R.drawable.ic_btn_speak_now).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 4, 0, R.string.mouse_title).setIcon(R.drawable.ic_mouse).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        menu.add(0, 6, 0, R.string.media_title).setIcon(R.drawable.tm_playpause).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        menu.add(0, 6, 0, R.string.media_title).setIcon(R.drawable.tm_playpause).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)   // beside Touchmouse, never in the menu
         menu.add(0, 2, 1, R.string.settings)
         return true
     }
@@ -276,6 +269,14 @@ class DashboardActivity : AppCompatActivity() {
         render()
     }
 
+    /** The app's main screen: Home, no room open, scrolled to the top (the wordmark, and a screen's wordmark back here). */
+    private fun home() { room = null; go("my"); scroll.post { scroll.scrollTo(0, 0) } }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(Header.EXTRA_HOME, false) && ::scroll.isInitialized) home()
+    }
+
     private fun openRoom(id: String?) { room = id; getPreferences(MODE_PRIVATE).edit().putString("room", room).apply(); render() }
 
     private fun render() {
@@ -293,7 +294,12 @@ class DashboardActivity : AppCompatActivity() {
             "my" -> {
                 val t = tab("my"); val cards = cardsOf(t)
                 if (t?.optString("from") == "favourites" && cards.isNotEmpty()) list.addView(note(getString(R.string.home_from_favourites)))
-                if (cards.isEmpty()) list.addView(note(getString(R.string.home_empty))) else grid(cards)
+                if (cards.isEmpty()) list.addView(note(getString(R.string.home_empty))) else grid(cards, editable = true)
+                list.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                    text = getString(R.string.home_add); isAllCaps = false; setTextColor(getColor(R.color.brand_primary))
+                    setOnClickListener { addToHome() }
+                })
+                if (cards.isNotEmpty()) list.addView(note(getString(R.string.home_edit_hint)))
             }
             "rooms" -> if (room == null) roomGrid() else {
                 val t = tab(room!!)
@@ -371,11 +377,11 @@ class DashboardActivity : AppCompatActivity() {
 
     private fun items(c: JSONObject): List<JSONObject> = c.optJSONArray("items")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
 
-    private fun grid(cards: List<JSONObject>, into: LinearLayout = list) {
+    private fun grid(cards: List<JSONObject>, into: LinearLayout = list, editable: Boolean = false) {
         cards.chunked(2).forEach { pair ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            pair.forEach { row.addView(tileView(it), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }) }
-            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+            pair.forEach { row.addView(tileView(it).apply { if (editable) setOnLongClickListener { _ -> editTile(it); true } }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }) }
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
             into.addView(row)
         }
     }
@@ -430,6 +436,102 @@ class DashboardActivity : AppCompatActivity() {
             }
         }
         return box
+    }
+
+    // ---- Home edited on the phone: the same screen the dashboard edits (Family -> phone -> Screen), PUT /api/family/me/screen ----
+    private fun pick(o: JSONObject?) = o?.let { JSONObject().put("dev", it.optString("dev")).put("code", it.optString("code")) }
+
+    /** What Home shows now as {dev, code}: its own items, or the house favourites it shows until it has some. */
+    private fun homeItems(): MutableList<JSONObject> = cardsOf(tab("my")).mapNotNull { pick(it.optJSONObject("my") ?: it.optJSONObject("fav")) }.toMutableList()
+
+    private fun same(a: JSONObject, b: JSONObject) = a.optString("dev") == b.optString("dev") && a.optString("code") == b.optString("code")
+
+    private fun saveHome(items: List<JSONObject>) {
+        android.widget.Toast.makeText(this, R.string.home_saving, android.widget.Toast.LENGTH_SHORT).show()
+        io.execute {
+            try {
+                HomeApi.putScreen(this, JSONArray(items))
+                val scr = HomeApi.ui(this, lang())
+                main.post { screen = scr; render() }
+            } catch (e: Exception) {
+                main.post { android.widget.Toast.makeText(this, HomeApi.why(e), android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    /** A long press on a Home tile: earlier, later, first, last, or off Home. */
+    private fun editTile(c: JSONObject) {
+        val me = pick(c.optJSONObject("my") ?: c.optJSONObject("fav")) ?: return
+        val items = homeItems()
+        val i = items.indexOfFirst { same(it, me) }
+        if (i < 0) return
+        val acts = listOf(R.string.home_earlier, R.string.home_later, R.string.home_first, R.string.home_last, R.string.home_remove)
+        AlertDialog.Builder(this).setTitle(c.optString("title"))
+            .setItems(acts.map { getString(it) }.toTypedArray()) { _, w ->
+                val x = items.removeAt(i)
+                when (w) {
+                    0 -> items.add((i - 1).coerceAtLeast(0), x)
+                    1 -> items.add((i + 1).coerceAtMost(items.size), x)
+                    2 -> items.add(0, x)
+                    3 -> items.add(x)
+                    else -> {}
+                }
+                saveHome(items)
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    /** "+": a device this phone may see (searched by name or room), whole or one of its items, at the end of Home. */
+    private fun addToHome() {
+        io.execute {
+            try {
+                val o = HomeApi.getJson(this, "/api/family/me/screen/options?lang=" + java.net.URLEncoder.encode(lang(), "UTF-8"))
+                val a = o.optJSONArray("devices") ?: JSONArray()
+                val devs = (0 until a.length()).map { a.getJSONObject(it) }
+                main.post { chooseDevice(devs) }
+            } catch (e: Exception) {
+                main.post { android.widget.Toast.makeText(this, HomeApi.why(e), android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun chooseDevice(devs: List<JSONObject>) {
+        val label = { d: JSONObject -> d.optString("name") + d.optString("room").let { if (it.isEmpty()) "" else " \u00b7 $it" } }
+        var shown = devs
+        val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, devs.map(label).toMutableList())
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(4), dp(16), 0) }
+        val listView = android.widget.ListView(this).apply { this.adapter = adapter }
+        lateinit var dlg: AlertDialog
+        box.addView(EditText(this).apply {
+            hint = getString(R.string.search_hint); isSingleLine = true
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val q = s?.toString()?.trim()?.lowercase() ?: ""
+                    shown = devs.filter { q.isEmpty() || label(it).lowercase().contains(q) }
+                    adapter.clear(); adapter.addAll(shown.map(label))
+                }
+            })
+        })
+        box.addView(listView, LinearLayout.LayoutParams(MATCH_PARENT, dp(380)))
+        listView.setOnItemClickListener { _, _, pos, _ -> dlg.dismiss(); chooseItem(shown[pos]) }
+        dlg = AlertDialog.Builder(this).setTitle(R.string.home_add).setView(box).setNegativeButton(android.R.string.cancel, null).create()
+        dlg.show()
+    }
+
+    private fun chooseItem(d: JSONObject) {
+        val a = d.optJSONArray("items") ?: JSONArray()
+        val choices = listOf("" to getString(R.string.home_whole)) + (0 until a.length()).map { a.getJSONObject(it) }.map { it.optString("code") to it.optString("label") }
+        fun add(code: String) {
+            val items = homeItems()
+            val x = JSONObject().put("dev", d.optString("dev")).put("code", code)
+            if (items.any { same(it, x) }) { android.widget.Toast.makeText(this, R.string.home_already, android.widget.Toast.LENGTH_SHORT).show(); return }
+            items.add(x); saveHome(items)
+        }
+        if (choices.size == 1) { add(""); return }
+        AlertDialog.Builder(this).setTitle(d.optString("name"))
+            .setItems(choices.map { it.second }.toTypedArray()) { _, w -> add(choices[w].first) }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     /** The whole card of a tile: every item, live, in a sheet over the screen. */

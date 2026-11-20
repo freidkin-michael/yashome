@@ -82,6 +82,7 @@ class SetupActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Header.apply(this, getString(R.string.settings))
         setContentView(R.layout.activity_setup)
         statusView = findViewById(R.id.status)
         eventsView = findViewById(R.id.events)

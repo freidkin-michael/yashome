@@ -53,7 +53,7 @@ core.app.add_api_route("/plugins/family/yash.apk", family_apk, methods=["GET", "
 core.open_route(family_apk)
 
 
-_OPEN_FOR_RESTRICTED = {("GET", "/api/health"), ("GET", "/api/family/me"), ("GET", "/api/family/me/ui"), ("GET", "/api/family/me/app"), ("PUT", "/api/family/me/screen"),
+_OPEN_FOR_RESTRICTED = {("GET", "/api/health"), ("GET", "/api/family/me"), ("GET", "/api/family/me/ui"), ("GET", "/api/family/me/app"), ("PUT", "/api/family/me/screen"), ("GET", "/api/family/me/screen/options"),
                         ("PUT", "/api/family/me/widgets"), ("GET", "/api/family/me/pull"), ("POST", "/api/family/me/report"),
                         ("POST", "/api/family/me/log"), ("GET", "/api/family/me/beacons"), ("POST", "/api/family/me/near")}
 _FILTERED = {"/api/devices", "/api/rooms", "/api/favorites", "/api/tab_order", "/api/tile_sizes", "/api/rooms/locked"}

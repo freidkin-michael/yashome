@@ -54,6 +54,7 @@ class AskActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = getString(R.string.ask_title)
+        Header.apply(this, title.toString())
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(12)) }
         log = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
         scroll = ScrollView(this).apply { addView(log, MATCH_PARENT, WRAP_CONTENT) }

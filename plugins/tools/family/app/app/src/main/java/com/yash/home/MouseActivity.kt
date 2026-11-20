@@ -50,6 +50,7 @@ class MouseActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = getString(R.string.mouse_title)
+        Header.apply(this, title.toString())
         // drawn as the panels' touchmouse widget (panels static/view.html .tmw): the receiver on top, the pad, one row of keys
         val muted = Color.parseColor("#8A93A3")
         fun round(r: Int, c: String) = GradientDrawable().apply { cornerRadius = dp(r).toFloat(); setColor(Color.parseColor(c)) }

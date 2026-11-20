@@ -149,7 +149,8 @@ def screen(rights, my_items: list, lang: str = "", rooms_shown=None) -> dict:
             for i in my_items if isinstance(i, dict) and seen(i.get("dev"))]
     home = {"id": "my", "title": tr("Main screen", lang), "cards": mine}
     if not mine:                                                   # nothing of its own yet: the house favourites
-        home.update(cards=[card(f["device"], [f["code"]] if f.get("code") else None, f.get("alias"))
+        home.update(cards=[{**card(f["device"], [f["code"]] if f.get("code") else None, f.get("alias")),
+                            "fav": {"dev": f["device"], "code": f.get("code") or ""}}     # the app's edit starts from what it shows
                            for f in core.favorites if isinstance(f, dict) and seen(f.get("device"))], **{"from": "favourites"})
     tabs.append(home)
     sec = [x for x in core.DEVICES if seen(x) and _security(core.DEVICES[x])]

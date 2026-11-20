@@ -70,6 +70,15 @@ def family_me_screen(body: ScreenBody, request: Request):
     return _screen_put(uid, body)
 
 
+@core.app.get("/api/family/me/screen/options")
+def family_me_screen_options(request: Request, lang: str = ""):
+    """What this phone may put on its own Home (its rights): the app's "+" (the dashboard's Family -> phone -> Screen has the same)."""
+    uid = _caller(request)
+    if uid is None:
+        raise HTTPException(404, "not a family phone")
+    return _ui.options(_rights(uid), lang or core.house_lang())
+
+
 @core.app.get("/api/family/{uid}/screen")
 async def family_screen_get(uid: str, request: Request):
     if _caller(request) not in (None, uid):
