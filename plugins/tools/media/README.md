@@ -61,7 +61,10 @@ instead of mpv's next file and pause.
 `GET /p/<headers>/<scheme>/<host>/<path>`: `<headers>` is base64url JSON `{name: value}` (a site's Referer, Origin) sent
 with every request of that stream. Playlists are rewritten so that every address in them comes here too. Some streaming
 sites' servers drop connections or hang and redirect each request to another one: the proxy retries with short timeouts
-(each try a fresh redirect), remembers the server that answered and fetches a playlist's next segments ahead. ctl.py
+(each try a fresh redirect; connect + TLS given 2 s: a film CDN leaves about half its new connections hanging 15-20 s),
+hedges (a fetch with no answer in 6 s gets a second one beside it, the first good answer wins), remembers the server that
+answered and fetches a playlist's next 30 segments ahead (3 min of film, 6 at a time, cache 600 MB); mpv itself reads
+600 s / 1500 MiB ahead (ctl.py READAHEAD) and goes on after a stall only with 5 s ready. ctl.py
 `play {proxy: true}` sends the address and the subtitle files through it (a source says so with `"proxy": true`, plug-in
 player README: such a film plays only on a Media player).
 

@@ -107,8 +107,12 @@ def _drop(dev_id: str):
 async def _connect(t: dict):
     """One paired TV connected; its pushes go into the status cache. Raises the package's CannotConnect / InvalidAuth."""
     dev_id = t["id"]
-    c = atv.remote(t["host"], str(CERT), str(KEY))
-    await asyncio.wait_for(c.async_connect(), 10)
+
+    async def connect(h):                             # its address, else its spare Wi-Fi one (the one that answered last first)
+        one = atv.remote(h, str(CERT), str(KEY))
+        await asyncio.wait_for(one.async_connect(), 10)
+        return one
+    c = await tvbase.first_async(TRANSPORT, t, connect)
     c.add_is_on_updated_callback(lambda on: _store(dev_id, power=bool(on)))
     c.add_volume_info_updated_callback(lambda info: _store(dev_id, **_volume_vals(info)))
     c.add_is_available_updated_callback(lambda ok: ok or _store(dev_id, power=False))
@@ -164,9 +168,10 @@ async def _control(cfg: dict, code: str, val):
     val = _value(t, code, val)
     c = _conns.get(t["id"])
     if code == "power" and val and c is None:
-        if not _MAC.fullmatch(t.get("mac") or ""):
+        if not tvbase.macs(t):
             raise HTTPException(409, f"{name}: not connected and no MAC for Wake-on-LAN (is it paired and on the network?)")
-        await asyncio.to_thread(core.wake_on_lan, t["mac"])
+        for m in tvbase.macs(t):                      # its cable MAC and its Wi-Fi one
+            await asyncio.to_thread(core.wake_on_lan, m)
         core.log.info(f"[control] {name}/power=True via androidtv (Wake-on-LAN)")
         return
     if c is None:
@@ -227,6 +232,8 @@ class TvBody(core.Body):
     name: str = Field(min_length=1, max_length=60)
     host: str = Field(max_length=100)
     mac: str = Field("", max_length=17)
+    wifi_host: str = Field("", max_length=64)       # a spare way in over Wi-Fi: used when its address does not answer
+    wifi_mac: str = Field("", max_length=17)        # ... and woken too
     inputs: dict = {}
     apps: dict = {}
 
@@ -289,11 +296,12 @@ def androidtv_put(dev_id: str, body: TvBody, request: Request):
         if not old:
             raise HTTPException(404, "no such TV")
         name = core.check_name(body.name.strip(), "device", [d.get("name") for k, d in list(core.DEVICES.items()) if k != dev_id])
-        rec = {"id": dev_id, "name": name, "host": host, "mac": mac, "inputs": body.inputs, "apps": body.apps}
+        rec = {"id": dev_id, "name": name, "host": host, "mac": mac, **tvbase.spare(body.wifi_host, body.wifi_mac),
+               "inputs": body.inputs, "apps": body.apps}
         TVS[TVS.index(old)] = rec
         core.save_settings()
         _sync()
-        if old.get("host") != host:
+        if (old.get("host"), old.get("wifi_host")) != (host, rec.get("wifi_host")):
             _drop(dev_id)                            # the keeper connects to the new address
     if old.get("name") != name:
         core.set_device_name(dev_id, name)
@@ -332,7 +340,7 @@ async def androidtv_pair_start(dev_id: str, request: Request):
         old.disconnect()
     try:
         await _ensure_cert()
-        c = atv.remote(t["host"], str(CERT), str(KEY))
+        c = atv.remote(tvbase.host(TRANSPORT, t), str(CERT), str(KEY))
         await asyncio.wait_for(c.async_start_pairing(), 10)
     except (atv.CannotConnect, atv.ConnectionClosed, OSError, asyncio.TimeoutError) as e:
         raise HTTPException(503, f"The TV does not answer: switch it on, then press Pairing again ({type(e).__name__})")
@@ -382,6 +390,6 @@ def _merged(old: str, new: str):
 
 core.SETTINGS_SECTIONS["androidtv_tvs"] = lambda: TVS
 _own_name = core.own_names(lambda: TVS, lambda _t, did: _tv(did), lambda _t: core.save_settings(), _lock)   # one name: the TV's entry
-tvbase.wire(TRANSPORT, _apply, _control, _health, lambda: {t.get("host"): t.get("name") or t["id"] for t in TVS}, _merged)
+tvbase.wire(TRANSPORT, _apply, _control, _health, lambda: {h: t.get("name") or t["id"] for t in TVS for h in (t.get("host"), t.get("wifi_host")) if h}, _merged)
 core.STARTUP_TASKS.append(_keeper)
 _sync()

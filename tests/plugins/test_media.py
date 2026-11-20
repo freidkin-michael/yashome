@@ -10,6 +10,9 @@ import sys
 import tarfile
 from pathlib import Path
 
+import threading
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -198,6 +201,30 @@ def test_the_proxy_retries_remembers_the_server_and_fetches_the_next_segments_ah
     fake.fail = 99
     with pytest.raises(OSError):
         p2.get(f"/p/{h}/https/host.example.com/m/seg-7.ts")
+
+
+def test_a_fetch_with_no_answer_gets_a_second_one_beside_it_and_the_first_good_answer_wins(monkeypatch):
+    """The film CDN leaves some new connections hanging (20.11): after HEDGE_S a second fetch runs; both failing is an error."""
+    monkeypatch.setattr(proxy, "HEDGE_S", 0.2)
+    monkeypatch.setattr(proxy.time, "sleep", lambda s: None)
+    up = proxy.Upstream(sessions=2)
+    calls, release = [], threading.Event()
+
+    def get(url, headers):
+        calls.append(url)
+        if len(calls) == 1:
+            release.wait(5)                                   # the hanging one
+            return 200, "video/mp2t", b"late", url
+        return 200, "video/mp2t", b"fast", url
+
+    monkeypatch.setattr(up, "_get", get)
+    t = time.monotonic()
+    assert up.fetch("https://cdn.example.com/s.ts", {})[2] == b"fast" and time.monotonic() - t < 2 and len(calls) == 2
+    release.set()
+    monkeypatch.setattr(up, "_get", lambda url, h: (_ for _ in ()).throw(OSError("timed out")))
+    with pytest.raises(OSError):
+        up.fetch("https://cdn.example.com/s.ts", {})
+    assert proxy.AHEAD * 6 >= 180 and proxy.CONNECT_S <= 2                     # 3 min of film ahead, a hanging connect let go
 
 
 @pytest.fixture
@@ -513,7 +540,7 @@ def test_the_proxy_keeps_its_cache_within_a_size_and_closes_a_session_that_faile
 def test_the_media_players_buffer_reads_far_ahead_and_the_source_length_shows_at_once(media_ctl, handler):
     m = Mpv()
     media_ctl.run({"cmd": "play", "url": "https://cdn.example.com/a.m3u8"}, m)
-    assert ["set_property", "demuxer-readahead-secs", 300] in m.log and ["set_property", "cache-pause-wait", 5] in m.log
+    assert ["set_property", "demuxer-readahead-secs", 600] in m.log and ["set_property", "demuxer-max-bytes", "1500MiB"] in m.log and ["set_property", "cache-pause-wait", 5] in m.log
     plain = load(REPO / "plugins/tools/player/host/ctl.py", "plain_ctl3")
     m2 = Mpv()
     plain.run({"cmd": "play", "url": "https://cdn.example.com/a.m3u8"}, m2)

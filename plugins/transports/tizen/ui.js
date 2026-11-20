@@ -25,6 +25,8 @@
       <details style="margin-top:10px"><summary>${esc(i18n('Advanced'))}</summary>
         <div class="row"><span class="rlabel">${esc(i18n('Address'))}<br><span class="bindcaption">${esc(i18n('Its IP on the home network: keep it fixed in the router'))}</span></span><input class="askin" data-tf="host" value="${esc(t.host)}"></div>
         <div class="row"><span class="rlabel">MAC<br><span class="bindcaption">${esc(i18n('For power-on (Wake-on-LAN); the house reads it from the TV when it pairs'))}</span></span><input class="askin" data-tf="mac" value="${esc(t.mac)}"></div>
+        <div class="row"><span class="rlabel">${esc(i18n('Wi-Fi address'))}<br><span class="bindcaption">${esc(i18n('Spare, over Wi-Fi: used while the address above does not answer; reserve it in the router'))}</span></span><input class="askin" data-tf="wifi_host" value="${esc(t.wifi_host || '')}"></div>
+        <div class="row"><span class="rlabel">${esc(i18n('Wi-Fi MAC'))}<br><span class="bindcaption">${esc(i18n('Its Wi-Fi MAC: woken with every power-on too'))}</span></span><input class="askin" data-tf="wifi_mac" value="${esc(t.wifi_mac || '')}"></div>
         <div class="row"><span class="rlabel">${esc(i18n('IR on key'))}<br><span class="bindcaption">${esc(i18n('A separate "on" key of its IR remote: pressed with every power-on'))}</span></span>
           <select class="askin" data-tf="ir"><option value="">${esc(i18n('none'))}</option>${irChoices().map(o => `<option value="${esc(o.v)}"${o.v === cur ? ' selected' : ''}>${esc(o.t)}</option>`).join('')}</select></div>
         <div class="row"><span class="rlabel">${esc(i18n('After a switch-off, s'))}<br><span class="bindcaption">${esc(i18n('The TV counts as off this long after the house switched it off'))}</span></span>
@@ -52,7 +54,7 @@
       INPUTS.forEach(([k, def]) => { if(into.querySelector(`[data-in="${k}"]`).checked) inputs[into.querySelector(`[data-in-name="${k}"]`).value.trim() || def] = k; });
       const apps = {};
       into.querySelectorAll('[data-app]').forEach(c => { if(c.checked) apps[c.dataset.appName] = c.dataset.app; });
-      const body = {id: t.id || slug('samsung_' + name + '_' + (f('host').value.trim().split('.').pop() || '')), name, host: f('host').value.trim(), mac: f('mac').value.trim(),
+      const body = {id: t.id || slug('samsung_' + name + '_' + (f('host').value.trim().split('.').pop() || '')), name, host: f('host').value.trim(), mac: f('mac').value.trim(), wifi_host: f('wifi_host').value.trim(), wifi_mac: f('wifi_mac').value.trim(),
                     inputs, apps, ir_on: dev ? {device: dev, code} : null, hold_off_s: +f('hold').value || 0, hold_confirm_s: +f('confirm').value || 0};
       if(!body.host){ say(i18n('The address is under Advanced')); return; }
       try { await Home.api('/api/tizen/tvs/' + encodeURIComponent(body.id), {method: 'PUT', headers: J, body: JSON.stringify(body)}); reload(); }

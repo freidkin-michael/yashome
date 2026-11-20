@@ -564,3 +564,32 @@ def test_five_presses_share_one_channel_and_a_power_off_closes_it(fake, monkeypa
         await asyncio.sleep(0.2)
         assert fake.wait_keys(6)[-1] == "KEY_POWER" and me.tvbase._sessions == {}
     asyncio.run(go())
+
+
+def test_a_tv_whose_cable_is_broken_is_reached_and_woken_over_its_spare_wi_fi(wake, monkeypatch):
+    """20.11, the bedroom Samsung lost its Ethernet port: its Wi-Fi address answers while the cable one is silent (remembered
+    for every command after), a power-on wakes both MACs and still presses the IR on key (standby Wi-Fi may sleep)."""
+    monkeypatch.setattr(me.tvbase, "_live", {})
+    c = TestClient(core.app)
+    assert _add(c, wifi_host="127.0.0.1", wifi_mac="nope").status_code == 400
+    r = _add(c, host="127.0.0.2", wifi_host="127.0.0.1", wifi_mac="AA:BB:CC:DD:EE:FF")
+    assert r.status_code == 200, r.text
+    t = me._tv("tv_t")
+    assert (t["wifi_host"], t["wifi_mac"]) == ("127.0.0.1", "aa:bb:cc:dd:ee:ff")
+    me._tokens["tv_t"] = TOKEN
+    me._tv("tv_t")["ir_on"] = {"device": "ir_tv", "code": "ir_power_on"}
+    asyncio.run(me._poll_one(me._tv("tv_t")))                     # the cable address refuses: Wi-Fi answers
+    assert core.status_copy("tv_t", {})["values"]["power"] is True
+    assert me.tvbase.host("tizen", me._tv("tv_t")) == "127.0.0.1"
+    assert me.tvbase.addresses("tizen", me._tv("tv_t")) == ["127.0.0.1", "127.0.0.2"]
+    asyncio.run(me._control(core.DEVICES["tv_t"], "key_up", "press"))
+    assert wake.keys[-1] == "KEY_UP"                              # a key over Wi-Fi
+    _off()
+    wake.woke.clear()
+    asyncio.run(me._control(core.DEVICES["tv_t"], "power", True))
+    assert wake.pressed[-1] == ("ir_tv", "ir_power_on", True) and wake.woke == ["00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"]
+    known = {}
+    for f in me.tvbase.KNOWN_HOSTS:
+        known.update(f())
+    assert {"127.0.0.2", "127.0.0.1"} <= set(known)                # Add a TV: both addresses are this TV
+    assert _add(c, host="127.0.0.2").status_code == 200 and "wifi_host" not in me._tv("tv_t")             # cleared when emptied

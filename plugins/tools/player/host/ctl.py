@@ -35,7 +35,7 @@ SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid(
 PROXY_PORT_FILE = os.path.join(_HERE, "proxy.port")      # written by media-install.sh: the media player has a proxy
 VOICES_MAX, QUALITIES_MAX, MENU_SUBS_MAX = 12, 8, 10
 # the Media player's buffer for a film: up to 5 min ahead (800 MiB), resume after a stall with 5 s ready
-READAHEAD = (("demuxer-readahead-secs", 300), ("demuxer-max-bytes", "800MiB"), ("cache-pause-wait", 5))
+READAHEAD = (("demuxer-readahead-secs", 600), ("demuxer-max-bytes", "1500MiB"), ("cache-secs", 600), ("cache-pause-wait", 5))
 TIMEOUT = 5
 URL_RE = re.compile(r"^https?://[^\s\x00-\x1f]{1,2000}$")
 TRACKS_MAX = 40

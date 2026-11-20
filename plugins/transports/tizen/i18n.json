@@ -46,6 +46,10 @@
     "The address is under Advanced": "Адрес - в «Дополнительно»",
     "{0} is unreadable: pairing is off": "{0} не читается: сопряжение отключено",
     "Fix or remove it, then restart": "Исправьте или удалите его, затем перезапустите",
-    "Samsung TVs (2016 and later) over the network: power by Wake-on-LAN, volume, inputs, apps.": "Телевизоры Samsung (с 2016 года) по сети: включение через Wake-on-LAN, громкость, входы, приложения."
+    "Samsung TVs (2016 and later) over the network: power by Wake-on-LAN, volume, inputs, apps.": "Телевизоры Samsung (с 2016 года) по сети: включение через Wake-on-LAN, громкость, входы, приложения.",
+    "Wi-Fi address": "Адрес по Wi-Fi",
+    "Wi-Fi MAC": "MAC по Wi-Fi",
+    "Spare, over Wi-Fi: used while the address above does not answer; reserve it in the router": "Запасной, по Wi-Fi: когда адрес выше не отвечает; закрепите его в роутере",
+    "Its Wi-Fi MAC: woken with every power-on too": "MAC его Wi-Fi: будится при каждом включении тоже"
   }
 }

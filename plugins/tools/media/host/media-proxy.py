@@ -21,12 +21,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urljoin, urlsplit
 
 TRIES = 8
-AHEAD = 8                           # segments fetched ahead (~48 s of film)
-WORKERS = 4                         # ... in parallel
-SESSIONS = 4                        # upstream sessions, shared by every request (a session per thread leaked: 19.11 6 GB)
-CACHE_BYTES = 200 * 1024 * 1024     # segments kept, by size
+AHEAD = 30                          # segments fetched ahead (6 s each: 3 min of film)
+WORKERS = 6                         # ... in parallel
+SESSIONS = 10                       # upstream sessions, shared by every request (a session per thread leaked: 19.11 6 GB)
+CACHE_BYTES = 600 * 1024 * 1024     # segments kept, by size (AHEAD of 1080p is ~150 MB)
+HEDGE_S = 6                         # a fetch not done by then gets a second one beside it; the first to come wins
 BODY_MAX = 64 * 1024 * 1024
-CONNECT_S, READ_S = 4, 10
+CONNECT_S, READ_S = 2, 10           # connect + TLS (20.11: the film CDN leaves half the new connections hanging 15-20 s,
+                                    # a good one takes 0.5 s): give up early and try again
 UA = "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0"
 HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,40}$")
 SEG_LINE = re.compile(r"^[^#\s].*$", re.M)
@@ -136,6 +138,33 @@ class Upstream:
             return e.code, "", b"", url
 
     def fetch(self, url, headers):
+        """_tries, hedged: when the first has no answer in HEDGE_S a second runs beside it; the first good answer is
+        taken (the other ends by itself and is dropped); an error only when both failed."""
+        done = queue.Queue()
+
+        def run():
+            try:
+                done.put((True, self._tries(url, headers)))
+            except Exception as ex:       # noqa: BLE001 - handed to the caller below
+                done.put((False, ex))
+
+        threading.Thread(target=run, daemon=True).start()
+        started, ended, err = 1, 0, None
+        while True:
+            try:
+                ok, res = done.get(timeout=HEDGE_S if started == 1 else None)
+            except queue.Empty:
+                threading.Thread(target=run, daemon=True).start()
+                started += 1
+                continue
+            ended += 1
+            if ok:
+                return res
+            err = res
+            if ended == started:
+                raise err
+
+    def _tries(self, url, headers):
         host = urlsplit(url).netloc
         err = "no answer"
         for i in range(TRIES):

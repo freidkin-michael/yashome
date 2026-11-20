@@ -6,6 +6,7 @@ The core names a device's owner by the calling module: core calls go through the
 import asyncio
 import json
 import os
+import re
 
 from fastapi import HTTPException
 
@@ -15,6 +16,81 @@ from . import KNOWN_HOSTS
 
 ON, OFF = {"on", "true", "1"}, {"off", "false", "0"}
 _parts: dict = {}           # transport -> {TV id: the device it was merged into}
+_live: dict = {}            # (transport, TV id) -> the address that answered last (its cable one or its Wi-Fi one)
+MAC_RE = re.compile(r"[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(\1[0-9A-Fa-f]{2}){4}")
+HOST_RE = re.compile(r"[A-Za-z0-9.-]{1,64}")
+_WAKE_MAC = re.compile(r"[0-9a-f]{2}([:-]?)[0-9a-f]{2}(\1[0-9a-f]{2}){4}")
+
+
+# ---- a TV reachable two ways: its address (a cable) and a spare one over Wi-Fi (wifi_host, wifi_mac) ----
+def spare(wifi_host: str, wifi_mac: str) -> dict:
+    """The spare Wi-Fi way of a TV's settings, checked: {wifi_host?, wifi_mac?} (empty = none), or 400."""
+    h, m = (wifi_host or "").strip(), (wifi_mac or "").strip().lower()
+    if h and not HOST_RE.fullmatch(h):
+        raise HTTPException(400, "wifi_host: an IP address or a host name")
+    if m and not MAC_RE.fullmatch(m):
+        raise HTTPException(400, "wifi_mac: aa:bb:cc:dd:ee:ff")
+    return {k: v for k, v in (("wifi_host", h), ("wifi_mac", m)) if v}
+
+
+def addresses(transport: str, t: dict, main=None) -> list:
+    """Where to look for a TV, the one that answered last first: its address (`main`, else its host), its Wi-Fi one."""
+    out = []
+    for h in (_live.get((transport, t.get("id"))), main or t.get("host"), t.get("wifi_host")):
+        if h and h not in out:
+            out.append(h)
+    return out
+
+
+def host(transport: str, t: dict, main=None):
+    """The address to talk to a TV now: the one that answered last, else its own."""
+    a = addresses(transport, t, main)
+    return a[0] if a else None
+
+
+def answered(transport: str, dev_id: str, h: str):
+    _live[(transport, dev_id)] = h
+
+
+def first(transport: str, t: dict, look, main=None):
+    """look(address) on each address of a TV until one answers (remembered); the last error when none does."""
+    err = None
+    for h in addresses(transport, t, main):
+        try:
+            out = look(h)
+        except Exception as e:                       # noqa: BLE001 - the next address, else this error
+            err = e
+            continue
+        answered(transport, t["id"], h)
+        return out
+    raise err or OSError("no address")
+
+
+async def first_async(transport: str, t: dict, look, main=None):
+    err = None
+    for h in addresses(transport, t, main):
+        try:
+            out = await look(h)
+        except Exception as e:                       # noqa: BLE001
+            err = e
+            continue
+        answered(transport, t["id"], h)
+        return out
+    raise err or OSError("no address")
+
+
+def macs(t: dict) -> list:
+    """Every MAC a power-on wakes: the cable one and the Wi-Fi one (valid ones, once each)."""
+    out = []
+    for m in (t.get("mac"), t.get("wifi_mac")):
+        m = m.strip().lower() if isinstance(m, str) else ""
+        if not _WAKE_MAC.fullmatch(m):              # aa:bb:.., aa-bb-.. or aabb..: one separator all through
+            continue
+        h = re.sub("[:-]", "", m)
+        m = ":".join(h[i:i + 2] for i in range(0, 12, 2))
+        if m not in out:
+            out.append(m)
+    return out
 
 
 # ---- the pairing file {dev_id: token or key} ----

@@ -1,6 +1,6 @@
 """Samsung Tizen TV (2016+) as a dashboard device: the TVs are the settings section tizen_tvs (Settings -> Samsung TV),
-their tokens (one Allow on the TV each) live in plugin-state/tizen/tokens.json. Power on = Wake-on-LAN (core.wake_on_lan),
-then an IR press as the fallback when one is set; everything else over the remote channel, UPnP and the REST API."""
+their tokens (one Allow on the TV each) live in plugin-state/tizen/tokens.json. Power on = Wake-on-LAN (core.wake_on_lan) to its
+MAC and its Wi-Fi MAC, with an IR on key every time when one is set; a TV's spare Wi-Fi address is used while its own is silent; everything else over the remote channel, UPnP and the REST API."""
 import asyncio
 import re
 import threading
@@ -77,12 +77,12 @@ def _sync():
 def _read(t: dict) -> dict:
     """{power, volume?, mute?} from one look; raises nothing."""
     try:
-        v = tv.volume(t["host"])
+        v = tvbase.first(TRANSPORT, t, tv.volume)       # its cable address, else its Wi-Fi one (the one that answered first)
     except Exception:                                # noqa: BLE001  silent = not on now
         return {"power": None}
     out = {"power": True, "volume": v}
     try:
-        out["mute"] = tv.mute(t["host"])
+        out["mute"] = tv.mute(tvbase.host(TRANSPORT, t))
     except Exception:                                # noqa: BLE001
         pass
     return out
@@ -182,13 +182,13 @@ async def _wake(dev_id: str, delay: float):
             return
         start = loop.time()
         mono0 = time.monotonic()
-        await asyncio.to_thread(core.wake_on_lan, t["mac"])
+        await _wol(t)
         for at in WOL_REPEATS:
             await asyncio.sleep(max(0.0, start + at - loop.time()))
             seen = _last_on.get(dev_id, 0) > mono0
             if seen and _seen.get(dev_id, {}).get("misses", 0) >= MISSES_OFF:
                 return                                   # on, then off again: someone switched it off; leave it off
-            await asyncio.to_thread(core.wake_on_lan, t["mac"])         # a WoL to a TV that is on does nothing
+            await _wol(t)                                # a WoL to a TV that is on does nothing
     except asyncio.CancelledError:
         raise
     except Exception as e:                           # noqa: BLE001
@@ -198,10 +198,16 @@ async def _wake(dev_id: str, delay: float):
             _waking.pop(dev_id, None)
 
 
+async def _wol(t: dict):
+    """A magic packet to each MAC of the TV: its cable one and its Wi-Fi one (a TV in standby may listen on either)."""
+    for m in tvbase.macs(t):
+        await asyncio.to_thread(core.wake_on_lan, m)
+
+
 async def _power_on(t: dict, name: str, off_at: float):
     """An IR on key (a discrete on) lights the screen in any state, a lit TV ignores it: it goes with one WoL, every time.
     Without one: the WoL series. KEY_POWER is a toggle and never powers on (in the dark phase after an off it did not always)."""
-    mac_ok = bool(_MAC.fullmatch(t.get("mac") or ""))
+    mac_ok = bool(tvbase.macs(t))
     ir = t.get("ir_on") or {}
     if ir.get("device") and ir.get("code"):
         try:
@@ -211,7 +217,7 @@ async def _power_on(t: dict, name: str, off_at: float):
                 raise HTTPException(e.status_code, f"{name}: the IR on key failed: {e.detail}")
             core.log.warning(f"[tizen] {t['id']}: the IR on key failed ({e.detail}): Wake-on-LAN only")
         if mac_ok:
-            await asyncio.to_thread(core.wake_on_lan, t["mac"])
+            await _wol(t)
         return
     if not mac_ok:
         raise HTTPException(400, f"{name}: power-on needs the TV's MAC (or an IR on key) in its settings")
@@ -235,7 +241,7 @@ async def _control(cfg: dict, code: str, val):
     t = _tv(cfg["id"])
     if not t:
         raise HTTPException(404, "unknown tizen TV")
-    name, host = t.get("name") or t["id"], t["host"]
+    name, host = t.get("name") or t["id"], tvbase.host(TRANSPORT, t)    # the address that answered last (cable or Wi-Fi)
     val = _value(t, code, val)
     on = _power_now(t["id"]) is True
     token = _tokens.get(t["id"])
@@ -288,6 +294,8 @@ class TvBody(core.Body):
     name: str = ""
     host: str
     mac: str = ""
+    wifi_host: str = ""             # a spare way in over Wi-Fi: used when its address does not answer
+    wifi_mac: str = ""              # ... and woken too
     inputs: dict = {}
     apps: dict = {}
     ir_on: Optional[dict] = None
@@ -317,8 +325,8 @@ def _check(b: TvBody) -> dict:
     name = b.name.strip()
     if name:                                         # a device name: checked, never cut
         name = core.check_name(name, "device", [d.get("name") for k, d in list(core.DEVICES.items()) if k != b.id])
-    out = {"id": b.id, "name": name or b.id, "host": b.host, "mac": b.mac.lower(), "inputs": b.inputs, "apps": b.apps,
-           "hold_off_s": b.hold_off_s, "hold_confirm_s": b.hold_confirm_s}
+    out = {"id": b.id, "name": name or b.id, "host": b.host, "mac": b.mac.lower(), **tvbase.spare(b.wifi_host, b.wifi_mac),
+           "inputs": b.inputs, "apps": b.apps, "hold_off_s": b.hold_off_s, "hold_confirm_s": b.hold_confirm_s}
     if ir:
         out["ir_on"] = {"device": ir["device"], "code": ir["code"]}
     return out
@@ -382,7 +390,7 @@ async def tizen_pair(dev_id: str, request: Request):
     if _tokens_broken:
         raise HTTPException(503, f"{TOKENS_PATH.name} is unreadable: fix it (or remove it) and restart first")
     try:
-        token = await tv.pair(t["host"])
+        token = await tv.pair(tvbase.host(TRANSPORT, t))
     except tv.Unauthorized as e:
         raise HTTPException(409, f"The TV did not allow it: press Pairing again and Allow on the TV within 30 s ({e})")
     except (OSError, asyncio.TimeoutError) as e:
@@ -394,7 +402,7 @@ async def tizen_pair(dev_id: str, request: Request):
             _save_tokens()
             if not t.get("mac"):                          # its MAC for Wake-on-LAN: the TV says it, nobody types it
                 try:
-                    t["mac"] = tv.mac(t["host"])
+                    t["mac"] = tv.mac(tvbase.host(TRANSPORT, t))
                     core.save_settings()
                 except (OSError, ValueError):
                     pass
@@ -418,7 +426,7 @@ async def tizen_apps(dev_id: str):
     if not token:
         return {"apps": known, "from_tv": False, "why": "not paired"}
     try:
-        got = await tv.installed_apps(t["host"], token)
+        got = await tv.installed_apps(tvbase.host(TRANSPORT, t), token)
     except tv.Unauthorized:
         return {"apps": known, "from_tv": False, "why": "pair it again"}
     except (OSError, asyncio.TimeoutError, ValueError):
@@ -472,7 +480,7 @@ def _merged(old: str, new: str):
         tvbase.part(_as_me, TRANSPORT, _device(t), new)
 
 
-tvbase.wire(TRANSPORT, _apply, _control, _health, lambda: {t.get("host"): t.get("name") or t["id"] for t in TVS}, _merged)
+tvbase.wire(TRANSPORT, _apply, _control, _health, lambda: {h: t.get("name") or t["id"] for t in TVS for h in (t.get("host"), t.get("wifi_host")) if h}, _merged)
 core.ON_RENAME.append(_on_rename)
 core.MERGE_PLAN.append(_merge_plan)
 core.STARTUP_TASKS.append(_poller)

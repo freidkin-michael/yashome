@@ -42,6 +42,8 @@
         <details style="margin-top:10px"><summary>${esc(i18n('Advanced'))}</summary>
           <div class="row"><span class="rlabel">${esc(i18n('Address'))}<br><span class="bindcaption">${esc(i18n('A fixed one: reserve it in the router'))}</span></span><input class="askin" data-lf="host" value="${esc(t.host)}"></div>
           <div class="row"><span class="rlabel">MAC<br><span class="bindcaption">${esc(i18n('For power-on (Wake-on-LAN)'))}</span></span><input class="askin" data-lf="mac" value="${esc(t.mac)}"></div>
+          <div class="row"><span class="rlabel">${esc(i18n('Wi-Fi address'))}<br><span class="bindcaption">${esc(i18n('Spare, over Wi-Fi: used while the address above does not answer; reserve it in the router'))}</span></span><input class="askin" data-lf="wifi_host" value="${esc(t.wifi_host || '')}"></div>
+          <div class="row"><span class="rlabel">${esc(i18n('Wi-Fi MAC'))}<br><span class="bindcaption">${esc(i18n('Its Wi-Fi MAC: woken with every power-on too'))}</span></span><input class="askin" data-lf="wifi_mac" value="${esc(t.wifi_mac || '')}"></div>
         </details>
         <div class="row" style="justify-content:flex-end"><button class="dlg-btn primary" data-lf="save">${esc(i18n('Save'))}</button></div>`;
       const f = k => fm.querySelector(`[data-lf="${k}"]`);
@@ -52,7 +54,7 @@
           const id = c.dataset.id, nm = fm.querySelector(`[data-nm="${CSS.escape(id)}"]`);
           out[c.dataset.pk][(nm && nm.value.trim()) || c.parentElement.textContent.trim()] = id;
         });
-        const body = {name: t.name, host: f('host').value.trim(), mac: f('mac').value.trim(), inputs: out.inputs, apps: out.apps};
+        const body = {name: t.name, host: f('host').value.trim(), mac: f('mac').value.trim(), wifi_host: f('wifi_host').value.trim(), wifi_mac: f('wifi_mac').value.trim(), inputs: out.inputs, apps: out.apps};
         try { await Home.api('/api/webos/tvs/' + encodeURIComponent(t.id), {method: 'PUT', body: JSON.stringify(body)}); await Home.reloadDevices(); reload(); }
         catch(e){ say(e.message || String(e)); }
       };

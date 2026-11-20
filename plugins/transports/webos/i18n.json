@@ -42,6 +42,10 @@
     "{0}: not paired": "{0}: не сопряжён",
     "Pair it on the TVs page": "Сопрягите его на странице «Телевизоры»",
     "LG TV": "Телевизор LG",
-    "LG webOS TVs over the network: power, volume, inputs, apps.": "Телевизоры LG webOS по сети: питание, громкость, входы, приложения."
+    "LG webOS TVs over the network: power, volume, inputs, apps.": "Телевизоры LG webOS по сети: питание, громкость, входы, приложения.",
+    "Wi-Fi address": "Адрес по Wi-Fi",
+    "Wi-Fi MAC": "MAC по Wi-Fi",
+    "Spare, over Wi-Fi: used while the address above does not answer; reserve it in the router": "Запасной, по Wi-Fi: когда адрес выше не отвечает; закрепите его в роутере",
+    "Its Wi-Fi MAC: woken with every power-on too": "MAC его Wi-Fi: будится при каждом включении тоже"
   }
 }

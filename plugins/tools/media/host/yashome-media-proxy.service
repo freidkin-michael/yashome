@@ -9,7 +9,7 @@ ExecStart=/opt/yashome-media/venv/bin/python /opt/yashome-media/media-proxy.py 8
 Restart=on-failure
 RestartSec=3
 # a guard: should it grow (19.11 a leak took 6 GB and the kernel's OOM killer), only it restarts, not the desktop
-MemoryMax=600M
+MemoryMax=1200M
 # fewer malloc arenas: the memory of its threads goes back to the system
 Environment=MALLOC_ARENA_MAX=2
 

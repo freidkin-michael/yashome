@@ -29,6 +29,10 @@
     "the androidtvremote2 package is missing: {0}": "нет пакета androidtvremote2: {0}",
     "Add them to EXTRA_PIP in .env and run make update": "Добавьте их в EXTRA_PIP в .env и выполните make update",
     "{0}: not paired": "{0}: не сопряжён",
-    "Pair it on the TVs page": "Сопрягите его на странице «Телевизоры»"
+    "Pair it on the TVs page": "Сопрягите его на странице «Телевизоры»",
+    "Wi-Fi address": "Адрес по Wi-Fi",
+    "Wi-Fi MAC": "MAC по Wi-Fi",
+    "Spare, over Wi-Fi: used while the address above does not answer; reserve it in the router": "Запасной, по Wi-Fi: когда адрес выше не отвечает; закрепите его в роутере",
+    "Its Wi-Fi MAC: woken with every power-on too": "MAC его Wi-Fi: будится при каждом включении тоже"
   }
 }

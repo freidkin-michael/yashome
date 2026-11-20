@@ -159,7 +159,8 @@ def test_bad_devices_json_entry_is_skipped(monkeypatch):
 
 
 def test_poll_keeps_changes_made_while_it_waited(ssap, monkeypatch):
-    real = me.webos.status
+    monkeypatch.setitem(core._status_cache, "tv_test", dict(core._status_cache.get("tv_test") or {"online": True, "values": {}, "raw": {}}))
+    real = me.webos.status                                         # (its input is put back after: a later test reads tv_test)
 
     async def slow_status(ip, key):
         core._store_status("tv_test", {"online": True, "values": {"power": True, "input": "HDMI_2"}})
@@ -319,6 +320,10 @@ def test_power_on_needs_a_valid_mac(monkeypatch):
     asyncio.run(me._webos_control({"id": "tvm", "name": "TV", "mac": "00-11-22-33-44-55", "host": "192.0.2.40"}, "power", True))
     asyncio.run(me._webos_control({"id": "tvm", "name": "TV", "mac": " 001122334455\n", "host": "192.0.2.40"}, "power", True))
     assert woke == ["00:11:22:33:44:55"] * 2
+    woke.clear()                                                  # a spare Wi-Fi MAC is woken too
+    asyncio.run(me._webos_control({"id": "tvm", "name": "TV", "mac": "00:11:22:33:44:55", "wifi_mac": "AA:BB:CC:DD:EE:FF",
+                                   "host": "192.0.2.40"}, "power", True))
+    assert woke == ["00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"]
 
 
 def test_a_tv_that_is_off_says_so_at_once_and_power_on_still_goes_out(ssap, monkeypatch):
@@ -363,9 +368,14 @@ def test_the_lg_page_lists_a_tv_and_an_edit_writes_its_entry_and_the_card_lists(
     assert any(t["id"] == tv["id"] for t in c.get("/api/webos/tvs", headers=house).json()["tvs"])
     body = {"name": "Салон TV", "host": "192.0.2.43", "mac": "aa:bb:cc:dd:ee:ff", "inputs": {"PC": "HDMI_1", "PS5": "HDMI_3"}, "apps": {}}   # i18n
     assert c.put(f"/api/webos/tvs/{tv['id']}", headers=house, json={**body, "mac": "nope"}).status_code == 400
+    assert c.put(f"/api/webos/tvs/{tv['id']}", headers=house, json={**body, "wifi_mac": "nope"}).status_code == 400
     try:
         got = c.put(f"/api/webos/tvs/{tv['id']}", headers=house, json=body).json()["tv"]
         assert got["inputs"] == {"PC": "HDMI_1", "PS5": "HDMI_3"} and got["host"] == "192.0.2.43" and got["mac"] == "aa:bb:cc:dd:ee:ff"
+        got = c.put(f"/api/webos/tvs/{tv['id']}", headers=house, json={**body, "wifi_host": "192.0.2.44", "wifi_mac": "00:11:22:33:44:55"}).json()["tv"]
+        assert (got["wifi_host"], got["wifi_mac"]) == ("192.0.2.44", "00:11:22:33:44:55")             # its spare way in over Wi-Fi
+        got = c.put(f"/api/webos/tvs/{tv['id']}", headers=house, json=body).json()["tv"]
+        assert got["wifi_host"] == "" and "wifi_host" not in json.loads(path.read_text())[0]          # emptied: gone
         saved = json.loads(path.read_text())[0]
         assert saved["name"] == "Салон TV" and {x["code"]: x.get("range") for x in saved["controls"]}.get("input", ["PC", "PS5"]) == ["PC", "PS5"]   # i18n
         assert all(x["range"] == ["PC", "PS5"] for x in core.DEVICES[tv["id"]]["controls"] if x["code"] == "input")

@@ -48,6 +48,8 @@
         <details style="margin-top:10px"><summary>${esc(i18n('Advanced'))}</summary>
           <div class="row"><span class="rlabel">${esc(i18n('Address'))}<br><span class="bindcaption">${esc(i18n('A fixed one: reserve it in the router'))}</span></span><input class="askin" data-at="host" value="${esc(t.host)}"></div>
           <div class="row"><span class="rlabel">MAC<br><span class="bindcaption">${esc(i18n('For power-on (Wake-on-LAN)'))}</span></span><input class="askin" data-at="mac" value="${esc(t.mac || '')}"></div>
+          <div class="row"><span class="rlabel">${esc(i18n('Wi-Fi address'))}<br><span class="bindcaption">${esc(i18n('Spare, over Wi-Fi: used while the address above does not answer; reserve it in the router'))}</span></span><input class="askin" data-at="wifi_host" value="${esc(t.wifi_host || '')}"></div>
+          <div class="row"><span class="rlabel">${esc(i18n('Wi-Fi MAC'))}<br><span class="bindcaption">${esc(i18n('Its Wi-Fi MAC: woken with every power-on too'))}</span></span><input class="askin" data-at="wifi_mac" value="${esc(t.wifi_mac || '')}"></div>
         </details>
         <div class="row" style="justify-content:flex-end"><button class="dlg-btn primary" data-at="save">${esc(i18n('Save'))}</button></div>`;
       b('save').onclick = async () => {
@@ -57,7 +59,7 @@
           const i = line.indexOf('=');
           if(i > 0 && line.slice(i + 1).trim()) apps[line.slice(0, i).trim()] = line.slice(i + 1).trim();
         }
-        const body = {name: t.name, host: b('host').value.trim(), mac: b('mac').value.trim(), inputs, apps};
+        const body = {name: t.name, host: b('host').value.trim(), mac: b('mac').value.trim(), wifi_host: b('wifi_host').value.trim(), wifi_mac: b('wifi_mac').value.trim(), inputs, apps};
         try { await Home.api(`/api/androidtv/tvs/${id}`, {method: 'PUT', headers: J, body: JSON.stringify(body)}); await Home.reloadDevices(); reload(); }
         catch(e){ say(e.message || String(e)); }
       };

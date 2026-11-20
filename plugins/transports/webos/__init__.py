@@ -117,7 +117,7 @@ async def _webos_poll_one(d, expect=None) -> bool:
         return False
     new = {}
     try:
-        st = await webos.status(_webos_host(d), key)
+        st = await tvbase.first_async("webos", d, lambda h: webos.status(h, key), _resolved(d))   # else its Wi-Fi address
         power = True
         if st.get("volume") is not None:
             new["volume"] = int(st["volume"])
@@ -200,6 +200,11 @@ _bad_hosts: set = set()            # resolved values already warned about
 
 
 def _webos_host(cfg):
+    """The address to talk to the TV now: the one that answered last - its own (_resolved) or its spare Wi-Fi one."""
+    return tvbase.host("webos", cfg, _resolved(cfg))
+
+
+def _resolved(cfg):
     """Current TV IP: the host resolver maps the MAC to the live IP (the container cannot ARP
     the LAN) into webos_hosts.json, taken when it is an IPv4 address; the configured host otherwise."""
     got = _read_json(WEBOS_HOSTS_PATH, {}).get(cfg["id"])
@@ -234,12 +239,12 @@ async def _webos_control(cfg, code, val):
     try:
         if code == "power":
             if val:
-                mac = mac.strip() if isinstance(mac, str) else ""
-                hexes = re.sub("[:-]", "", mac)
-                if not re.fullmatch(r"[0-9A-Fa-f]{2}([:-]?)[0-9A-Fa-f]{2}(\1[0-9A-Fa-f]{2}){4}", mac):
+                macs = tvbase.macs(cfg)                  # its cable MAC and its Wi-Fi one
+                if not macs:
                     raise HTTPException(400, f"{cfg.get('name') or cfg['id']}: power-on needs a valid mac of the TV "
                                              "in devices.json (aa:bb:cc:dd:ee:ff)")
-                webos.wol(":".join(hexes[i:i + 2] for i in range(0, 12, 2)).lower())   # one form the relay takes
+                for m in macs:
+                    webos.wol(m.replace("-", ":"))       # one form the relay takes
             else:
                 await webos.command(ip, key, "power_off")
                 tvbase.drop("webos", cfg["id"])
@@ -352,7 +357,7 @@ async def webos_lists(dev_id: str):
 
 def _row(d: dict) -> dict:
     return {"id": d["id"], "name": d.get("name") or d["id"], "host": d.get("host") or "", "live_host": _webos_host(d) or "",
-            "mac": d.get("mac") or "", "paired": d["id"] in _webos_keys, "inputs": dict(d.get("_webos_inputs") or {}),
+            "mac": d.get("mac") or "", "wifi_host": d.get("wifi_host") or "", "wifi_mac": d.get("wifi_mac") or "", "paired": d["id"] in _webos_keys, "inputs": dict(d.get("_webos_inputs") or {}),
             "apps": dict(d.get("_webos_apps") or {})}
 
 
@@ -367,6 +372,8 @@ class TvBody(core.Body):
     name: str = Field(min_length=1, max_length=60)
     host: str = Field(max_length=100)
     mac: str = Field("", max_length=17)
+    wifi_host: str = Field("", max_length=64)       # a spare way in over Wi-Fi: used when its address does not answer
+    wifi_mac: str = Field("", max_length=17)        # ... and woken too
     inputs: dict = {}
     apps: dict = {}
 
@@ -397,7 +404,10 @@ def webos_tv_put(dev_id: str, body: TvBody, request: Request):
         d = _entry(entries, dev_id)
         if d is None:
             raise HTTPException(404, "unknown LG TV")
-        d.update(name=core.check_name(body.name), host=body.host.strip(), mac=body.mac.strip().lower(), _webos_inputs=inputs, _webos_apps=apps)
+        spare = tvbase.spare(body.wifi_host, body.wifi_mac)
+        for k in ("wifi_host", "wifi_mac"):
+            d.pop(k, None)
+        d.update(name=core.check_name(body.name), host=body.host.strip(), mac=body.mac.strip().lower(), _webos_inputs=inputs, _webos_apps=apps, **spare)
         for c in d.get("controls") or []:
             if c.get("code") == "input":
                 c["range"] = list(inputs)
@@ -487,7 +497,7 @@ def _merged(old: str, new: str):
         tvbase.part(_as_me, "webos", _with_keys(d), new)
 
 
-tvbase.wire("webos", _webos_apply, _webos_control, _health, lambda: {d.get("host"): d.get("name") or d["id"] for d in _tvs()}, _merged)
+tvbase.wire("webos", _webos_apply, _webos_control, _health, lambda: {h: d.get("name") or d["id"] for d in _tvs() for h in (d.get("host"), d.get("wifi_host")) if h}, _merged)
 core.STARTUP_TASKS.append(_webos_poller)
 _own_name = core.own_names(lambda: _read_json(DEVICES_PATH, []), _entry,                  # one name: the TV's entry
                            lambda entries: core.atomic_json_dump(DEVICES_PATH, entries, indent=1, ensure_ascii=False), _lock)

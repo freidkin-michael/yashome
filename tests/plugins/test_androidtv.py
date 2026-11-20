@@ -145,6 +145,10 @@ def test_without_a_connection_power_on_is_wake_on_lan_and_the_rest_says_off(fake
     cfg = core.DEVICES[tv["id"]]
     asyncio.run(me._control(cfg, "power", True))
     assert woke == ["00:11:22:33:44:55"]
+    me._tv(tv["id"])["wifi_mac"] = "aa:bb:cc:dd:ee:ff"           # a spare Wi-Fi MAC: woken too
+    asyncio.run(me._control(cfg, "power", True))
+    assert woke[1:] == ["00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"]
+    me._tv(tv["id"]).pop("wifi_mac")
     with pytest.raises(core.HTTPException) as e:
         asyncio.run(me._control(cfg, "volume", 10))
     assert e.value.status_code == 409 and "not paired" in e.value.detail
@@ -157,8 +161,11 @@ def test_edit_checks_the_lists_and_rewrites_the_device(fake):
             "inputs": {"PS5": "TV_INPUT_HDMI_3"}, "apps": {"Plex": "com.plexapp.android", "YouTube": "https://www.youtube.com"}}
     assert c.put(u, headers=HOUSE, json={**body, "inputs": {"X": "HDMI_9"}}).status_code == 400
     assert c.put(u, headers=HOUSE, json={**body, "apps": {"Bad": "rm -rf"}}).status_code == 400
+    assert c.put(u, headers=HOUSE, json={**body, "wifi_host": "bad host!"}).status_code == 400
+    got = c.put(u, headers=HOUSE, json={**body, "wifi_host": "192.0.2.61", "wifi_mac": "AA:BB:CC:DD:EE:FF"}).json()
+    assert (got["wifi_host"], got["wifi_mac"]) == ("192.0.2.61", "aa:bb:cc:dd:ee:ff")
     got = c.put(u, headers=HOUSE, json=body).json()
-    assert got["inputs"] == {"PS5": "TV_INPUT_HDMI_3"}
+    assert got["inputs"] == {"PS5": "TV_INPUT_HDMI_3"} and "wifi_host" not in got
     ranges = {x["code"]: x.get("range") for x in core.DEVICES[tv["id"]]["controls"]}
     assert ranges["input"] == ["PS5"] and ranges["app"] == ["Plex", "YouTube"]
 
