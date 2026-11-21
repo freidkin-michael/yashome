@@ -47,8 +47,25 @@
         ${Home.btnDelete(i18n('Delete'), {class: 'pn-del', 'data-name': p.name})}</div>
       <div class="pnl-note">${isAndroid(p) ? `<div class="bindcaption">${esc(ago(p.seen) || i18n('never seen'))}</div>` : ''}
         ${hwFirmware.has(p.hw) ? screenLine(p) : ''}<div class="bindcaption pn-build" data-name="${esc(p.name)}"></div>
-        ${isKnob(p) ? '' : `<label class="bindcaption" title="${esc(i18n('Text, value and icon fill each widget of this panel; off: it looks as before'))}"><input type="checkbox" class="pn-fit" data-name="${esc(p.name)}"${p.fit_content ? ' checked' : ''}> ${esc(i18n('Fit content to widgets'))}</label>`}</div>`;
+        ${isKnob(p) ? '' : `<label class="bindcaption" title="${esc(i18n('Text, value and icon fill each widget of this panel; off: it looks as before'))}"><input type="checkbox" class="pn-fit" data-name="${esc(p.name)}"${p.fit_content ? ' checked' : ''}> ${esc(i18n('Fit content to widgets'))}</label>`}
+        ${p.beacon && p.beacon.able ? beaconLine(p) : ''}</div>`;
   }
+
+  // "Send the house's beacon" (the family's room finding) and what the panel says of it: a tablet its state, an ESP
+  // screen the address its firmware sends from (it changes only with a Flash)
+  const BEACON_STATE = {on: 'Sending', off: 'Not sending', no_bt: 'The tablet has no Bluetooth', bt_off: 'Bluetooth is off on the tablet',
+    no_perm: 'The tablet does not allow it: Nearby devices permission', unsupported: 'The tablet cannot send a beacon', failed: 'The tablet could not start it'};
+  function beaconNote(p){
+    const b = p.beacon || {};
+    if(!isAndroid(p) && b.on !== (b.state === 'on')) return i18n(b.on ? 'From the next Flash' : 'Still sent until the next Flash');
+    if(!b.on) return '';
+    if(!p.room) return i18n('No room: phones near it learn nothing');
+    if(!isAndroid(p)) return i18n('Sending from {0}', b.mac);
+    return b.state ? i18n(BEACON_STATE[b.state.split(':')[0]]) + (b.state.includes(':') ? ' (' + b.state.split(':')[1] + ')' : '')
+      : i18n('The launcher does not say: update it');
+  }
+  const beaconLine = p => `<label class="bindcaption" title="${esc(i18n('A family phone that hears this panel loudest is in the panel\'s room'))}"><input type="checkbox" class="pn-beacon" data-name="${esc(p.name)}"${p.beacon.on ? ' checked' : ''}> ${esc(i18n('Send the house\'s beacon'))}</label>
+        <div class="bindcaption pn-beacon-note" data-name="${esc(p.name)}">${esc(beaconNote(p))}</div>`;
 
   // A panel is flashed only at its MAC; one without a stored MAC is confirmed here by a human.
   const mac = m => String(m || '').replace(/(..)(?!$)/g, '$1:');
@@ -150,6 +167,13 @@
         const p = panels.find(x => x.name === c.dataset.name);
         if(p) p.fit_content = c.checked;
         reloadFrames(c.closest('.pnl-card') || box);            // that card's preview draws by the switch now
+      } catch(e){ c.checked = !c.checked; Home.toast(e.message || String(e)); }
+    });
+    box.querySelectorAll('.pn-beacon').forEach(c => c.onchange = async () => {
+      try {
+        await Home.api(`/api/panels/${encodeURIComponent(c.dataset.name)}/beacon`, {...J({on: c.checked}), method: 'PUT'});
+        const p = panels.find(x => x.name === c.dataset.name);
+        if(p){ p.beacon.on = c.checked; const n = c.closest('.pnl-note').querySelector('.pn-beacon-note'); if(n) n.textContent = beaconNote(p); }
       } catch(e){ c.checked = !c.checked; Home.toast(e.message || String(e)); }
     });
     box.querySelectorAll('.pn-flash').forEach(b => b.onclick = () => flash(box, b.dataset.name));
@@ -679,6 +703,7 @@
       {id: 'panels.fitlines', screen: 'tab:p:panels', sel: '#pn-fit-lines', title: 'Content fit: lines for a name', text: 'How many lines a long name or prefix may take before its value (1-3, default 2).'},
       {id: 'panels.fiticon', screen: 'tab:p:panels', sel: '#pn-fit-icon', title: 'Content fit: icon size', text: 'The icon side in percent of the widget\'s smaller inner side (25-60, default 40).'},
       {id: 'panels.fit', screen: 'tab:p:panels', sel: '.pn-fit', title: 'Content fit: this panel', text: 'On: the panel\'s widgets are fitted to their boxes; off: it looks as saved before. A new panel starts on, the knob has none. An ESP screen changes after its next Build.'},
+      {id: 'panels.beacon', screen: 'tab:p:panels', sel: '.pn-beacon', title: 'Send the house\'s beacon', text: 'The panel sends the house\'s Bluetooth beacon: a family phone with room finding on that hears it louder than the other beacons is in the room set on this card (a panel without a room counts for nothing). A tablet starts at once (Android 12 and newer ask once for Nearby devices); an ESP screen with its next Flash. On by default on tablets and on the 3.5 in screen; the 7 in screen has little memory to spare, so there it is off until turned on.'},
       {id: 'panels.back', screen: 'tab:p:panels', sel: '#pn-back', title: '\u2190 All panels', text: 'Back from the builder to the list of panels.'},
       {id: 'panels.pair', screen: 'tab:p:panels', sel: '#pn-pair', title: 'Pair a panel', text: 'A new panel with its screen: an Android tablet running the panel launcher, or an ESP screen.'},
       {id: 'pair.tablet', screen: 'panels-pair', screenName: 'Pair a panel', sel: '#pn-pair-tab', title: 'Android tablet', text: 'Opens the window where a new Android tablet running the panel launcher is bound by the code on its screen.'},

@@ -183,6 +183,20 @@ Input and HDMI are plain keys of the keypad's size in one centred row (more than
 A remote has no Channel field: each key says what it sends. An ESP screen
 publishes a key on `panel/<name>/cmd/<dev>/<code>` with its value; the house takes only the keys of its widgets.
 
+## The house's beacon
+
+A panel can send the family plug-in's Bluetooth iBeacon, so a family phone with room finding on that hears it louder
+than the other beacons is in the panel's room (the room on its card; without one the panel counts for nothing). The card's
+**Send the house's beacon** (`PUT /api/panels/<name>/beacon {"on": true|false}`, the layout's `beacon`) is on by default on
+an Android tablet and on a board whose profile says `ble: "on"` (`onx35`: 158 KB of heap free on the wall), off until turned
+on where it says `ble: "opt"` (`waveshare7`: its draw buffer is in internal RAM, about 100 KB free; Bluetooth takes about
+50); a board without `ble` (the knob) has none (400). The beacon is the family UUID, major 22864 and the panel's own minor
+(its layout's `beacon_id`, made once, the lowest free one). A tablet gets `"beacon": {uuid, major, minor}` (null: none) in
+its heartbeat answer and advertises it at once (launcher 4.5; Android 12 and newer ask once for Nearby devices) and says
+`caps.beacon`: `on`, `off`, `no_bt`, `bt_off`, `no_perm`, `unsupported` or `failed:<code>`; the card shows it. An ESP
+screen gets `esp32_ble_beacon` in its next Build and says its Bluetooth address retained on `panel/<name>/beacon/mac`
+(`firmware/beacon_mac.h`); `GET /api/panels` has `beacon: {able, on, minor, state, mac}`.
+
 ## Charge window
 
 A tablet on the wall charges all the time, which wears its battery out. With a smart plug on its charger

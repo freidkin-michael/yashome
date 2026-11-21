@@ -29,7 +29,8 @@ def heartbeat(body: HeartbeatBody, request: Request):
     if body.caps:
         _charge_guard(panel, body.caps)
     out = {"ok": True, "panel": panel, "charge": _charge_window(panel), "orientation": _orientation(panel), "cam_key": d["cam_key"],
-           "home_pin": d.get("home_pin", True), "home_pin_seq": d.get("pin_seq", 0)}   # the house's wish; a new seq = pressed again
+           "home_pin": d.get("home_pin", True), "home_pin_seq": d.get("pin_seq", 0),   # the house's wish; a new seq = pressed again
+           "beacon": _beacon_fw(panel, _layouts[panel]) if panel in _layouts else None}   # None: it sends none
     if caps and _needs_update(caps):
         out["update"] = True                           # a launcher that knows it fetches the published one now
     move = _owner_move(body.id, caps, now)

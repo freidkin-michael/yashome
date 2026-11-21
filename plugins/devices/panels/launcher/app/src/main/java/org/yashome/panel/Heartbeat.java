@@ -26,6 +26,7 @@ public class Heartbeat extends Thread {
                     owner.applyOrientation(new org.json.JSONObject(r).optString("orientation", "landscape"));
                     String ck = new org.json.JSONObject(r).optString("cam_key", "");
                     if (!ck.isEmpty()) Prefs.setCamKey(owner, ck);
+                    Beacon.apply(owner, new org.json.JSONObject(r).optJSONObject("beacon"));
                 } catch (Exception e) {
                     owner.lastBeatError = String.valueOf(e.getMessage());
                 }

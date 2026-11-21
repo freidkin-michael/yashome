@@ -692,7 +692,22 @@
     "The space in panel pixels between the widgets that Fill from a room and the templates place, and from the screen edges (0-40, default 10).": "Расстояние в пикселях панели между виджетами, которые ставят заполнение из комнаты и шаблоны, и от краёв экрана (0-40, по умолчанию 10).",
     "The width Fill from a room aims at for each switch tile; the columns are the panel width divided by it (120-400 px, default 180).": "Ширина, к которой стремится заполнение из комнаты для каждой плитки выключателя; число столбцов равно ширине панели, делённой на неё (120-400 px, по умолчанию 180).",
     "Builder: snap distance": "Конструктор: дальность прилипания",
-    "How close, in screen pixels, a dragged widget must come to an edge or centre of another widget or of the screen to snap to it (2-20, default 6). Alt while dragging, or Snap guides off, drags freely.": "Насколько близко, в пикселях экрана, перетаскиваемый виджет должен подойти к краю или центру другого виджета или экрана, чтобы прилипнуть (2-20, по умолчанию 6). С Alt при перетаскивании или при выключенных направляющих виджет движется свободно."
+    "How close, in screen pixels, a dragged widget must come to an edge or centre of another widget or of the screen to snap to it (2-20, default 6). Alt while dragging, or Snap guides off, drags freely.": "Насколько близко, в пикселях экрана, перетаскиваемый виджет должен подойти к краю или центру другого виджета или экрана, чтобы прилипнуть (2-20, по умолчанию 6). С Alt при перетаскивании или при выключенных направляющих виджет движется свободно.",
+    "Send the house's beacon": "Передавать маячок дома",
+    "A family phone that hears this panel loudest is in the panel's room": "Телефон семьи, который слышит эту панель громче всех, находится в комнате панели",
+    "No room: phones near it learn nothing": "Нет комнаты: телефоны рядом ничего не узнают",
+    "Sending": "Передаёт",
+    "Not sending": "Не передаёт",
+    "The tablet has no Bluetooth": "В планшете нет Bluetooth",
+    "Bluetooth is off on the tablet": "На планшете выключен Bluetooth",
+    "The tablet does not allow it: Nearby devices permission": "Планшет не разрешает: нужно разрешение «Устройства поблизости»",
+    "The tablet cannot send a beacon": "Планшет не умеет передавать маячок",
+    "The tablet could not start it": "Планшет не смог его запустить",
+    "The launcher does not say: update it": "Лаунчер не сообщает: обновите его",
+    "Sending from {0}": "Передаёт с {0}",
+    "From the next Flash": "После следующей прошивки",
+    "Still sent until the next Flash": "Передаётся до следующей прошивки",
+    "The panel sends the house's Bluetooth beacon: a family phone with room finding on that hears it louder than the other beacons is in the room set on this card (a panel without a room counts for nothing). A tablet starts at once (Android 12 and newer ask once for Nearby devices); an ESP screen with its next Flash. On by default on tablets and on the 3.5 in screen; the 7 in screen has little memory to spare, so there it is off until turned on.": "Панель передаёт Bluetooth-маячок дома: телефон семьи с включённым поиском комнаты, который слышит его громче других маячков, находится в комнате, выбранной на этой карточке (панель без комнаты не считается). Планшет начинает сразу (Android 12 и новее один раз просит разрешение «Устройства поблизости»); ESP-экран — со следующей прошивкой. По умолчанию включено на планшетах и на экране 3,5 дюйма; у экрана 7 дюймов мало свободной памяти, поэтому там выключено, пока не включат."
   },
   "he": {
     "Wall panels": "לוחות קיר",
@@ -1313,6 +1328,21 @@
     "The space in panel pixels between the widgets that Fill from a room and the templates place, and from the screen edges (0-40, default 10).": "הרווח בפיקסלים של הלוח בין הווידג׳טים ש\"מלא מחדר\" והתבניות ממקמים, ומקצוות המסך (0-40, ברירת מחדל 10).",
     "The width Fill from a room aims at for each switch tile; the columns are the panel width divided by it (120-400 px, default 180).": "הרוחב ש\"מלא מחדר\" מכוון אליו לכל אריח מתג; העמודות הן רוחב הלוח חלקי הרוחב הזה (120-400 פיק׳, ברירת מחדל 180).",
     "Builder: snap distance": "בונה: מרחק הצמדה",
-    "How close, in screen pixels, a dragged widget must come to an edge or centre of another widget or of the screen to snap to it (2-20, default 6). Alt while dragging, or Snap guides off, drags freely.": "כמה קרוב, בפיקסלים של המסך, ווידג׳ט נגרר צריך להגיע לקצה או למרכז של ווידג׳ט אחר או של המסך כדי להיצמד אליו (2-20, ברירת מחדל 6). Alt בזמן גרירה, או קווי הצמדה כבויים, גוררים בחופשיות."
+    "How close, in screen pixels, a dragged widget must come to an edge or centre of another widget or of the screen to snap to it (2-20, default 6). Alt while dragging, or Snap guides off, drags freely.": "כמה קרוב, בפיקסלים של המסך, ווידג׳ט נגרר צריך להגיע לקצה או למרכז של ווידג׳ט אחר או של המסך כדי להיצמד אליו (2-20, ברירת מחדל 6). Alt בזמן גרירה, או קווי הצמדה כבויים, גוררים בחופשיות.",
+    "Send the house's beacon": "שדר את משואת הבית",
+    "A family phone that hears this panel loudest is in the panel's room": "טלפון משפחה ששומע את הלוח הזה הכי חזק נמצא בחדר של הלוח",
+    "No room: phones near it learn nothing": "אין חדר: טלפונים לידו לא לומדים דבר",
+    "Sending": "משדר",
+    "Not sending": "לא משדר",
+    "The tablet has no Bluetooth": "בטאבלט אין Bluetooth",
+    "Bluetooth is off on the tablet": "Bluetooth כבוי בטאבלט",
+    "The tablet does not allow it: Nearby devices permission": "הטאבלט לא מרשה: נדרשת הרשאת «מכשירים בקרבת מקום»",
+    "The tablet cannot send a beacon": "הטאבלט לא יכול לשדר משואה",
+    "The tablet could not start it": "הטאבלט לא הצליח להפעיל אותה",
+    "The launcher does not say: update it": "המשגר לא מדווח: עדכנו אותו",
+    "Sending from {0}": "משדר מ-{0}",
+    "From the next Flash": "מהצריבה הבאה",
+    "Still sent until the next Flash": "ממשיך לשדר עד הצריבה הבאה",
+    "The panel sends the house's Bluetooth beacon: a family phone with room finding on that hears it louder than the other beacons is in the room set on this card (a panel without a room counts for nothing). A tablet starts at once (Android 12 and newer ask once for Nearby devices); an ESP screen with its next Flash. On by default on tablets and on the 3.5 in screen; the 7 in screen has little memory to spare, so there it is off until turned on.": "הלוח משדר את משואת ה-Bluetooth של הבית: טלפון משפחה עם איתור חדר פעיל ששומע אותה חזק יותר משאר המשואות נמצא בחדר שנבחר בכרטיס הזה (לוח בלי חדר לא נחשב). טאבלט מתחיל מיד (Android 12 ומעלה מבקש פעם אחת הרשאת «מכשירים בקרבת מקום»); מסך ESP עם הצריבה הבאה שלו. מופעל כברירת מחדל בטאבלטים ובמסך 3.5 אינץ'; למסך 7 אינץ' יש מעט זיכרון פנוי, ולכן שם הוא כבוי עד שמפעילים."
   }
 }

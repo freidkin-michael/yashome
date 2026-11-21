@@ -6,6 +6,8 @@ rotation: 90
 console: UART0
 lvgl_buffer: 25%
 can: []
+# sends the house's beacon by default: 158 KB heap free on the wall, Bluetooth takes about 50
+ble: "on"
 
 yaml: |
   esp32:

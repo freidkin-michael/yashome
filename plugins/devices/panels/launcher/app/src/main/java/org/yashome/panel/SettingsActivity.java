@@ -45,7 +45,7 @@ public class SettingsActivity extends Activity implements View.OnClickListener {
         info.setTextSize(12);
         info.setPadding(0, pad, 0, 0);
         info.setText(getString(R.string.set_info, Prefs.deviceId(this), Prefs.code(this),
-                               Caps.ip(), Caps.APP_VER));
+                               Caps.ip(), Caps.APP_VER, Beacon.state()));
         v.addView(info);
 
         ScrollView sv = new ScrollView(this);

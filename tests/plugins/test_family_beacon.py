@@ -89,3 +89,48 @@ def test_phones_in_rooms_lists_fresh_rooms_only(bc, monkeypatch):
     now = time.time()
     assert me.phones_in_rooms(now) == [{"uid": "phone1", "name": "Anna", "room_id": "r1"}]
     assert me.phones_in_rooms(now + me.NEAR_FRESH_S + 1) == []
+
+
+# ---------------------------------------------------------------- the panels' beacons (the panels plug-in's beacon_rooms)
+PANEL = {"major": 22864, "ids": {3: {"panel": "hall", "room_id": "r3", "room": "Yard"}},
+         "macs": {M(7): {"panel": "esp35", "room_id": "r2", "room": "Bedroom"}}}
+
+
+@pytest.fixture
+def panels(bc, monkeypatch):
+    monkeypatch.setitem(core.PROVIDED, "panels", SimpleNamespace(beacon_rooms=lambda: PANEL))
+
+
+def near_ids(*heard):
+    return me.family_me_near(me.NearBody(heard=[{"mac": m, "rssi": r, **ids} for m, r, ids in heard]), REQ)["room"]
+
+
+def test_a_tablet_panel_louder_than_a_node_gives_the_panel_s_room(panels):
+    tab = {"major": 22864, "minor": 3}
+    assert near_ids((M(20), -50, tab), (M(1), -70, {})) == "Yard"            # a tablet's address: one never seen
+    assert me._near["phone1"]["panel"] == "hall" and me._near["phone1"]["node"] is None
+    assert near_ids((M(21), -80, tab), (M(1), -70, {})) == "Salon"           # the node is louder now
+    assert me._near["phone1"]["node"] == "node-salon" and me._near["phone1"]["panel"] is None
+
+
+def test_an_esp_panel_is_known_by_its_address_also_to_an_old_app(panels):
+    assert near((M(7), -40), (M(2), -60)) == "Bedroom"                       # no major/minor in what it sends
+    assert me._near["phone1"]["panel"] == "esp35"
+
+
+def test_a_panel_without_a_room_or_another_major_counts_for_nothing(panels):
+    assert near_ids((M(20), -40, {"major": 22864, "minor": 9})) is None      # no panel in a room has minor 9
+    assert near_ids((M(20), -40, {"major": 1, "minor": 3})) is None          # another beacon of this UUID
+    assert near_ids((M(20), -40, {"major": True, "minor": 3}), (M(21), -40, {"major": 22864, "minor": "3"})) is None
+    assert near_ids((M(3), -30, {"major": 22864, "minor": 3})) is None       # a known node off the map stays nothing
+    assert "phone1" not in me._near
+
+
+def test_without_the_panels_plug_in_only_nodes_count(bc, monkeypatch):
+    monkeypatch.setitem(core.PROVIDED, "panels", None)
+    assert near_ids((M(20), -40, {"major": 22864, "minor": 3}), (M(1), -70, {})) == "Salon"
+
+
+def test_the_dashboard_sees_which_panels_send(panels, monkeypatch):
+    monkeypatch.setattr(me, "_dashboard_only", lambda request: None)
+    assert me.family_beacon(REQ)["panels"] == [{"panel": "hall", "room": "Yard", "major": 22864, "minor": 3, "mac": None}]

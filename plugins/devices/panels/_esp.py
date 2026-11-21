@@ -197,6 +197,8 @@ def _on_mqtt(parts, payload, retain):
         _heap_reading(parts[1], parts[2], payload)
     elif len(parts) == 3 and parts[2] == "uptime" and parts[1] in P._layouts and not retain:
         _uptime_reading(parts[1], payload)
+    elif len(parts) == 4 and parts[2:] == ["beacon", "mac"]:
+        P._beacon_mac_msg(parts[1], payload)
     elif len(parts) == 5 and parts[2] == "cmd" and not retain:
         name, dev, code = parts[1], parts[3], parts[4]
         if (dev, code) not in allowed_commands(name):
@@ -558,9 +560,9 @@ def _house(request: Request):
         raise HTTPException(403, "only the dashboard flashes or binds a screen")
 
 
-def _files(name: str, layout: dict, request: Request, starter: bool = False, key: str = None) -> dict:
+def _files(name: str, layout: dict, request: Request, starter: bool = False, key: str = None, beacon: dict = None) -> dict:
     try:
-        files = gen.generate(name, layout, starter=starter, service_key=key, fit_cfg=dict(P._fit_cfg))
+        files = gen.generate(name, layout, starter=starter, service_key=key, fit_cfg=dict(P._fit_cfg), beacon=beacon)
     except ValueError as e:
         raise HTTPException(400, str(e))
     files["secrets.yaml"] = _secrets(request, None if starter else name)
@@ -695,13 +697,13 @@ def build_panel(name: str, body: BuildBody, request: Request):
     if not body.ota:
         if _busy(name):
             raise HTTPException(409, f"panel {name} is being flashed already")
-        files = _files(name, bus_layout(name, lay), request)
+        files = _files(name, bus_layout(name, lay), request, beacon=P._beacon_fw(name, lay))
         jid = b.submit(name, files)
         _jobs[name] = {"id": jid, "phase": "compiling", "error": None, "started": time.time()}
         _save_jobs()
         return {"ok": True, "job": jid}
     ip, live = _target(name, lay), _key_live(name)
-    files = _files(name, bus_layout(name, lay), request, key=_key_next(name))
+    files = _files(name, bus_layout(name, lay), request, key=_key_next(name), beacon=P._beacon_fw(name, lay))
     return {"ok": True, "job": _start(name, b, files, ip, f"panel/{name}/safe_mode/command",
                                       mac=str(lay.get("mac")).lower(), payload=live)}
 
@@ -785,7 +787,9 @@ def bind_esp(body: BindEspBody, request: Request):
         with _lock:
             _new.pop(mac, None)
         P._clear_retained(starter)
-    jid = _start(body.panel, _build(), _files(body.panel, bus_layout(body.panel, lay), request, key=_key_next(body.panel)),
+    files = _files(body.panel, bus_layout(body.panel, lay), request, key=_key_next(body.panel),
+                   beacon=P._beacon_fw(body.panel, lay))
+    jid = _start(body.panel, _build(), files,
                  d["ip"], f"panel/_newcmd/{d['topic']}/safe_mode", done, mac, payload=d["code"])
     with P._lock:
         P._layouts[body.panel] = lay

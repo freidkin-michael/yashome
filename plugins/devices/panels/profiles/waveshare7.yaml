@@ -6,6 +6,9 @@ rotation: 0
 console: USB_SERIAL_JTAG
 lvgl_buffer: 10%
 can: []
+# the house's beacon only when the panel asks: about 100 KB heap free (its draw buffer is in
+# internal RAM), Bluetooth takes about 50
+ble: "opt"
 
 yaml: |
   esp32:

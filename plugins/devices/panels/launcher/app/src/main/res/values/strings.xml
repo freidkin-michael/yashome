@@ -30,7 +30,7 @@
     <string name="set_passport">Show the passport</string>
     <string name="set_android">Android system settings</string>
     <string name="set_reset_done">Pairing reset, the code is new</string>
-    <string name="set_info">id: %1$s\ncode: %2$s\nip: %3$s\nlauncher version: %4$s</string>
+    <string name="set_info">id: %1$s\ncode: %2$s\nip: %3$s\nlauncher version: %4$s\nhouse beacon: %5$s</string>
 
     <string name="cam_none">no camera</string>
     <string name="cam_error">camera: %1$s</string>

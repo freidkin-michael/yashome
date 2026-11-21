@@ -23,6 +23,7 @@ and keeps the kiosk usable without anybody touching Android.
 | `Charge.java` | the charge window with root (sysfs node); without root the house switches the charger's plug |
 | `Ambient.java` | brightness from the proximity and light sensors |
 | `Rotation.java` | locks the system rotation to the layout's orientation |
+| `Beacon.java` | advertises the house's iBeacon the heartbeat answer names (the family's room finding), says its state in the passport |
 | `TapCorner.java` | top-left corner: 3 taps open settings, a 10 s hold starts pairing again |
 | `Link.java`, `Adb.java`, `Net.java` | why there is no link (and fixes with root), wireless debugging, HTTP |
 | `SettingsActivity.java`, `Prefs.java` | the kiosk settings page and what the panel remembers |

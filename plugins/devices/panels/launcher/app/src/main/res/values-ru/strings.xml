@@ -30,7 +30,7 @@
     <string name="set_passport">Показать паспорт</string>
     <string name="set_android">Системные настройки Android</string>
     <string name="set_reset_done">Сопряжение сброшено, код новый</string>
-    <string name="set_info">id: %1$s\nкод: %2$s\nip: %3$s\nверсия лаунчера: %4$s</string>
+    <string name="set_info">id: %1$s\nкод: %2$s\nip: %3$s\nверсия лаунчера: %4$s\nмаячок дома: %5$s</string>
 
     <string name="cam_none">нет камеры</string>
     <string name="cam_error">камера: %1$s</string>

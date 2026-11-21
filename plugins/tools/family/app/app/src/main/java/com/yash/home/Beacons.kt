@@ -14,7 +14,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Room finding by the house's BLE beacons (Settings switch, off by default): a short scan for the house's iBeacon UUID,
- *  what is heard goes to the house, which takes the loudest node placed on its map. Never more than once a minute. */
+ *  what is heard goes to the house, which takes the loudest node placed on its map or panel in a room (a panel by its
+ *  major/minor too: a tablet sends from an address that changes). Never more than once a minute. */
 object Beacons {
     private const val SCAN_MS = 4_000L
     private const val EVERY_MS = 60_000L
@@ -47,7 +48,9 @@ object Beacons {
         try {
             val uuid = p(ctx).getString("beacon_uuid", null) ?: HomeApi.beaconUuid(ctx).also { p(ctx).edit().putString("beacon_uuid", it).apply() }
             val heard = scan(ctx, uuid)
-            val room = HomeApi.near(ctx, JSONArray(heard.map { (mac, rssi) -> JSONObject().put("mac", mac).put("rssi", rssi) }))
+            val room = HomeApi.near(ctx, JSONArray(heard.map { (mac, h) ->
+                JSONObject().put("mac", mac).put("rssi", h.rssi).also { o -> if (h.major >= 0) o.put("major", h.major).put("minor", h.minor) }
+            }))
             Prefs.logChange(ctx, "room", "room: ${room ?: "-"} (${heard.size} beacon(s))")
             note(ctx, room ?: ctx.getString(R.string.beacon_no_room, heard.size))
         } catch (e: Exception) {
@@ -56,9 +59,19 @@ object Beacons {
         }
     }
 
+    /** One address heard: its loudest reading, and the major/minor it sends (-1: not read). */
+    data class Heard(val rssi: Int, val major: Int, val minor: Int)
+
+    /** major and minor of iBeacon manufacturer data (0x02 0x15, UUID, major, minor, power), big-endian; null: too short. */
+    fun ids(d: ByteArray?): Pair<Int, Int>? {
+        if (d == null || d.size < 22) return null
+        val u = { i: Int -> ((d[i].toInt() and 0xFF) shl 8) or (d[i + 1].toInt() and 0xFF) }
+        return Pair(u(18), u(20))
+    }
+
     /** iBeacon = Apple manufacturer data 0x02 0x15 + the 16-byte UUID; the loudest reading per address. */
     @SuppressLint("MissingPermission")
-    private fun scan(ctx: Context, uuid: String): Map<String, Int> {
+    private fun scan(ctx: Context, uuid: String): Map<String, Heard> {
         val scanner = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter?.bluetoothLeScanner ?: return emptyMap()
         val hex = uuid.replace("-", "")
         val bytes = ByteArray(16) { i -> hex.substring(2 * i, 2 * i + 2).toInt(16).toByte() }
@@ -66,11 +79,13 @@ object Beacons {
         val data = ByteArray(18).also { it[0] = 0x02; it[1] = 0x15 }
         bytes.copyInto(data, 2)
         val filters = listOf(ScanFilter.Builder().setManufacturerData(0x004C, data, mask).build())
-        val best = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        val best = java.util.concurrent.ConcurrentHashMap<String, Heard>()
         val cb = object : ScanCallback() {
             override fun onScanResult(type: Int, r: ScanResult) {
                 val mac = r.device.address.uppercase()
-                best.merge(mac, r.rssi) { a, b -> maxOf(a, b) }
+                val id = ids(r.scanRecord?.getManufacturerSpecificData(0x004C))
+                val h = Heard(r.rssi, id?.first ?: -1, id?.second ?: -1)
+                best.merge(mac, h) { a, b -> if (b.rssi > a.rssi) b else a }
             }
         }
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()

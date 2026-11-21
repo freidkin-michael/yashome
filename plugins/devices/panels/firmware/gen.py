@@ -11,7 +11,8 @@ console (logger hardware_uart), lvgl_buffer, can (widget types; [] = all),
 yaml (ESPHome text inserted verbatim; must define display `lcd` and light
 `backlight`, must not use a key in GEN_KEYS), lists (section -> list items merged
 into the generator's i2c/sensor/binary_sensor/interval), touch (body of the one
-touchscreen item, id `touch`), options (layout flag -> more lists). Profile text
+touchscreen item, id `touch`), options (layout flag -> more lists), ble (the board sends the house's
+beacon: "on" by default, "opt" only when a panel asks; absent = never). Profile text
 may use ${name} and ${t_<key>} (a translated word from EN/STRINGS).
 """
 import base64
@@ -1040,10 +1041,11 @@ def announce_lambda(hw, label_id, indent):
 
 GEN_KEYS = {"substitutions", "esphome", "logger", "button", "script", "ota", "wifi", "captive_portal",
             "safe_mode", "globals", "debug", "sensor", "mqtt", "text_sensor", "time", "font", "image",
-            "i2c", "binary_sensor", "lvgl", "interval", "touchscreen", "api"}
+            "i2c", "binary_sensor", "lvgl", "interval", "touchscreen", "api", "esp32_ble", "esp32_ble_beacon"}
 LIST_KEYS = ("i2c", "sensor", "binary_sensor", "interval")
 PROFILE_KEYS = {"label", "kind", "chip", "native", "rotation", "console", "lvgl_buffer", "can",
-                "yaml", "lists", "touch", "options"}
+                "yaml", "lists", "touch", "options", "ble"}
+BLE_MODES = ("on", "opt")
 
 
 def list_profiles():
@@ -1075,6 +1077,8 @@ def load_profile(hw):
         raise ValueError(f"profile {hw}: native must be {{w: <int>, h: <int>}}")
     if int(prof.get("rotation") or 0) % 360 not in (0, 90, 180, 270):
         raise ValueError(f"profile {hw}: rotation must be 0/90/180/270")
+    if prof.get("ble") is not None and prof["ble"] not in BLE_MODES:
+        raise ValueError(f"profile {hw}: ble must be one of {BLE_MODES}")
     can = prof.get("can") or []
     if not isinstance(can, list) or set(can) - set(ESP_WIDGETS):
         raise ValueError(f"profile {hw}: can must list widget types out of {ESP_WIDGETS}")
@@ -1105,7 +1109,7 @@ def profiles():
         if int(prof.get("rotation") or 0) % 180 == 90:
             nw, nh = nh, nw
         out[hw] = {"label": prof["label"], "kind": prof["kind"], "chip": prof.get("chip"), "w": nw, "h": nh,
-                   "can": list(prof.get("can") or []), "pages_max": pages.pages_max(prof["kind"])}
+                   "can": list(prof.get("can") or []), "pages_max": pages.pages_max(prof["kind"]), "ble": prof.get("ble")}
     return out
 
 
@@ -1204,15 +1208,36 @@ def check_layout(name, layout):
             raise ValueError(f"ac widget '{wid}' has no power_state: bind it to a device in the builder")
 
 
-def generate(name, layout, *, starter=False, service_key=None, fit_cfg=None):
+UUID_RE = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+BEACON_H = "beacon_mac.h"                 # beacon_mac::text(), next to this file
+
+
+def check_beacon(beacon, prof, hw):
+    """{"uuid", "major", "minor"} of the house's iBeacon for this panel, or ValueError."""
+    if not prof.get("ble"):
+        raise ValueError(f"hw {hw} has no Bluetooth for the house's beacon")
+    ok = isinstance(beacon, dict) and isinstance(beacon.get("uuid"), str) and UUID_RE.fullmatch(beacon["uuid"])
+    for k in ("major", "minor"):
+        v = beacon.get(k) if isinstance(beacon, dict) else None
+        ok = ok and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 65535
+    if not ok:
+        raise ValueError("beacon: {uuid: lowercase UUID, major and minor: 0-65535}")
+    return {"uuid": beacon["uuid"], "major": beacon["major"], "minor": beacon["minor"]}
+
+
+def generate(name, layout, *, starter=False, service_key=None, fit_cfg=None, beacon=None):
     """Files of one ESPHome project: {"main.yaml": bytes, "icons/<f>.png": bytes}. service_key: restart
     and safe mode take only a message carrying it (no broker client can loop a screen with a retained one).
-    fit_cfg: the content fit tunables (settings panels_fit), used when the layout's fit_content is true."""
+    fit_cfg: the content fit tunables (settings panels_fit), used when the layout's fit_content is true.
+    beacon: {"uuid", "major", "minor"}: the screen also sends the house's iBeacon (a board with ble only)."""
     if service_key is not None and not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", str(service_key)):
         raise ValueError("service_key: 16-64 chars of A-Z a-z 0-9 _ -")
     if not isinstance(layout, dict):
         raise ValueError("layout must be a JSON object")
-    if load_profile(layout.get("hw", "waveshare7"))["kind"] == "list":
+    first = load_profile(layout.get("hw", "waveshare7"))
+    if beacon is not None and not starter:
+        beacon = check_beacon(beacon, first, layout.get("hw", "waveshare7"))
+    if first["kind"] == "list":
         return _knob().generate(name, layout, starter=starter, service_key=service_key)
     layout = json.loads(json.dumps(layout))
     check_layout(name, layout)
@@ -1223,7 +1248,7 @@ def generate(name, layout, *, starter=False, service_key=None, fit_cfg=None):
         bad = sorted({w["type"] for w in layout.get("widgets", []) if w["type"] in ESP_WIDGETS} - set(can))
         if bad:
             raise ValueError(f"hw {hw} does not support widget types {bad}")
-    text, icons, headers = _gen(name, layout, prof, hw, bool(starter), service_key, fit_cfg)
+    text, icons, headers = _gen(name, layout, prof, hw, bool(starter), service_key, fit_cfg, None if starter else beacon)
     files = {"main.yaml": text.encode("utf-8"), **{h: (Path(__file__).parent / h).read_bytes() for h in headers}}
     files.update(fwdesc_files(name, layout, prof, hw, bool(starter)))
     for f in icons:
@@ -1237,9 +1262,9 @@ def generate(name, layout, *, starter=False, service_key=None, fit_cfg=None):
 class _Ctx:
     """One main.yaml being written: the inputs, what the widgets need, the output lines."""
 
-    def __init__(self, name, layout, prof, hw, starter, service_key, fit_cfg=None):
+    def __init__(self, name, layout, prof, hw, starter, service_key, fit_cfg=None, beacon=None):
         self.name, self.layout, self.prof, self.hw = name, layout, prof, hw
-        self.starter, self.service_key = starter, service_key
+        self.starter, self.service_key, self.beacon = starter, service_key, beacon
         self.fit_cfg = fit.clean_cfg(fit_cfg)       # None or a bad value: the defaults
         self.plans = {}                             # id(widget) -> its fit plan (_prepare)
         self.out = []
@@ -1265,11 +1290,11 @@ class _Ctx:
                 for n in range(1, len(self.pages) + 1)]
 
 
-def _gen(name, layout, prof, hw, starter, service_key=None, fit_cfg=None):
-    g = _Ctx(name, layout, prof, hw, starter, service_key, fit_cfg)
+def _gen(name, layout, prof, hw, starter, service_key=None, fit_cfg=None, beacon=None):
+    g = _Ctx(name, layout, prof, hw, starter, service_key, fit_cfg, beacon)
     _prepare(g)
     for part in (_head, _scripts, _ota_wifi, _globals, _sensors, _mqtt, _text_sensors, _time, _fonts,
-                 _images, _hw_lists, _lvgl, _touch):
+                 _images, _hw_lists, _lvgl, _touch, _beacon):
         part(g)
     return "\n".join(g.out) + "\n", g.icons, g.headers
 
@@ -1282,6 +1307,8 @@ def _prepare(g):
     check_topics(g.name, g.widgets)
     g.pages = [] if g.starter or len(layout.get("pages") or []) < 2 else layout["pages"]
     g.headers = [RESYNC_H, CACHE_H] if g.pages else [RESYNC_H]      # one page: nothing is shown again, no cache
+    if g.beacon:
+        g.headers.append(BEACON_H)
     g.fwdesc_csv = fwdesc_csv(prof)
     g.cached = {}                   # topic -> (cache index, pages it fills): _mqtt writes it, _lvgl's on_load reads it
     g.clock_sid = {}                # id(clock/date widget) -> its mqtt_subscribe text sensor
@@ -1726,6 +1753,9 @@ def _mqtt(g):
     A("          id(mqtt_client).publish(std::string(\"panel/${name}/fw\"),")
     A("                                  std::string(__DATE__ \" \" __TIME__), 0, true);")
     A("      - lambda: 'lv_obj_add_flag(id(net_ban), LV_OBJ_FLAG_HIDDEN);'")
+    if g.beacon:                    # the address the beacon sends from, retained: the house maps it to the panel's room
+        A("      - lambda: |-")
+        A("          id(mqtt_client).publish(std::string(\"panel/${name}/beacon/mac\"), beacon_mac::text(), 0, true);")
     if _words_apply(g):
         A("      - lambda: |-")
         g.out.extend("          " + x for x in _words_apply(g))
@@ -2448,6 +2478,18 @@ def _touch(g):
         A("          int tx = touch.x, ty = touch.y;")
     for w in g.dimmers:
         _touch_dimmer(g, w)
+
+
+def _beacon(g):
+    """The house's iBeacon (family plug-in): a phone that hears it louder than the others is in this panel's room."""
+    b = g.beacon
+    if not b:
+        return
+    g.A("esp32_ble_beacon:")
+    g.A("  type: iBeacon")
+    g.A(f"  uuid: {js(b['uuid'])}")
+    g.A(f"  major: {b['major']}")
+    g.A(f"  minor: {b['minor']}")
 
 
 # ---------------------------------------------------------------- fwdesc: the description in flash

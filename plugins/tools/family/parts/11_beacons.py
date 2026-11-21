@@ -55,6 +55,16 @@ def _node_room(node: str, placed: set):
     return None
 
 
+def _panel_beacons() -> dict:
+    """The panels plug-in's beacons of panels in a room ({"major", "ids", "macs"}); empty without that plug-in."""
+    get = getattr(core.use("panels"), "beacon_rooms", None)
+    return get() if get else {"major": None, "ids": {}, "macs": {}}
+
+
+def _u16(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 65535 else None
+
+
 def _near_now(uid: str, now: float):
     n = _near.get(uid)
     return n if n and now - n["ts"] < NEAR_FRESH_S else None
@@ -77,11 +87,14 @@ def phones_in_rooms(now: float) -> list:
 def family_beacon(request: Request):
     """For the firmware builds: the house's beacon UUID; and which nodes send and where they stand."""
     _dashboard_only(request)
-    placed = _placed()
+    placed, pb = _placed(), _panel_beacons()
     with _lock:
         macs = dict(_beacon_macs)
+    by_panel = {e["panel"]: m for m, e in pb["macs"].items()}
     return {"uuid": beacon_uuid(), "nodes": [{"node": n, "mac": m, "room": (_node_room(n, placed) or (None, None))[1]}
-                                            for n, m in sorted(macs.items())]}
+                                            for n, m in sorted(macs.items())],
+            "panels": [{"panel": e["panel"], "room": e["room"], "major": pb["major"], "minor": k, "mac": by_panel.get(e["panel"])}
+                       for k, e in sorted(pb["ids"].items())]}
 
 
 @core.app.get("/api/family/me/beacons")
@@ -93,26 +106,32 @@ def family_me_beacons(request: Request):
 
 
 class NearBody(core.Body):
-    heard: list = []             # [{"mac": "AA:..", "rssi": -60}] of this house's beacons, the app's last scan
+    heard: list = []             # [{"mac": "AA:..", "rssi": -60, "major"?, "minor"?}] of this house's beacons, the app's last scan
 
 
 @core.app.post("/api/family/me/near")
 def family_me_near(body: NearBody, request: Request):
-    """The phone says which beacons it hears; its room is the room of the loudest node placed on the map (the others,
-    and nodes not on the map, count for nothing). Nothing heard: no room."""
+    """The phone says which beacons it hears; its room is the room of the loudest node placed on the map or panel
+    hanging in a room (the panel by its address or by its major/minor: a tablet's address changes). The others, nodes
+    not on the map and panels without a room, count for nothing. Nothing heard: no room."""
     uid = _caller(request)
     if uid is None:
         raise HTTPException(404, "not a family phone")
     with _lock:
         by_mac = {m: n for n, m in _beacon_macs.items()}
-    placed, best = _placed(), None
+    placed, best, pb = _placed(), None, _panel_beacons()
     for h in body.heard[:NEAR_MAX]:
         if not isinstance(h, dict) or not isinstance(h.get("rssi"), int) or not -127 <= h["rssi"] <= 20:
             continue
-        node = by_mac.get(str(h.get("mac") or "").upper())
+        mac = str(h.get("mac") or "").upper()
+        node, panel = by_mac.get(mac), None
         room = _node_room(node, placed) if node else None
+        if room is None and not node:
+            by_id = pb["major"] is not None and _u16(h.get("major")) == pb["major"]
+            e = pb["macs"].get(mac) or (pb["ids"].get(_u16(h.get("minor"))) if by_id else None)
+            room, panel = ((e["room_id"], e["room"]), e["panel"]) if e else (None, None)
         if room and (best is None or h["rssi"] > best["rssi"]):
-            best = {"room_id": room[0], "room": room[1], "node": node, "rssi": h["rssi"]}
+            best = {"room_id": room[0], "room": room[1], "node": node, "panel": panel, "rssi": h["rssi"]}
     with _lock:
         if best:
             _near[uid] = {**best, "ts": time.time()}

@@ -68,10 +68,12 @@ def _need(name: str) -> dict:
 def list_panels():
     live = _pair_load(PAIR_DB, {})
     with _lock:
+        caps = {n: _live(p.get("device"), live.get(p.get("device")) or {}).get("caps") or p.get("caps") or {}
+                for n, p in _layouts.items()}
         return [{"name": n, "title": p.get("title") or n, "hw": p.get("hw", "waveshare7"),
                  "rotation": p.get("rotation"), "w": p.get("w", 800), "h": p.get("h", 480),
                  "device": p.get("device"), "charger": p.get("charger"), "room": p.get("room"),
-                 "caps": _live(p.get("device"), live.get(p.get("device")) or {}).get("caps") or p.get("caps") or {},
+                 "caps": caps[n], "beacon": _beacon_view(n, p, caps[n]),
                  "seen": _live(p.get("device"), live.get(p.get("device")) or {}).get("beat"),
                  "can": p.get("can") or list(_HW.get(p.get("hw", "waveshare7"), {}).get("can") or []),
                  "pages_max": _pages_max(p.get("hw", "waveshare7")),

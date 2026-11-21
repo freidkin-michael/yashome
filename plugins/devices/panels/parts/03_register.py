@@ -51,7 +51,7 @@ MAX_PENDING = 20
 PENDING_PER_IP = 5
 _CAPS_KEYS = {"screen", "cameras", "mic", "speaker", "battery", "charging", "ip", "hold", "app", "app_code", "update_error", "owner", "home_pinned", "android", "ram",
               "sensors", "bt", "cam_port", "charge_ctl", "features", "multitouch", "voice", "voice_port", "wake",
-              "sdk", "dpi", "inch", "model", "adb", "dnd", "front", "pkg"}
+              "sdk", "dpi", "inch", "model", "adb", "dnd", "front", "pkg", "beacon"}
 
 
 def _small(caps: dict, cams: list = ()) -> dict:
@@ -146,7 +146,7 @@ def register_poll(dev_id: str, request: Request):
 core.open_route(register_poll)
 
 
-_CAPS_VOLATILE = ("battery", "charging", "ip", "hold", "adb", "dnd", "front")
+_CAPS_VOLATILE = ("battery", "charging", "ip", "hold", "adb", "dnd", "front", "beacon")
 
 
 def _durable(caps):

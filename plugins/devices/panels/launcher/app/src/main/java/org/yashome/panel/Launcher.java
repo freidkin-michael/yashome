@@ -99,6 +99,9 @@ public class Launcher extends Activity implements Runnable,
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             need.add(android.Manifest.permission.CAMERA);
         }
+        if (android.os.Build.VERSION.SDK_INT >= 31 && Beacon.hasLe(this) && !Beacon.allowed(this)) {
+            need.add(android.Manifest.permission.BLUETOOTH_ADVERTISE);     // the house's beacon (caps.beacon no_perm)
+        }
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[need.size()]), 7);
     }
 

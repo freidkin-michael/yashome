@@ -239,3 +239,6 @@ POST   /api/zigbee/ui                           {url}: a pass (a cookie for /plu
 The panels plug-in's content fit has `GET`/`PATCH /api/panels/fit-settings` (its tunables, PATCH with the house token),
 `POST /api/panels/fit` (the plans of up to 200 widgets) and `PUT /api/panels/{name}/fit` (a panel's switch); its README
 describes them.
+`PUT /api/panels/{name}/beacon` `{on}` is a panel's "Send the house's beacon" (400 for a board without Bluetooth);
+`GET /api/panels` shows it as `beacon: {able, on, minor, state, mac}`, and `GET /api/family/beacon` lists the panels
+that send it from a room (`panels: [{panel, room, major, minor, mac}]`); both READMEs describe them.

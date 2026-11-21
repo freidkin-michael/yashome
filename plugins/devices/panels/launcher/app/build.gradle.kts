@@ -12,8 +12,8 @@ android {
         applicationId = (project.findProperty("yashAppId") as String?) ?: "org.yashome.panel"
         minSdk = 24
         targetSdk = 34
-        versionCode = 24
-        versionName = "4.4"
+        versionCode = 25
+        versionName = "4.5"
     }
 
     compileOptions {

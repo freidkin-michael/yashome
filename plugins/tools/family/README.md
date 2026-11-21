@@ -70,10 +70,15 @@ yashGen Yash build) and say the address they send from on `<node>/beacon/mac` (r
 a node's room is the room of its device on the map; a node that is not on the map is ignored, and moving it on the map moves
 its room without a new firmware. The app's Settings has "Find my room by the house beacons" (off by default; on asks Android
 for the Bluetooth scan, the location on Android 11 and older): once a minute it listens 4 s for the house's UUID
-(`GET /api/family/me/beacons`) and sends what it hears (`POST /api/family/me/near {heard: [{mac, rssi}]}`); the house takes the
+(`GET /api/family/me/beacons`) and sends what it hears (`POST /api/family/me/near {heard: [{mac, rssi, major, minor}]}`); the house takes the
 loudest placed node and answers the room. The Family page shows "in <room>" for 3 minutes after the last answer.
 `GET /api/family/beacon` (dashboard): the UUID (made once, `plugin-state/family/beacon.json`; firmware builds take it as the
-secret `beacon_uuid`) and which nodes send, from where.
+secret `beacon_uuid`) and which nodes send, from where, and `panels: [{panel, room, major, minor, mac}]`.
+
+The wall panels send it too (the panels plug-in: Panels -> a panel's card -> "Send the house's beacon"): a panel counts in
+the room its card names, not by the map; a panel without a room counts for nothing. An ESP screen is known by its address
+(`panel/<name>/beacon/mac`, retained), a tablet by major 22864 and the minor the house gave the panel (Android sends
+from an address that changes; the app sends major and minor from version 0.48.0, an older app finds the ESP screens only).
 
 ## Updating the app from the house
 

@@ -260,7 +260,7 @@ object HomeApi {
     /** The house's beacon UUID (room finding). */
     fun beaconUuid(ctx: Context): String = JSONObject(call(req(ctx, "/api/family/me/beacons").build())).getString("uuid")
 
-    /** What the phone hears of the house's beacons [{mac, rssi}]; the room the house makes of it, or null. */
+    /** What the phone hears of the house's beacons [{mac, rssi, major?, minor?}]; the room the house makes of it, or null. */
     fun near(ctx: Context, heard: JSONArray): String? {
         val r = JSONObject(call(req(ctx, "/api/family/me/near").post(jsonBody(JSONObject().put("heard", heard))).build()))
         return if (r.isNull("room")) null else r.getString("room")

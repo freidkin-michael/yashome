@@ -59,6 +59,7 @@ public class Caps {
         o.put("mic", false);            // no voice in this app yet: the panel offers no microphone widget
         o.put("speaker", pm.hasSystemFeature("android.hardware.audio.output"));
         o.put("bt", pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH));
+        o.put("beacon", Beacon.state());     // the house's iBeacon: on, off or why not
         o.put("multitouch", pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN_MULTITOUCH));
 
         JSONArray sens = new JSONArray();
@@ -88,7 +89,7 @@ public class Caps {
         o.put("ip", ip());
         o.put("app", APP_VER);
         JSONArray f = new JSONArray();
-        f.put("panel"); f.put("pair"); f.put("settings"); f.put("camera");
+        f.put("panel"); f.put("pair"); f.put("settings"); f.put("camera"); f.put("beacon");
         o.put("cam_port", CamServer.PORT);
         o.put("features", f);
         return o;
