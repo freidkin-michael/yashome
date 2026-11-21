@@ -116,7 +116,8 @@ function renderRoom(app, rid){
     activeTab = 'fav'; rememberTab('fav');
     await reloadRooms();
   };
-  const devs = roomServes(room).map(id => BY_ID[id]).filter(Boolean);      // the devices serving the room, wherever they stand
+  // the devices serving the room, wherever they stand, in the order its Order mode left
+  const devs = applyTabOrder('room:' + room.id, roomServes(room).map(id => BY_ID[id]).filter(Boolean));
   if(devs.length > 1){
     const ord = document.createElement('button');
     ord.className = 'dlg-btn' + (gridEditMode ? ' primary' : '');
@@ -144,7 +145,9 @@ function renderRoom(app, rid){
     for(const f of HomePlugins.cards) HomePlugins.safe(f, cd, d);   // plug-in decorations
     cd.dataset.dev = d.id;
     if(gridEditMode) armGridDrag(cd, g, activeTab, async parent => {
-      // visible order + the room's invisible (missing) members at the tail
+      // the tiles as they stand, one serving from another room too (Done and a reload draw this order);
+      // the room's own list: visible order + its invisible (missing) members at the tail
+      saveTabOrder('room:' + room.id, parent);
       const phys = room.devices || [], visible = Array.from(parent.children).map(x => x.dataset.dev).filter(id => id && phys.includes(id));
       room.devices = visible.concat(phys.filter(id => !visible.includes(id)));    // one serving from another room stays out of this one
       try{

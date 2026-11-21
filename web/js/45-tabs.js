@@ -181,6 +181,7 @@ function render(){
   const a = document.activeElement, fid = a && a !== document.body && a.id;
   renderPage();
   updateCards();                                  // a card drawn for an offline device is off at once, not at the next frame
+  packGrids();                                    // the values just put in change the tiles' heights: packed by those, as Order mode packed them
   if(fid && !openModalId){                        // the keyboard's place survives the redraw
     const n = document.getElementById(fid);
     if(n && n !== document.activeElement && n.tabIndex >= 0) n.focus({preventScroll: true});
