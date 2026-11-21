@@ -284,6 +284,32 @@ mp.add_key_binding("UP", "media-seek-min-on", function() mp.commandv("osd-msg-ba
 mp.add_key_binding("DOWN", "media-seek-min-back", function() mp.commandv("osd-msg-bar", "seek", "-60") end)
 mp.register_event("file-loaded", function() mp.set_property_bool("fullscreen", true) end)
 
+-- the controls (mpv's OSC) only while the pointer moves: shown on a move, gone OSC_HIDE_S after the last one, wherever the
+-- pointer rests (the OSC's own "auto" keeps them while the pointer is over them - the touchmouse leaves it at the bottom)
+local OSC_HIDE_S = 3       -- time to reach a button of it and tap
+local osc_timer, last_xy
+local function osc(mode) mp.commandv("script-message", "osc-visibility", mode, "no-osd") end
+mp.observe_property("mouse-pos", "native", function(_, p)
+    if type(p) ~= "table" or p.x == nil then return end
+    local xy = p.x .. ":" .. p.y
+    if xy == last_xy then return end
+    local first = last_xy == nil
+    last_xy = xy
+    if first then return end                -- the pointer's place when mpv starts: not a move
+    osc("auto")
+    if osc_timer then osc_timer:kill() end
+    osc_timer = mp.add_timeout(OSC_HIDE_S, function() osc("never") end)
+end)
+mp.register_event("file-loaded", function() osc("never") end)
+
+-- the mouse of a TV player (the touchmouse): a click on the picture pauses / goes on, a double click never leaves full
+-- screen (it showed the window's title), the wheel (two fingers) seeks 10 s; the OSC's buttons win while it is shown
+-- under the pointer, the menu's keys while it is open
+mp.add_key_binding("MBTN_LEFT", "media-click-pause", function() mp.commandv("osd-msg", "cycle", "pause") end)
+mp.add_key_binding("MBTN_LEFT_DBL", "media-no-dbl", function() end)
+mp.add_key_binding("WHEEL_UP", "media-wheel-on", function() mp.commandv("osd-msg-bar", "seek", "10") end)
+mp.add_key_binding("WHEEL_DOWN", "media-wheel-back", function() mp.commandv("osd-msg-bar", "seek", "-10") end)
+
 for _, k in ipairs(OPEN_KEYS) do            -- instead of Enter = next file and a right click = pause
     mp.add_forced_key_binding(k, "media-open-" .. k, function() if menu then menu_fns[k]() else open_menu() end end)
 end

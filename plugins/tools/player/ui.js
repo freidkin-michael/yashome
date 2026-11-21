@@ -10,6 +10,7 @@ const MID = '__player_film__';
 let PLAYERS = [], RECENT = [];
 // the keys' icons (drawn: a font without the glyph would show a box), as on a remote
 const ICO = {
+  power: '<path d="M12 3v9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
   rew: '<path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/>', ff: '<path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/>',
   back: '<path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
   fwd: '<path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -99,7 +100,8 @@ function html(p, withName, noUrl){                // noUrl: Films, where the sea
       ${key('data-cmd="stop" style="color:var(--bad)"', 'stop', 'Stop')}
       ${w.episode != null ? key('data-step="prev"', 'prev', 'Previous episode') + key('data-step="next"', 'next', 'Next episode')
         + key('data-step="season"', 'season', 'Next season') : ''}${sep}` : '';
-  const vol = p.error && !on ? '' : `<div class="pl-keys" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;align-items:center">${keys}
+  const tvKey = p.tv ? key(`data-tv="${p.tv_on ? 0 : 1}"${p.tv_on ? ' style="color:var(--ok, #22c55e)"' : ''}`, 'power', p.tv_on ? 'TV off' : 'TV on') + sep : '';
+  const vol = p.error && !on ? '' : `<div class="pl-keys" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;align-items:center">${tvKey}${keys}
       ${key('data-cmd="volume" data-by="-5"', 'voldown', 'Volume down')}
       <span class="bindcaption" style="min-width:34px;text-align:center">${st.volume == null ? '?' : Math.round(st.volume)}%</span>
       ${key('data-cmd="volume" data-by="5"', 'volup', 'Volume up')}
@@ -127,6 +129,7 @@ function wire(el, redraw){
     };
     one.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => go(() => send(path + '/cmd', {cmd: b.dataset.cmd,
       ...(b.dataset.by ? {by: Number(b.dataset.by)} : {})}), b));
+    one.querySelectorAll('[data-tv]').forEach(b => b.onclick = () => go(() => send(path + '/tv', {on: b.dataset.tv === '1'}), b));   // its TV on / off
     one.querySelectorAll('[data-step]').forEach(b => b.onclick = () => go(() => send(path + '/next', {step: b.dataset.step}), b));   // a series: the episode before / after, the next season
     const mv = one.querySelector('[data-move]');                  // a Media player's film goes on on another one
     if(mv) mv.onclick = async () => {

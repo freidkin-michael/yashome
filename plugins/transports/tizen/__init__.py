@@ -230,10 +230,21 @@ def _stop_waking(dev_id: str):
         old.cancel()
 
 
+def _adopt_token(dev_id: str, token: str):
+    """The TV handed out a new token on connect (its owner pressed Allow again): kept, so it never asks twice."""
+    if _tokens.get(dev_id) == token:
+        return
+    _tokens[dev_id] = token
+    if not _tokens_broken:
+        _save_tokens()
+    core.log.info(f"[tizen] {dev_id}: the TV gave a new token, kept")
+
+
 async def _press(dev_id: str, host: str, token: str, key: str):
     """One key over the TV's live channel (tvbase.press): the first press after idle connects."""
     tv.check_keys(key)
-    await asyncio.wait_for(tvbase.press((TRANSPORT, dev_id, host, token), lambda: tv.open_channel(host, token),
+    await asyncio.wait_for(tvbase.press((TRANSPORT, dev_id, host, token),
+                                        lambda: tv.open_channel(host, token, lambda t: _adopt_token(dev_id, t)),
                                         lambda socks: tv.send_keys(socks, key)), 15)
 
 

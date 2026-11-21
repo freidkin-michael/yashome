@@ -16,8 +16,11 @@ user has to be logged in on the screen). Remove (`media-remove.sh`) takes the un
 same run installs it too (`touchmouse-install.sh` after this one: the helper's `ROLE_THEN`, asked by the house with
 `"then": true`). It stays a role of its own: Remove of the media player leaves it.
 
-**On the screen**: mpv full screen with no frame; its controls (OSC) show only while the pointer moves and fade 1.5 s
-after; the arrows seek 10 s, up / down a minute, like the card's keys (the menu's own keys win while it is open).
+**On the screen**: mpv full screen with no frame; its controls (OSC) show only while the pointer moves and go 3 s
+after the last move, wherever the pointer rests (media-menu.lua switches the OSC between auto and never); the arrows
+seek 10 s, up / down a minute, like the card's keys (the menu's own keys win while it is open). The mouse (the
+touchmouse): a click on the picture pauses / goes on, a double click does nothing (never leaves full screen), the wheel
+seeks 10 s, a right click opens the menu; the OSC's own buttons work while it is shown.
 
 | file (`host/`) | what |
 |---|---|

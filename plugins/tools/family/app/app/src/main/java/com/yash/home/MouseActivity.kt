@@ -28,7 +28,9 @@ import kotlin.math.min
 /** Touchpad mouse for a player (a media player, a PC): the same UDP receivers as the wall panels; the list of players
  *  comes from /api/touchmouse (plug-in touchmouse). The pad ("m dx dy", "b l|r|m 1|0", "w n") fills the screen; under it
  *  one row: rewind, Play/Pause, fast forward (the arrow keys: a player seeks) and, on the right, the computer's own volume
- *  ("k voldown|mute|volup"). */
+ *  ("k voldown|mute|volup"). Drag and drop like a laptop's touchpad: a tap, then within DRAG_MS a touch that moves holds
+ *  the left button ("b l 1") until the finger lifts ("b l 0"); a still finger sends "m 0 0" every second meanwhile, so the
+ *  receiver's guard (a held button with no datagram for 2 s is let go) does not drop it. */
 class MouseActivity : AppCompatActivity() {
     companion object {
         private const val PAD = "#2E3746"; private const val PAD_ON = "#3A4558"     // the panels' pad and its touched shade
@@ -37,6 +39,16 @@ class MouseActivity : AppCompatActivity() {
     private val gain = 2.5f
     private val accel = 8f
     private val scrollPx = 24f
+    private val dragMs = 300L                    // a touch this soon after a tap: the next move drags
+    private var dragging = false
+    private val keepHeld = object : Runnable {
+        override fun run() { if (dragging) { send("m 0 0"); h.postDelayed(this, 1000) } }
+    }
+
+    private fun drop() {
+        if (!dragging) return
+        dragging = false; h.removeCallbacks(keepHeld); send("b l 0")
+    }
     private var targets = listOf<JSONObject>()
     private var target: JSONObject? = null
     private lateinit var picker: Spinner
@@ -131,16 +143,18 @@ class MouseActivity : AppCompatActivity() {
     private inner class Pad : View.OnTouchListener {
         private var lx = 0f; private var ly = 0f; private var fx = 0f; private var fy = 0f; private var sy = 0f
         private var path = 0f; private var fingers = 0; private var t0 = 0L
+        private var tapUp = 0L; private var armed = false     // the last tap's lift; this touch may drag
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             val den = resources.displayMetrics.density
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     t0 = SystemClock.uptimeMillis(); path = 0f; fx = 0f; fy = 0f; sy = 0f; fingers = 1
+                    armed = t0 - tapUp < dragMs
                     lx = e.x; ly = e.y; (v.background as? GradientDrawable)?.setColor(Color.parseColor(PAD_ON))
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
-                    fingers = maxOf(fingers, e.pointerCount)
+                    fingers = maxOf(fingers, e.pointerCount); armed = false
                     ly = (0 until e.pointerCount).map { e.getY(it) }.average().toFloat()
                 }
                 MotionEvent.ACTION_MOVE -> if (e.pointerCount >= 2) {
@@ -155,6 +169,9 @@ class MouseActivity : AppCompatActivity() {
                     lx = e.x; ly = e.y
                     val d = hypot(dx, dy); val g = gain * (1 + min(2f, d / accel))
                     path += d; fx += dx * g; fy += dy * g
+                    if (armed && !dragging && path >= 4f) {        // tap, then touch and move: hold the button
+                        armed = false; dragging = true; send("b l 1"); h.postDelayed(keepHeld, 1000)
+                    }
                     val ix = fx.toInt(); val iy = fy.toInt()
                     if (ix != 0 || iy != 0) { fx -= ix; fy -= iy; send("m $ix $iy") }
                 }
@@ -162,17 +179,26 @@ class MouseActivity : AppCompatActivity() {
                     val rest = (0 until e.pointerCount).filter { it != e.actionIndex }
                     lx = e.getX(rest[0]); ly = rest.map { e.getY(it) }.average().toFloat()
                 }
-                MotionEvent.ACTION_CANCEL -> (v.background as? GradientDrawable)?.setColor(Color.parseColor(PAD))
+                MotionEvent.ACTION_CANCEL -> { (v.background as? GradientDrawable)?.setColor(Color.parseColor(PAD)); drop(); armed = false }
                 MotionEvent.ACTION_UP -> {
                     (v.background as? GradientDrawable)?.setColor(Color.parseColor(PAD))
-                    if (SystemClock.uptimeMillis() - t0 < 250 && path < 12f) {
+                    val now = SystemClock.uptimeMillis()
+                    if (dragging) { drop(); tapUp = 0L }                      // the drop: not a tap
+                    else if (now - t0 < 250 && path < 12f) {
                         val b = if (fingers >= 3) "m" else if (fingers == 2) "r" else "l"
                         send("b $b 1"); send("b $b 0")
-                    }
+                        tapUp = if (b == "l") now else 0L
+                    } else tapUp = 0L
+                    armed = false
                 }
             }
             return true
         }
+    }
+
+    override fun onPause() {
+        drop()                                   // never leave the button held on the computer
+        super.onPause()
     }
 
     override fun onDestroy() {

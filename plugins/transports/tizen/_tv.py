@@ -114,9 +114,13 @@ def check_keys(*names: str):
             raise ValueError(f"not a key: {k!r}")
 
 
-async def open_channel(host: str, token: str) -> list:
-    """[the remote-control channel], connected and accepted: what a press needs, kept open by the plug-in."""
-    ws, _ = await _open(host, token, 8)
+async def open_channel(host: str, token: str, on_token=None) -> list:
+    """[the remote-control channel], connected and accepted: what a press needs, kept open by the plug-in.
+    A TV that took the old token no more asks its owner (Allow) and hands out a new one: on_token(new) keeps it,
+    or the next connect asks again."""
+    ws, got = await _open(host, token, 8)
+    if on_token and got and got != token:
+        on_token(got)
     return [ws]
 
 

@@ -102,10 +102,22 @@ def _state(p: dict) -> tuple:
         return None, e.detail
 
 
+def _tv_on(p: dict):
+    """Its TV on (True), off or not answering (False); None: no TV of the house at this player."""
+    tv = p.get("tv")
+    if not tv or tv not in core.DEVICES:
+        return None
+    try:
+        st = core.get_status(tv) or {}
+    except Exception:       # a status that cannot be read: shown as off, the button turns it on
+        return False
+    return bool(st.get("online")) and (st.get("values") or {}).get("power") is True
+
+
 def _view(p: dict, st=None, err=None) -> dict:
     tv = core.DEVICES.get(p.get("tv") or "") or {}
     return {"id": p["id"], "name": p["name"], "kind": p.get("kind") or "player", "tv": p.get("tv") if tv else None, "tv_name": tv.get("name"),
-            "input": p.get("input"), "state": st, "error": err, "watching": _watch["now"].get(p["id"])}
+            "tv_on": _tv_on(p), "input": p.get("input"), "state": st, "error": err, "watching": _watch["now"].get(p["id"])}
 
 
 @core.app.get("/api/player")
@@ -158,6 +170,31 @@ async def api_play(pid: str, body: PlayBody):
     st = await asyncio.to_thread(_send, p, cmd)
     core.log.info(f"[player] {p['name']}: plays {body.title.strip() or body.url.strip()[:80]}")
     return {**_view(p, st), "tv_note": tv}
+
+
+class TvBody(core.Body):
+    on: bool
+
+
+@core.use_route
+@core.app.post("/api/player/{pid}/tv")
+async def api_tv(pid: str, body: TvBody):
+    """The player's TV on (and on the player's input: the same as before a film) or off, beside its keys."""
+    p = await asyncio.to_thread(_player, pid)
+    tv = p.get("tv")
+    if not tv or tv not in core.DEVICES:
+        raise HTTPException(409, f"{p['name']}: no TV of the house at this player (Settings -> its player -> TV)")
+    note = ""
+    if body.on:
+        note = await _tv_ready(p)
+    else:
+        try:
+            await core.control(tv, core.ControlBody(code="power", value=False, source="player"))
+        except HTTPException as e:
+            note = str(e.detail)
+    core.log.info(f"[player] {p['name']}: TV {'on' if body.on else 'off'}{' - ' + note if note else ''}")
+    st, err = await asyncio.to_thread(_state, p)
+    return {**_view(p, st, err), "tv_note": note}
 
 
 class CmdBody(core.Body):

@@ -39,6 +39,8 @@ class FakeTV:
         self.keys, self.apps, self.tokens = [], [], set()
         self.conns = 0                                            # remote-channel connections
         self.allow = True
+        self.reissue = ""                                         # a real TV: an unknown token -> Allow -> this new token
+        self.prompts = 0                                          # times the owner was asked (Allow)
         self.http_port, self.ws_port = _free(), _free()
         fake = self
 
@@ -86,10 +88,15 @@ class FakeTV:
             self.conns += 1
             q = ws.request.path.split("?", 1)[1] if "?" in ws.request.path else ""
             tok = dict(p.split("=", 1) for p in q.split("&") if "=" in p).get("token", "")
-            if tok and tok not in self.tokens:
+            if tok and tok not in self.tokens and self.reissue:
+                self.prompts += 1
+                self.tokens.add(self.reissue)
+                tok = self.reissue
+            elif tok and tok not in self.tokens:
                 await ws.send(json.dumps({"event": "ms.channel.unauthorized"}))
                 return
             if not tok:
+                self.prompts += 1
                 if not self.allow:
                     await ws.send(json.dumps({"event": "ms.channel.timeOut"}))
                     return
@@ -593,3 +600,24 @@ def test_a_tv_whose_cable_is_broken_is_reached_and_woken_over_its_spare_wi_fi(wa
         known.update(f())
     assert {"127.0.0.2", "127.0.0.1"} <= set(known)                # Add a TV: both addresses are this TV
     assert _add(c, host="127.0.0.2").status_code == 200 and "wifi_host" not in me._tv("tv_t")             # cleared when emptied
+
+
+def test_a_new_token_the_tv_hands_out_is_kept_so_it_asks_only_once(fake, tmp_path, monkeypatch):
+    """A TV that no longer takes the kept token asks its owner (Allow) and hands out a new one: the house keeps it
+    (memory and tokens.json), so the next power-off connects with it and the TV does not ask again."""
+    monkeypatch.setattr(me, "TOKENS_PATH", tmp_path / "tokens.json")
+    monkeypatch.setattr(me, "_tokens_broken", False)
+    c = TestClient(core.app)
+    _add(c)
+    me._tokens["tv_t"] = "old-cable-token"
+    fake.reissue = "new-wifi-token-88"
+    me._store("tv_t", True, {})
+    assert c.post("/api/devices/tv_t/control", headers=HOUSE, json={"code": "power", "value": False}).status_code == 200
+    assert fake.wait_keys(1) == ["KEY_POWER"] and fake.prompts == 1
+    assert me._tokens["tv_t"] == "new-wifi-token-88"
+    assert json.load(open(tmp_path / "tokens.json"))["tv_t"] == "new-wifi-token-88"
+    me._last_off.pop("tv_t", None); me._expect.pop("tv_t", None)   # later: the TV is on again (our off settled)
+    me._store("tv_t", True, {})
+    assert c.post("/api/devices/tv_t/control", headers=HOUSE, json={"code": "power", "value": False}).status_code == 200
+    assert fake.wait_keys(2) == ["KEY_POWER", "KEY_POWER"]
+    assert fake.prompts == 1                                     # the second off: no new Allow on the TV
