@@ -22,6 +22,15 @@ const ICO = {
   mute: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.4-2.4-1.4-1.4-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4z"/>',
   move: '<path d="M4 11h11.2l-4.6-4.6L12 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/>'};
 const ico = n => `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" style="vertical-align:middle">${ICO[n]}</svg>`;
+// the player's keys: lighter than the card so they read at a glance (human 21.11 "too dark"); a state is a colour
+// (its TV on: green, sound off: yellow). One sheet: a key's own style (Stop's red) still wins.
+if(!document.getElementById('pl-key-look')){
+  const css = document.createElement('style'); css.id = 'pl-key-look';
+  css.textContent = '.pl-keys .dlg-btn:not(.primary){background:#2f3949;border:1px solid #46536a;color:var(--txt, #e6eaf0)}'
+    + '.pl-keys .dlg-btn:not(.primary):hover{background:#3a4659}'
+    + '.pl-keys [data-tv][data-on="1"]{color:var(--ok, #3ad29f)}.pl-keys [data-cmd="mute"][data-on="1"]{color:var(--on, #FFC34D)}';
+  document.head.appendChild(css);
+}
 const key = (attrs, icon, title, text, primary) => `<button class="dlg-btn${primary ? ' primary' : ''}" ${attrs} title="${esc(i18n(title))}" aria-label="${esc(i18n(title))}" style="min-width:0;padding:6px 9px;height:auto;line-height:1">${
   ico(icon)}${text ? ` <span style="font-size:12px">${esc(i18n(text))}</span>` : ''}</button>`;
 
@@ -100,12 +109,14 @@ function html(p, withName, noUrl){                // noUrl: Films, where the sea
       ${key('data-cmd="stop" style="color:var(--bad)"', 'stop', 'Stop')}
       ${w.episode != null ? key('data-step="prev"', 'prev', 'Previous episode') + key('data-step="next"', 'next', 'Next episode')
         + key('data-step="season"', 'season', 'Next season') : ''}${sep}` : '';
-  const tvKey = p.tv ? key(`data-tv="${p.tv_on ? 0 : 1}"${p.tv_on ? ' style="color:var(--ok, #22c55e)"' : ''}`, 'power', p.tv_on ? 'TV off' : 'TV on') + sep : '';
-  const vol = p.error && !on ? '' : `<div class="pl-keys" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;align-items:center">${tvKey}${keys}
+  // its TV's power: first in the row of keys, green while the TV is on; shown even when the player does not answer
+  const tvKey = p.tv ? key(`data-tv="${p.tv_on ? 0 : 1}" data-on="${p.tv_on ? 1 : 0}"`, 'power', p.tv_on ? 'TV off' : 'TV on') : '';
+  const sound = p.error && !on ? '' : `
       ${key('data-cmd="volume" data-by="-5"', 'voldown', 'Volume down')}
       <span class="bindcaption" style="min-width:34px;text-align:center">${st.volume == null ? '?' : Math.round(st.volume)}%</span>
       ${key('data-cmd="volume" data-by="5"', 'volup', 'Volume up')}
-      ${key('data-cmd="mute"', st.mute ? 'volup' : 'mute', st.mute ? 'Sound on' : 'Mute')}</div>
+      ${key(`data-cmd="mute" data-on="${st.mute ? 1 : 0}"`, st.mute ? 'volup' : 'mute', st.mute ? 'Sound on' : 'Mute')}`;
+  const vol = !tvKey && !sound ? '' : `<div class="pl-keys" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;align-items:center">${tvKey}${keys}${sound}</div>
     ${on && (filmPicks || pick('audio') || pick('sub') || (p.kind === 'media' && others.length)) ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center">
       ${filmPicks}${pick('audio')}${pick('sub')}
       ${p.kind === 'media' && others.length ? `<span style="display:inline-flex;gap:4px;align-items:center;margin-left:auto">

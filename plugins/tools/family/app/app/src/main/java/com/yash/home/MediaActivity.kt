@@ -368,15 +368,7 @@ class MediaActivity : AppCompatActivity() {
             val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(10), dp(8), dp(10), dp(8)) }
             val tv = p.optString("tv_name").let { if (it.isNotEmpty() && it != "null") " \u00b7 $it" else "" }
             val err = p.optString("error").let { if (it.isNotEmpty() && it != "null") it else "" }
-            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            top.addView(TextView(this).apply { text = p.optString("name") + tv; textSize = 16f }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            if (p.has("tv_on") && !p.isNull("tv_on")) {           // its TV's power, as on the dashboard: on = power + the player's input
-                val tvOn = p.optBoolean("tv_on")
-                top.addView(iconKey(R.drawable.ir_power, if (tvOn) R.string.media_tv_off else R.string.media_tv_on) { tvPower(p, !tvOn) }.apply {
-                    setColorFilter(if (tvOn) Color.rgb(0x22, 0xC5, 0x5E) else Color.GRAY)
-                }, LinearLayout.LayoutParams(dp(48), dp(44)))
-            }
-            c.addView(top)
+            c.addView(TextView(this).apply { text = p.optString("name") + tv; textSize = 16f })
             if (!on) c.addView(small(err.ifEmpty { getString(R.string.media_nothing_plays) }))
             else {
                 c.addView(TextView(this).apply { text = st.optString("title"); maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
@@ -435,6 +427,12 @@ class MediaActivity : AppCompatActivity() {
             }
             val vol = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val vk = LinearLayout.LayoutParams(dp(52), dp(44))
+            if (p.has("tv_on") && !p.isNull("tv_on")) {           // its TV's power first in the row, as on the dashboard: green while on
+                val tvOn = p.optBoolean("tv_on")
+                vol.addView(iconKey(R.drawable.ir_power, if (tvOn) R.string.media_tv_off else R.string.media_tv_on) { tvPower(p, !tvOn) }.apply {
+                    setColorFilter(if (tvOn) Color.rgb(0x3A, 0xD2, 0x9F) else Color.LTGRAY)
+                }, vk)
+            }
             vol.addView(iconKey(R.drawable.ir_vol_down, R.string.mouse_voldown) { cmd(p, JSONObject().put("cmd", "volume").put("by", -5)) }, vk)
             vol.addView(small(if (st.has("volume")) "${st.optDouble("volume").toInt()}%" else "?%").apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(48), WRAP_CONTENT))
             vol.addView(iconKey(R.drawable.ir_vol_up, R.string.mouse_volup) { cmd(p, JSONObject().put("cmd", "volume").put("by", 5)) }, vk)

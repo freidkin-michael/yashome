@@ -6,6 +6,7 @@ import ipaddress
 import json
 import re
 import threading
+import time
 
 from fastapi import HTTPException, Request
 from pydantic import Field
@@ -103,6 +104,17 @@ def _webos_apply(cfg, code, val, timeout: float = 15.0):
         core.log.warning(f"[webos] {cfg.get('id')}/{code}={val} failed: {t.exception()}"))
 
 
+# After the house switched a TV off, its SSAP is not opened for QUIET_AFTER_OFF_S: an LG off by SSAP keeps its network
+# up, and the next poll's connect woke its screen (21.11, tested: no poll for 3 min = stayed off, first poll = on).
+# The house's own power-on ends the quiet; the TV's own remote is seen again after it.
+QUIET_AFTER_OFF_S = 1800
+_webos_quiet: dict = {}            # dev_id -> monotonic time until which the TV is not polled
+
+
+def _quiet(dev_id: str) -> bool:
+    return time.monotonic() < _webos_quiet.get(dev_id, 0)
+
+
 async def _webos_poll_one(d, expect=None) -> bool:
     """Poll one TV into the status cache; returns power. While `expect` (the value a command
     just asked for) is not confirmed, power is NOT written: SSAP still answers a second or
@@ -113,6 +125,13 @@ async def _webos_poll_one(d, expect=None) -> bool:
         cur = core.status_copy(d["id"], empty)
         cur.setdefault("values", {})["power"] = False
         cur["online"] = False
+        tvbase.store("webos", d["id"], cur)
+        return False
+    if _quiet(d["id"]):                # just switched off by the house: no connect (it wakes the screen)
+        cur = core.status_copy(d["id"], empty)
+        cur.setdefault("values", {})["power"] = False
+        cur["online"] = True
+        cur.pop("stale", None)
         tvbase.store("webos", d["id"], cur)
         return False
     new = {}
@@ -243,11 +262,13 @@ async def _webos_control(cfg, code, val):
                 if not macs:
                     raise HTTPException(400, f"{cfg.get('name') or cfg['id']}: power-on needs a valid mac of the TV "
                                              "in devices.json (aa:bb:cc:dd:ee:ff)")
+                _webos_quiet.pop(cfg["id"], None)       # the house's power-on: polled again at once
                 for m in macs:
                     webos.wol(m.replace("-", ":"))       # one form the relay takes
             else:
                 await webos.command(ip, key, "power_off")
                 tvbase.drop("webos", cfg["id"])
+                _webos_quiet[cfg["id"]] = time.monotonic() + QUIET_AFTER_OFF_S
         elif code == "input":
             await webos.command(ip, key, "input", (cfg.get("_webos_inputs") or {}).get(str(val), str(val)))
         elif code == "app":

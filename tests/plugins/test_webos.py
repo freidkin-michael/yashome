@@ -660,3 +660,29 @@ def test_power_off_as_a_word_switches_off_and_never_wakes(ssap, monkeypatch):
     with pytest.raises(HTTPException) as e:
         asyncio.run(me._webos_control(tv, "power", "maybe"))
     assert e.value.status_code == 400
+
+
+def test_after_the_house_switches_it_off_the_tv_is_not_polled_so_its_screen_is_not_woken(ssap, monkeypatch):
+    """An LG switched off by SSAP keeps its network up and an SSAP connect woke its screen (21.11): after the house's
+    power-off no status connect for QUIET_AFTER_OFF_S, the card says off; the house's power-on polls it again at once."""
+    calls, state = ssap
+    asked = []
+    real = me.webos.status
+
+    async def status(ip, key):
+        asked.append(ip)
+        return await real(ip, key)
+    monkeypatch.setattr(me.webos, "status", status)
+    monkeypatch.setattr(me, "_webos_quiet", {})
+    tv = {**core.DEVICES["tv_test"], "mac": "00:11:22:33:44:55"}      # its own copy: an earlier test may change tv_test
+    asyncio.run(me._webos_control(tv, "power", False))
+    assert ("192.0.2.10", "test-client-key", "power_off", None) in calls
+    for _ in range(3):
+        assert asyncio.run(me._webos_poll_one(tv)) is False
+    assert asked == [] and core._status_copy("tv_test", {})["values"]["power"] is False
+    asyncio.run(me._webos_control(tv, "power", True))
+    assert asyncio.run(me._webos_poll_one(tv)) is True and asked == ["192.0.2.10"]
+    asyncio.run(me._webos_control(tv, "power", False))
+    monkeypatch.setitem(me._webos_quiet, "tv_test", 0)                 # the quiet is over: polled again
+    asyncio.run(me._webos_poll_one(tv))
+    assert len(asked) == 2
