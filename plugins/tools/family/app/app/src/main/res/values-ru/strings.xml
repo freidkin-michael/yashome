@@ -213,6 +213,8 @@
     <string name="media_watch">Смотреть</string>
     <string name="media_mouse">Тачмышь</string>
     <string name="media_pause">Пауза</string>
+    <string name="media_tv_on">Включить ТВ</string>
+    <string name="media_tv_off">Выключить ТВ</string>
     <string name="media_stop">Стоп</string>
     <string name="media_lately">Недавно</string>
     <string name="media_nothing">ничего не отправлено</string>

@@ -445,3 +445,19 @@ def test_a_source_that_fetches_its_own_posters_gives_them_through_the_house(film
     r = films.get("/api/player/poster", headers=HOUSE, params={"u": "https://walled.example.com/p.jpg"})
     assert r.status_code == 200 and r.content == b"PNGDATA" and r.headers["content-type"] == "image/png"
     assert me._posters["https://walled.example.com/p.jpg"] == "walled"
+
+
+def test_the_tv_key_beside_the_players_keys_turns_its_tv_on_onto_its_input_and_off(house):
+    """The TV's power key on a player's card (dashboard and app): tv_on in the view, POST /api/player/{pid}/tv {on}:
+    on = power + the player's input (as before a film), off = power off; a player without a TV of the house: 409."""
+    ps = {p["id"]: p for p in house.get("/api/player", headers=HOUSE).json()["players"]}
+    assert ps["living-pc"]["tv_on"] is False and ps["bedroom"]["tv_on"] is None   # bedroom has no TV of the house
+    r = house.post("/api/player/living-pc/tv", headers=HOUSE, json={"on": True})
+    assert r.status_code == 200 and r.json()["tv_note"] == "" and r.json()["tv_on"] is True
+    assert house.sent == [("tv_main", "power", True), ("tv_main", "input", "HDMI 3")]
+    house.sent.clear()
+    r = house.post("/api/player/living-pc/tv", headers=HOUSE, json={"on": False})
+    assert r.status_code == 200 and house.sent == [("tv_main", "power", False)] and r.json()["tv_on"] is False
+    r = house.post("/api/player/bedroom/tv", headers=HOUSE, json={"on": True})
+    assert r.status_code == 409 and "no TV of the house" in r.json()["detail"]
+    assert house.post("/api/player/living-pc/tv", headers=HOUSE, json={}).status_code == 422

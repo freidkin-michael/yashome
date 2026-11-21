@@ -212,6 +212,8 @@
     <string name="media_watch">Watch</string>
     <string name="media_mouse">Touchmouse</string>
     <string name="media_pause">Pause</string>
+    <string name="media_tv_on">TV on</string>
+    <string name="media_tv_off">TV off</string>
     <string name="media_stop">Stop</string>
     <string name="media_lately">Lately</string>
     <string name="media_nothing">nothing sent</string>

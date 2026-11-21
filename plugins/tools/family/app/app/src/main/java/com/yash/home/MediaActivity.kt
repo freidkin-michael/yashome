@@ -337,6 +337,19 @@ class MediaActivity : AppCompatActivity() {
         }
     }
 
+    // POST /api/player/{pid}/tv: the house says why when the TV does not follow (tv_note)
+    private fun tvPower(p: JSONObject, on: Boolean) {
+        busy = true; out.text = getString(R.string.media_sending)
+        bg {
+            try {
+                val r = HomeApi.postJson(this, "/api/player/" + enc(p.optString("id")) + "/tv", JSONObject().put("on", on))
+                val note = r.optString("tv_note")
+                ui { out.text = if (note.isNotEmpty() && note != "null") note else "" }
+            } catch (e: Exception) { say(e) }
+            ui { busy = false; loadPlayers() }
+        }
+    }
+
     private fun iconKey(icon: Int, what: Int, act: () -> Unit) = ImageButton(this).apply {
         setImageResource(icon); contentDescription = getString(what); setOnClickListener { act() }
         scaleType = ImageView.ScaleType.FIT_CENTER; setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -355,7 +368,15 @@ class MediaActivity : AppCompatActivity() {
             val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(10), dp(8), dp(10), dp(8)) }
             val tv = p.optString("tv_name").let { if (it.isNotEmpty() && it != "null") " \u00b7 $it" else "" }
             val err = p.optString("error").let { if (it.isNotEmpty() && it != "null") it else "" }
-            c.addView(TextView(this).apply { text = p.optString("name") + tv; textSize = 16f })
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(TextView(this).apply { text = p.optString("name") + tv; textSize = 16f }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            if (p.has("tv_on") && !p.isNull("tv_on")) {           // its TV's power, as on the dashboard: on = power + the player's input
+                val tvOn = p.optBoolean("tv_on")
+                top.addView(iconKey(R.drawable.ir_power, if (tvOn) R.string.media_tv_off else R.string.media_tv_on) { tvPower(p, !tvOn) }.apply {
+                    setColorFilter(if (tvOn) Color.rgb(0x22, 0xC5, 0x5E) else Color.GRAY)
+                }, LinearLayout.LayoutParams(dp(48), dp(44)))
+            }
+            c.addView(top)
             if (!on) c.addView(small(err.ifEmpty { getString(R.string.media_nothing_plays) }))
             else {
                 c.addView(TextView(this).apply { text = st.optString("title"); maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
