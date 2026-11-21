@@ -447,6 +447,20 @@ def set_fit(name: str, body: FitOnBody):
     return {"ok": True, "panel": name, "fit_content": body.on}
 
 
+@core.app.put("/api/panels/fit-all")
+@_locked
+def set_fit_all(body: FitOnBody):
+    """The Panels page's one switch: every panel but the knob as its own switch would set it, one save."""
+    names = sorted(n for n, p in _layouts.items() if p.get("hw") not in _KNOB_HWS)
+    for n in names:
+        _layouts[n]["fit_content"] = body.on
+    if names:
+        _save_layouts()
+    for n in names:
+        _publish(n)
+    return {"ok": True, "panels": names, "fit_content": body.on}
+
+
 @core.app.put("/api/panels/{name}/layout")
 def put_layout(name: str, body: LayoutBody):
     core.check_topic_name(name, "panel name")

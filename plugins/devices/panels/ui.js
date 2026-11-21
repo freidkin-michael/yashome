@@ -1,4 +1,4 @@
-// Panels tab: the wall panels by room (open, edit, room), and pairing of an Android tablet.
+// Panels tab: the wall panels (a click opens one in the builder), their content fit switch, the launcher, pairing.
 (() => {
   // window.PW (the panels' widgets) also draws the IR remote layout and the AC icons on dashboard cards
   if(!window.PW){
@@ -34,20 +34,16 @@
   // a card's action: an icon button in the core's look (as its pen and trash), its title the tooltip
   const actBtn = (name, title, cls, p) => `<button type="button" class="renbtn ${cls}" data-name="${esc(p.name)}" title="${esc(i18n(title))}"
     aria-label="${esc(i18n(title))}">${Home.icon(name, 16)}</button>`;
-  // what a card can do: edit, open beside, flash (ESP) or pair again (tablet), its room, delete; offline too
+  // what a card can do besides the builder (a click on it): pair again (tablet), its room, delete; offline too
   function actions(p){
     const opts = [`<option value="">${esc(i18n('no room'))}</option>`].concat(rooms.map(r =>
       `<option value="${esc(r.id)}"${r.id === p.room ? ' selected' : ''}>${esc(showName(r.name || r.id))}</option>`)).join('');
     return `<div class="pnl-acts">
-        ${Home.btnEdit(i18n('Open in the builder'), {class: 'pn-edit', 'data-name': p.name})}
-        ${actBtn('screen', 'Open beside', 'pn-float', p)}
-        ${hwFirmware.has(p.hw) ? actBtn('chip', 'Flash', 'pn-flash', p) : ''}
         ${isAndroid(p) ? actBtn('link', 'Pair again', 'pn-repair', p) : ''}
         <select class="askin pn-room" data-name="${esc(p.name)}" title="${esc(i18n('The room the panel is in.'))}" aria-label="${esc(i18n('Room'))}">${opts}</select>
         ${Home.btnDelete(i18n('Delete'), {class: 'pn-del', 'data-name': p.name})}</div>
       <div class="pnl-note">${isAndroid(p) ? `<div class="bindcaption">${esc(ago(p.seen) || i18n('never seen'))}</div>` : ''}
         ${hwFirmware.has(p.hw) ? screenLine(p) : ''}<div class="bindcaption pn-build" data-name="${esc(p.name)}"></div>
-        ${isKnob(p) ? '' : `<label class="bindcaption" title="${esc(i18n('Text, value and icon fill each widget of this panel; off: it looks as before'))}"><input type="checkbox" class="pn-fit" data-name="${esc(p.name)}"${p.fit_content ? ' checked' : ''}> ${esc(i18n('Fit content to widgets'))}</label>`}
         ${p.beacon && p.beacon.able ? beaconLine(p) : ''}</div>`;
   }
 
@@ -96,6 +92,7 @@
     .pnl-foot{font-size:14px;font-weight:600}
     .pnl-kind{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px;border:1px solid var(--line);vertical-align:middle}
     .pnl-kind.k-android{color:#7cc4ff;border-color:#2a4a66} .pnl-kind.k-esp{color:#ffb86b;border-color:#5c4128}
+    .pn-fitall.unknown::after{left:13px} [dir=rtl] .pn-fitall.unknown::after{right:13px;left:auto}   /* mixed: the core's dashed unknown, the knob midway */
   </style>`;
   let editing = null;          // the panel open in the builder ('' = the builder itself, to pick or create one); null = the cards
   function tile(p){
@@ -116,7 +113,11 @@
     ov.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:calc(var(--z-section) + 10);background:#0a0c10';   // over the settings, under a dialog
     document.body.appendChild(ov);
     const close = () => { removeEventListener('hashchange', close); removeEventListener('message', msg); ov.remove(); editing = null; };
-    const msg = e => { if(e.origin === location.origin && e.source === ov.contentWindow && e.data && e.data.type === 'panel-builder-close'){ close(); render(box); } };
+    const msg = e => {                                             // All panels; Open beside: the list, and that panel at the side
+      if(e.origin !== location.origin || e.source !== ov.contentWindow || !e.data) return;
+      if(e.data.type === 'panel-builder-close'){ close(); render(box); }
+      if(e.data.type === 'panel-builder-beside' && typeof e.data.panel === 'string'){ close(); render(box).then(() => floatOpen(e.data.panel)); }
+    };
     addEventListener('message', msg);
     addEventListener('hashchange', close);                         // the settings left (another page, Back): the builder goes too
   }
@@ -127,21 +128,10 @@
     await load();
     box.innerHTML = `${STYLE}<div style="padding:0 12px"><div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">
         <button class="dlg-btn primary" id="pn-builder">${esc(i18n('Panel builder'))}</button>
-        <button class="dlg-btn" id="pn-pair">${esc(i18n('Pair a panel'))}</button></div>
+        <button class="dlg-btn" id="pn-pair">${esc(i18n('Pair a panel'))}</button></div>${fitAllRow()}
       <div class="row" style="gap:8px;margin:0 0 8px"><span class="rlabel">${esc(i18n('Panel launcher'))} (${esc(i18n('Android tablets'))}):
         <span id="pn-app">\u2014</span></span><button class="dlg-btn" id="pn-app-qr" hidden>QR</button>
         <button class="dlg-btn" id="pn-app-build">${esc(i18n('Build the app'))}</button></div>
-      <div class="row" id="pn-snap-row" style="gap:8px;margin:0 0 8px;display:none"><span class="rlabel">${esc(i18n('Builder: snap distance'))}:</span>
-        <select id="pn-snap">${[2, 4, 6, 8, 10, 12, 16, 20].map(n => `<option>${n}</option>`).join('')}</select> px</div>
-      <div class="row" id="pn-fill-row" style="gap:8px;margin:0 0 8px;display:none"><span class="rlabel">${esc(i18n('Builder: fill from a room'))}:</span>
-        ${esc(i18n('gap'))} <select id="pn-fill-gap">${[0, 4, 6, 8, 10, 12, 16, 20, 30, 40].map(n => `<option>${n}</option>`).join('')}</select> px
-        ${esc(i18n('tile width'))} <select id="pn-fill-tile">${[120, 150, 180, 220, 260, 300, 400].map(n => `<option>${n}</option>`).join('')}</select> px</div>
-      <div class="row" id="pn-fit-row" style="gap:8px;margin:0 0 8px;display:none"><span class="rlabel">${esc(i18n('Builder: content fit'))}:</span>
-        ${esc(i18n('padding'))} <select id="pn-fit-pad">${[0, 2, 4, 6, 8, 10, 12, 16, 20, 24].map(n => `<option>${n}</option>`).join('')}</select> px
-        ${esc(i18n('smallest font'))} <select id="pn-fit-min">${[10, 12, 14, 16, 18, 20, 24, 28, 32, 40].map(n => `<option>${n}</option>`).join('')}</select> px
-        ${esc(i18n('largest font'))} <select id="pn-fit-max">${[40, 48, 64, 80, 128, 160, 200, 240, 320, 480, 640, 800].map(n => `<option>${n}</option>`).join('')}</select> px
-        ${esc(i18n('lines for a name'))} <select id="pn-fit-lines">${[1, 2, 3].map(n => `<option>${n}</option>`).join('')}</select>
-        ${esc(i18n('icon'))} <select id="pn-fit-icon">${[25, 30, 35, 40, 45, 50, 55, 60].map(n => `<option>${n}</option>`).join('')}</select> %</div>
       <div id="pn-app-qrbox" hidden style="margin:0 0 8px"><img id="pn-app-qrimg" alt="" style="width:200px;height:200px;image-rendering:pixelated">
         <div class="bindcaption" id="pn-app-qrurl"></div></div>
       <div class="bindcaption" id="pn-app-log"></div>
@@ -152,23 +142,13 @@
       editing = c.dataset.name; render(box);
     });
     box.querySelector('#pn-builder').onclick = () => { editing = ''; render(box); };
-    box.querySelectorAll('.pn-edit').forEach(b => b.onclick = () => { editing = b.dataset.name; render(box); });
-    box.querySelectorAll('.pn-float').forEach(b => b.onclick = () => floatOpen(b.dataset.name));
     box.querySelector('#pn-pair').onclick = pairChoice;
     box.querySelector('#pn-app-build').onclick = buildApp;
     box.querySelector('#pn-app-qr').onclick = appQr;
     appState();
-    snapRow(box);
-    fillRow(box);
-    fitRow(box);
-    box.querySelectorAll('.pn-fit').forEach(c => c.onchange = async () => {
-      try {
-        await Home.api(`/api/panels/${encodeURIComponent(c.dataset.name)}/fit`, {...J({on: c.checked}), method: 'PUT'});
-        const p = panels.find(x => x.name === c.dataset.name);
-        if(p) p.fit_content = c.checked;
-        reloadFrames(c.closest('.pnl-card') || box);            // that card's preview draws by the switch now
-      } catch(e){ c.checked = !c.checked; Home.toast(e.message || String(e)); }
-    });
+    fitAllShow(box);
+    const sw = box.querySelector('.pn-fitall');
+    if(sw){ sw.onclick = () => fitAll(box); sw.onkeydown = ev => { if(ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); fitAll(box); } }; }
     box.querySelectorAll('.pn-beacon').forEach(c => c.onchange = async () => {
       try {
         await Home.api(`/api/panels/${encodeURIComponent(c.dataset.name)}/beacon`, {...J({on: c.checked}), method: 'PUT'});
@@ -176,7 +156,6 @@
         if(p){ p.beacon.on = c.checked; const n = c.closest('.pnl-note').querySelector('.pn-beacon-note'); if(n) n.textContent = beaconNote(p); }
       } catch(e){ c.checked = !c.checked; Home.toast(e.message || String(e)); }
     });
-    box.querySelectorAll('.pn-flash').forEach(b => b.onclick = () => flash(box, b.dataset.name));
     box.querySelectorAll('.pn-repair').forEach(b => b.onclick = pair);     // the tablet asks again with its own id
     box.querySelectorAll('.pn-del').forEach(b => b.onclick = async () => {
       if(!confirm(i18n('Delete panel {0}? What is on it goes, and its tablet must be connected again.', showName((panels.find(x => x.name === b.dataset.name) || {}).title) || b.dataset.name))) return;
@@ -197,58 +176,30 @@
     });
   }
 
-  // the builder's snap distance: how close a dragged widget must come to a guide to snap to it
-  async function snapRow(box){
-    const sel = box.querySelector('#pn-snap'), row = box.querySelector('#pn-snap-row');
-    let v;
-    try { v = (await Home.api('/api/panels/builder-settings')).snap_px; } catch(e){ return; }
-    if(!sel.isConnected) return;
-    row.style.display = ''; sel.value = String(v);
-    sel.onchange = async () => {
-      try { v = (await Home.api('/api/panels/builder-settings', {...J({snap_px: +sel.value}), method: 'PATCH'})).snap_px; }
-      catch(e){ Home.toast(e.message || String(e)); }
-      sel.value = String(v);
-    };
+  // the content fit of every panel but the knob, one switch over the cards: on, off or mixed (a click then turns all on);
+  // each panel still stores its own, as the builder shows it
+  const fitPanels = () => panels.filter(p => !isKnob(p));
+  const fitAllRow = () => !fitPanels().length ? '' : `<div class="row" style="gap:8px;margin:0 0 8px">
+      <span class="rlabel" title="${esc(i18n('Text, value and icon fill each widget of every panel; off: they look as before'))}">${esc(i18n('Fit content to widgets'))}</span>
+      <div class="toggle setting pn-fitall" role="switch" tabindex="0" aria-label="${esc(i18n('Fit content to widgets'))}"></div><span class="bindcaption pn-fitall-n"></span></div>`;
+  function fitAllShow(box){
+    const sw = box.querySelector('.pn-fitall');
+    if(!sw) return;
+    const all = fitPanels(), on = all.filter(p => p.fit_content).length, mixed = on > 0 && on < all.length;
+    sw.classList.toggle('on', on === all.length);
+    sw.classList.toggle('unknown', mixed);                         // the core's mixed state: aria-checked="mixed", dashed
+    sw.setAttribute('aria-checked', mixed ? 'mixed' : String(on === all.length));
+    sw.title = i18n(mixed ? 'Some panels fit their content, some not: a click turns it on for all' : 'Text, value and icon fill each widget of every panel; off: they look as before');
+    box.querySelector('.pn-fitall-n').textContent = mixed ? `${on}/${all.length}` : '';
   }
-
-  // the builder's fill: the space between the widgets it places and the tile width it aims at
-  async function fillRow(box){
-    const row = box.querySelector('#pn-fill-row'), sels = {gap_px: box.querySelector('#pn-fill-gap'), tile_px: box.querySelector('#pn-fill-tile')};
-    let v;
-    try { v = await Home.api('/api/panels/fill-settings'); } catch(e){ return; }
-    if(!row.isConnected) return;
-    row.style.display = '';
-    const show = () => { for(const k in sels){      // a value set elsewhere that is not in the list is added to it
-      const s = String(v[k]);
-      if(![...sels[k].options].some(o => o.value === s)) sels[k].append(new Option(s, s));
-      sels[k].value = s; } };
-    show();
-    for(const k in sels) sels[k].onchange = async () => {
-      try { v = await Home.api('/api/panels/fill-settings', {...J({[k]: +sels[k].value}), method: 'PATCH'}); }
-      catch(e){ Home.toast(e.message || String(e)); }
-      show();
-    };
-  }
-
-  // the content fit's tunables: padding, the font bounds, the lines a name may take, the icon share
-  async function fitRow(box){
-    const row = box.querySelector('#pn-fit-row'), sels = {pad_px: box.querySelector('#pn-fit-pad'),
-      min_px: box.querySelector('#pn-fit-min'), max_px: box.querySelector('#pn-fit-max'),
-      max_lines: box.querySelector('#pn-fit-lines'), icon_pct: box.querySelector('#pn-fit-icon')};
-    let v;
-    try { v = await Home.api('/api/panels/fit-settings'); } catch(e){ return; }
-    if(!row.isConnected) return;
-    row.style.display = '';
-    const show = () => { for(const k in sels){      // a value set elsewhere that is not in the list is added to it
-      const s = String(v[k]);
-      if(![...sels[k].options].some(o => o.value === s)) sels[k].append(new Option(s, s));
-      sels[k].value = s; } };
-    show();
-    for(const k in sels) sels[k].onchange = async () => {
-      try { v = await Home.api('/api/panels/fit-settings', {...J({[k]: +sels[k].value}), method: 'PATCH'}); reloadFrames(box); }
-      catch(e){ Home.toast(e.message || String(e)); }
-      show();
-    };
+  async function fitAll(box){
+    const all = fitPanels(), want = !all.every(p => p.fit_content);
+    try {
+      await Home.api('/api/panels/fit-all', {...J({on: want}), method: 'PUT'});
+      all.forEach(p => { p.fit_content = want; });
+      fitAllShow(box);
+      reloadFrames(box);                                           // the previews draw by the switch now
+    } catch(e){ Home.toast(e.message || String(e)); }
   }
   // the card previews (/panel-view) load their layout and plans again: a switch or a tunable changed them
   function reloadFrames(root){
@@ -266,11 +217,6 @@
     out.textContent = i18n('Firmware: {0}', i18n(PHASE[phase] || phase || '')) + (st.progress != null && phase !== 'done' ? ` ${st.progress}%` : '')
       + (st.error ? ' \u00b7 ' + st.error : '');
     if(!['done', 'error'].includes(phase) && out.isConnected) setTimeout(() => buildState(out, name), 3000);
-  }
-  async function flash(box, name){
-    const out = box.querySelector(`.pn-build[data-name="${CSS.escape(name)}"]`);
-    try { await Home.api(`/api/panels/${encodeURIComponent(name)}/build`, J({ota: true})); buildState(out, name); }
-    catch(e){ out.textContent = e.message || e; }
   }
 
   // "Pair a panel": an Android tablet (the Add / bind window when connect is on) or a new ESP screen
@@ -570,67 +516,62 @@
     refresh();
   }
 
-  // ---- a panel in a floating window over the dashboard: its live view (presses act for real), dragged by its head,
-  // resized by its corner, minimized to a chip, closed; a phone gets a bottom sheet. Place, size and panel: this browser.
-  const PF_KEY = 'panels.float', PF_MIN_W = 220;
+  // ---- a panel beside the dashboard: its live view (presses act for real) in a large pane at the side, half the window
+  // and its full height; its edge (or the arrows on its head) sets the width; minimized to a chip, closed; a phone gets a
+  // tall bottom sheet. Width, panel, open: this browser.
+  const PF_KEY = 'panels.float', PF_MIN_W = 320;
   const pfRead = () => { try { return JSON.parse(localStorage.getItem(PF_KEY) || '{}') || {}; } catch(e){ return {}; } };
-  const pfWrite = st => localStorage.setItem(PF_KEY, JSON.stringify(st));
+  const pfWrite = st => { try { localStorage.setItem(PF_KEY, JSON.stringify(st)); } catch(e){ /* this browser keeps nothing */ } };
   const pfPhone = () => innerWidth < 640;
   let pfEl = null, pfChip = null;
   function pfStyle(){
     if(document.getElementById('pf-style')) return;
     const s = document.createElement('style'); s.id = 'pf-style';
-    s.textContent = `.pf{position:fixed;z-index:var(--z-float,7500);display:flex;flex-direction:column;background:#000;border:1px solid var(--line);border-radius:12px;
-        box-shadow:0 10px 30px rgba(0,0,0,.6);overflow:hidden;min-width:${PF_MIN_W}px;min-height:160px}
-      .pf.sheet{left:0!important;right:0;bottom:0;top:auto!important;width:auto!important;height:50vh!important;border-radius:14px 14px 0 0}
-      .pf-head{display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--card);cursor:move;touch-action:none;user-select:none;flex:none}
-      .pf.sheet .pf-head{cursor:default}
+    s.textContent = `.pf{position:fixed;z-index:var(--z-float,7500);top:0;bottom:0;right:0;display:flex;flex-direction:column;background:#000;
+        border-left:1px solid var(--line);box-shadow:-10px 0 30px rgba(0,0,0,.6);min-width:${PF_MIN_W}px}
+      .pf.sheet{left:0;top:auto;width:auto!important;min-width:0;height:85vh;border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;overflow:hidden}
+      .pf-head{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 16px;background:var(--card);user-select:none;flex:none}
       .pf-head:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-      .pf-head b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
-      .pf-head select{font:inherit;font-size:13px;max-width:40%;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:2px 4px}
-      .pf-head button{flex:none;width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--txt);cursor:pointer;padding:0;
+      .pf-head b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+      .pf-head select{font:inherit;font-size:14px;max-width:40%;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:4px 6px}
+      .pf-head button{flex:none;width:36px;height:36px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--txt);cursor:pointer;padding:0;
         display:flex;align-items:center;justify-content:center}
       .pf iframe{flex:1;width:100%;border:0;background:#000;display:block}
       .pf.moving iframe{pointer-events:none}
-      .pf-grip{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;touch-action:none;
-        background:linear-gradient(135deg,transparent 50%,var(--dim) 50%,var(--dim) 58%,transparent 58%,transparent 70%,var(--dim) 70%,var(--dim) 78%,transparent 78%)}
+      .pf-grip{position:absolute;left:-5px;top:0;bottom:0;width:10px;cursor:ew-resize;touch-action:none}
+      .pf-grip::after{content:"";position:absolute;left:3px;top:50%;width:4px;height:48px;margin-top:-24px;border-radius:2px;background:var(--dim)}
       .pf.sheet .pf-grip{display:none}
       .pf-chip{position:fixed;z-index:var(--z-float,7500);right:12px;bottom:84px;display:flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;
         border:1px solid var(--accent);background:var(--card);color:var(--txt);font:inherit;font-size:13px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.5)}`;
     document.head.append(s);
   }
-  function pfFit(st){                              // inside the screen, never smaller than the least size
-    const w = Math.max(PF_MIN_W, Math.min(st.w || 420, innerWidth - 16)), h = Math.max(160, Math.min(st.h || 300, innerHeight - 16));
-    return {...st, w, h, x: Math.max(8, Math.min(st.x ?? innerWidth - w - 16, innerWidth - w - 8)), y: Math.max(8, Math.min(st.y ?? 80, innerHeight - h - 8))};
-  }
+  const pfWidth = w => Math.round(Math.max(PF_MIN_W, Math.min(w || innerWidth / 2, innerWidth - 16)));   // half the window at first
   function pfPlace(st){
     pfEl.classList.toggle('sheet', pfPhone());
-    if(pfPhone()) return;
-    Object.assign(pfEl.style, {left: st.x + 'px', top: st.y + 'px', width: st.w + 'px', height: st.h + 'px'});
+    pfEl.style.width = pfPhone() ? '' : pfWidth(st.w) + 'px';
   }
   async function floatOpen(name){
     if(!panels.length) await load();
     const p = panels.find(x => x.name === name) || panels.find(x => x.name === pfRead().name) || panels[0];
     if(!p) return false;
     pfStyle();
-    const old = pfRead(), first = !old.w || old.name !== p.name, base = {...old, name: p.name, open: true, min: false};
-    let st = pfPhone() ? base : pfFit({...base,      // a phone's sheet keeps the desktop's place and size as they were
-      ...(first ? {w: Math.min(480, innerWidth - 24), h: Math.round(Math.min(480, innerWidth - 24) * p.h / p.w) + 44} : {})});
+    const old = pfRead(), st = {...old, name: p.name, open: true, min: false};
+    if(!pfPhone()) st.w = pfWidth(old.w);           // a phone's sheet keeps the desktop's width as it was
     pfWrite(st);
     if(pfChip){ pfChip.remove(); pfChip = null; }
     if(!pfEl){
       pfEl = document.createElement('div');
       pfEl.className = 'pf'; pfEl.setAttribute('role', 'dialog');
       pfEl.innerHTML = `<div class="pf-head" tabindex="0"><b></b><select aria-label="${esc(i18n('Panel'))}"></select>
-          <button type="button" data-pf="min" aria-label="${esc(i18n('Minimize'))}"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 18h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
-          <button type="button" data-pf="close" aria-label="${esc(i18n('Close'))}"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div>
+          <button type="button" data-pf="min" aria-label="${esc(i18n('Minimize'))}" title="${esc(i18n('Minimize'))}"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 18h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+          <button type="button" data-pf="close" aria-label="${esc(i18n('Close'))}" title="${esc(i18n('Close'))}"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div>
         <iframe></iframe><div class="pf-grip" aria-hidden="true"></div>`;
       document.body.append(pfEl);
       pfBind();
     }
     const head = pfEl.querySelector('.pf-head'), sel = pfEl.querySelector('select'), fr = pfEl.querySelector('iframe');
     pfEl.setAttribute('aria-label', i18n('Panel {0}', showName(p.title)));
-    head.setAttribute('aria-label', i18n('{0}: move it with the arrows, Esc minimizes', showName(p.title)));
+    head.setAttribute('aria-label', i18n('{0}: the arrows set the width, Esc minimizes', showName(p.title)));
     pfEl.querySelector('.pf-head b').textContent = showName(p.title);
     sel.innerHTML = panels.map(x => `<option value="${esc(x.name)}"${x.name === p.name ? ' selected' : ''}>${esc(showName(x.title))}</option>`).join('');
     sel.hidden = panels.length < 2;
@@ -658,31 +599,30 @@
     if(pfEl){ pfEl.remove(); pfEl = null; }
     if(pfChip){ pfChip.remove(); pfChip = null; }
   }
+  // the width: the pane's free (left) edge dragged, or the arrows on its head (left = wider: it stands at the right)
   function pfBind(){
     const head = pfEl.querySelector('.pf-head'), grip = pfEl.querySelector('.pf-grip');
+    const setW = w => { const st = {...pfRead(), w: pfWidth(w)}; pfPlace(st); pfWrite(st); };
     pfEl.querySelector('[data-pf="min"]').onclick = pfMin;
     pfEl.querySelector('[data-pf="close"]').onclick = pfClose;
     pfEl.querySelector('select').onchange = ev => floatOpen(ev.target.value);
-    const drag = (el, apply) => el.addEventListener('pointerdown', ev => {
-      if(pfPhone() || ev.button || ev.target.closest('button,select')) return;
-      const st0 = pfRead(), x0 = ev.clientX, y0 = ev.clientY;
-      el.setPointerCapture(ev.pointerId); pfEl.classList.add('moving');
-      const move = e => { const st = pfFit(apply(st0, e.clientX - x0, e.clientY - y0)); pfPlace(st); pfWrite(st); };
-      const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); pfEl.classList.remove('moving'); };
-      el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    grip.addEventListener('pointerdown', ev => {
+      if(pfPhone() || ev.button) return;
+      const w0 = pfRead().w, x0 = ev.clientX;
+      grip.setPointerCapture(ev.pointerId); pfEl.classList.add('moving');
+      const move = e => setW(w0 - (e.clientX - x0));
+      const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); pfEl.classList.remove('moving'); };
+      grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
     });
-    drag(head, (s, dx, dy) => ({...s, x: s.x + dx, y: s.y + dy}));
-    drag(grip, (s, dx, dy) => ({...s, w: s.w + dx, h: s.h + dy}));
     head.addEventListener('keydown', ev => {
       if(ev.key === 'Escape'){ ev.preventDefault(); ev.stopPropagation(); pfMin(); return; }
-      const d = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[ev.key];
-      if(!d || pfPhone()) return;
+      const d = {ArrowLeft: 1, ArrowRight: -1}[ev.key];
+      if(!d || pfPhone() || ev.target.closest('select,button')) return;
       ev.preventDefault();
-      const k = ev.shiftKey ? 60 : 16, st = pfFit({...pfRead(), x: pfRead().x + d[0] * k, y: pfRead().y + d[1] * k});
-      pfPlace(st); pfWrite(st);
+      setW(pfRead().w + d * (ev.shiftKey ? 60 : 16));
     });
   }
-  addEventListener('resize', () => { if(pfEl && !pfEl.hidden){ if(pfPhone()) return pfPlace(pfRead()); const st = pfFit(pfRead()); pfPlace(st); pfWrite(st); } });
+  addEventListener('resize', () => { if(pfEl && !pfEl.hidden) pfPlace(pfRead()); });
   window.PanelFloat = {open: floatOpen, minimize: pfMin, close: pfClose};
   setTimeout(() => { const st = pfRead(); if(st.open) floatOpen(st.name).then(ok => { if(ok && st.min) pfMin(); }); }, 1500);   // as it was left
 
@@ -694,15 +634,19 @@
     // the help sheet and the header's dragged "?" (README "Help")
     help: [
       {id: 'panels.builder', screen: 'tab:p:panels', sel: '#pn-builder', title: 'Panel builder', text: 'Opens the editor of the panels\' layouts: pick a panel, place its widgets.'},
-      {id: 'panels.snap', screen: 'tab:p:panels', sel: '#pn-snap', title: 'Builder: snap distance', text: 'How close, in screen pixels, a dragged widget must come to an edge or centre of another widget or of the screen to snap to it (2-20, default 6). Alt while dragging, or Snap guides off, drags freely.'},
-      {id: 'panels.fillgap', screen: 'tab:p:panels', sel: '#pn-fill-gap', title: 'Builder: fill gap', text: 'The space in panel pixels between the widgets that Fill from a room and the templates place, and from the screen edges (0-40, default 10).'},
-      {id: 'panels.filltile', screen: 'tab:p:panels', sel: '#pn-fill-tile', title: 'Builder: fill tile width', text: 'The width Fill from a room aims at for each switch tile; the columns are the panel width divided by it (120-400 px, default 180).'},
-      {id: 'panels.fitpad', screen: 'tab:p:panels', sel: '#pn-fit-pad', title: 'Content fit: padding', text: 'The space inside a widget that has no padding of its own (0-24 px, default 8).'},
-      {id: 'panels.fitmin', screen: 'tab:p:panels', sel: '#pn-fit-min', title: 'Content fit: smallest font', text: 'Below this size a long text ends with an ellipsis instead (10-40 px, default 12).'},
-      {id: 'panels.fitmax', screen: 'tab:p:panels', sel: '#pn-fit-max', title: 'Content fit: largest font', text: 'The largest font of any widget: an Auto-size widget grows up to it, a fixed size above it is lowered to it; an ESP screen stops at 240 px, a caption at 80 px (40-800, default 800).'},
-      {id: 'panels.fitlines', screen: 'tab:p:panels', sel: '#pn-fit-lines', title: 'Content fit: lines for a name', text: 'How many lines a long name or prefix may take before its value (1-3, default 2).'},
-      {id: 'panels.fiticon', screen: 'tab:p:panels', sel: '#pn-fit-icon', title: 'Content fit: icon size', text: 'The icon side in percent of the widget\'s smaller inner side (25-60, default 40).'},
-      {id: 'panels.fit', screen: 'tab:p:panels', sel: '.pn-fit', title: 'Content fit: this panel', text: 'On: the panel\'s widgets are fitted to their boxes; off: it looks as saved before. A new panel starts on, the knob has none. An ESP screen changes after its next Build.'},
+      {id: 'panels.fitall', screen: 'tab:p:panels', sel: '.pn-fitall', title: 'Fit content to widgets', text: 'One switch for every panel but the knob: text, value and icon fill each widget; off: they look as saved before. Some on and some off shows how many are on, and a click turns it on for all. A new panel starts on; an ESP screen changes after its next Build.'},
+      {id: 'panels.edit', screen: 'tab:p:panels', sel: '.pnl-screen', title: 'Open in the builder', text: 'A click on a panel opens it in the builder: its layout, Build and flash, Open beside and the builder\'s own settings are there.'},
+      {id: 'builder.settings', screen: 'panels-builder', screenName: 'Panel builder', sel: '#bsBtn', title: 'Builder settings', text: 'The builder\'s own settings, the same for every panel: the snap distance, the fill from a room and the content fit.'},
+      {id: 'builder.snap', screen: 'panels-builder', screenName: 'Panel builder', sel: '#bsSnap', title: 'Snap distance', text: 'How close, in screen pixels, a dragged widget must come to an edge or centre of another widget or of the screen to snap to it (2-20, default 6). Alt while dragging, or Snap guides off, drags freely.'},
+      {id: 'builder.fillgap', screen: 'panels-builder', screenName: 'Panel builder', sel: '#bsFillGap', title: 'Fill from a room: gap', text: 'The space in panel pixels between the widgets that Fill from a room and the templates place, and from the screen edges (0-40, default 10).'},
+      {id: 'builder.filltile', screen: 'panels-builder', screenName: 'Panel builder', sel: '#bsFillTile', title: 'Fill from a room: tile width', text: 'The width Fill from a room aims at for each switch tile; the columns are the panel width divided by it (120-400 px, default 180).'},
+      {id: 'builder.fitpad', screen: 'panels-builder', screenName: 'Panel builder', sel: '#bsFitPad', title: 'Content fit: padding', text: 'The space inside a widget that has no padding of its own (0-24 px, default 8).'},
+      {id: 'builder.fitmin', screen: 'panels-builder', screenName: 'Panel builder', sel: '#bsFitMin', title: 'Content fit: smallest font', text: 'Below this size a long text ends with an ellipsis instead (10-40 px, default 12).'},
+      {id: 'builder.fitmax', screen: 'panels-builder', screenName: 'Panel builder', sel: '#bsFitMax', title: 'Content fit: largest font', text: 'The largest font of any widget: an Auto-size widget grows up to it, a fixed size above it is lowered to it; an ESP screen stops at 240 px, a caption at 80 px (40-800, default 800).'},
+      {id: 'builder.fitlines', screen: 'panels-builder', screenName: 'Panel builder', sel: '#bsFitLines', title: 'Content fit: lines for a name', text: 'How many lines a long name or prefix may take before its value (1-3, default 2).'},
+      {id: 'builder.fiticon', screen: 'panels-builder', screenName: 'Panel builder', sel: '#bsFitIcon', title: 'Content fit: icon size', text: 'The icon side in percent of the widget\'s smaller inner side (25-60, default 40).'},
+      {id: 'builder.beside', screen: 'panels-builder', screenName: 'Panel builder', sel: '#beside', title: 'Open beside',
+       text: 'Closes the builder and shows this panel live in a large pane at the side of the dashboard: press on it and watch the house. Its edge sets the width; it stays over every tab. Save first: it shows what is saved.'},
       {id: 'panels.beacon', screen: 'tab:p:panels', sel: '.pn-beacon', title: 'Send the house\'s beacon', text: 'The panel sends the house\'s Bluetooth beacon: a family phone with room finding on that hears it louder than the other beacons is in the room set on this card (a panel without a room counts for nothing). A tablet starts at once (Android 12 and newer ask once for Nearby devices); an ESP screen with its next Flash. On by default on tablets and on the 3.5 in screen; the 7 in screen has little memory to spare, so there it is off until turned on.'},
       {id: 'panels.back', screen: 'tab:p:panels', sel: '#pn-back', title: '\u2190 All panels', text: 'Back from the builder to the list of panels.'},
       {id: 'panels.pair', screen: 'tab:p:panels', sel: '#pn-pair', title: 'Pair a panel', text: 'A new panel with its screen: an Android tablet running the panel launcher, or an ESP screen.'},
@@ -711,10 +655,6 @@
       {id: 'panels.app', screen: 'tab:p:panels', sel: '#pn-app', at: 'label', title: 'Panel launcher', text: 'The launcher the Android tablets install: its version and build date. A tablet behind it updates itself; ESP screens have their own firmware.'},
       {id: 'panels.qr', screen: 'tab:p:panels', sel: '#pn-app-qr', title: 'QR', text: 'A QR code of the launcher\'s address on this dashboard, for a tablet\'s camera; the address is under it.'},
       {id: 'panels.build', screen: 'tab:p:panels', sel: '#pn-app-build', title: 'Build the app', text: 'Builds the launcher on the build server, signed with the house\'s key; the tablets update to it.'},
-      {id: 'panels.edit', screen: 'tab:p:panels', sel: '.pn-edit', title: 'Open in the builder', text: 'Opens this panel in the builder.'},
-      {id: 'panels.float', screen: 'tab:p:panels', sel: '.pn-float', title: 'Open beside',
-       text: 'The panel in a window over the dashboard: press on it and watch the house. Drag it by its top, resize it by its corner; it stays over every tab.'},
-      {id: 'panels.flash', screen: 'tab:p:panels', sel: '.pn-flash', title: 'Flash', text: 'ESP screens only: builds this screen\'s firmware and sends it over Wi-Fi.'},
       {id: 'panels.room', screen: 'tab:p:panels', sel: '.pn-room', title: 'Room', text: 'The room the panel is in.'},
       {id: 'panels.repair', screen: 'tab:p:panels', sel: '.pn-repair', title: 'Pair again', text: 'Android tablets only: opens the Android tablets window; the tablet is bound again by its new code. Its home-screen pin, launcher restart and Unbind are there too.'},
       {id: 'panels.delete', screen: 'tab:p:panels', sel: '.pn-del', title: 'Delete', text: 'Deletes the panel and what is on it; its tablet must be connected again.'},

@@ -1,6 +1,7 @@
 """The builder canvas and the panel view draw a widget's text, icon and caption at the boxes of the server's content fit plan
 when the panel's fit is on (ESP 800x480 and 480x320, Android tab and phone, the view and the ESP preview, the Panels page
-cards), the same boxes as the engine; with it off, or on a legacy panel, both draw as before. The builder's toggle, its
+cards: the page's one switch and the builder's tunables), the same boxes as the engine; with it off, or on a legacy panel,
+both draw as before. The builder's toggle, its
 Undo and its Save. Fixtures only (the ui_sweep house); skipped without Chrome."""
 import asyncio
 import json
@@ -341,18 +342,28 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         frame = "[...document.querySelectorAll('#app .pnl-screen iframe')].find(f => f.src.indexOf('panel=espv') >= 0)"
         await ev("(async () => { Home.openTab('p:panels'); for(let i = 0; i < 60 && !(%s); i++) await new Promise(r => setTimeout(r, 100)); const f = %s; if(f) f.scrollIntoView(); await new Promise(r => setTimeout(r, 4000)); return '{}'; })()" % (frame, frame))
         pg["start"] = await ev(J("(() => { const f = %s; return {has: !!f, fit: f ? f.contentDocument.querySelectorAll('[data-fit]').length : -1, n: document.querySelectorAll('#app .pnl-screen iframe').length}; })()" % frame))
-        await ev("(async () => { const f = %s; window.__loads = 0; f.addEventListener('load', () => window.__loads++); const c = f.closest('.pnl-card').querySelector('.pn-fit'); c.click(); "
-                 "await new Promise(r => setTimeout(r, 3500)); return '{}'; })()" % frame)
+        # the one switch over the cards (mixed here: a legacy panel is off): a click turns all on, the next all off
+        flip = """(async () => { const sw = document.querySelector('#app .pn-fitall'); for(let i = 0; i < 3 && sw.getAttribute('aria-checked') !== '%s'; i++){
+            sw.click(); await new Promise(r => setTimeout(r, 1500)); } await new Promise(r => setTimeout(r, 2000)); return JSON.stringify(sw.getAttribute('aria-checked')); })()"""
+        await ev("(() => { const f = %s; window.__loads = 0; f.addEventListener('load', () => window.__loads++); return '{}'; })()" % frame)
+        pg["fitStart"] = await ev("JSON.stringify(document.querySelector('#app .pn-fitall').getAttribute('aria-checked'))")
+        pg["flipOff"] = await ev(flip % "false")
         pg["off"] = await ev(J("(() => { const f = %s; return {loads: window.__loads, fit: f.contentDocument.querySelectorAll('[data-fit]').length, lbl: f.contentDocument.querySelectorAll('.lbl').length}; })()" % frame))
-        await ev("(async () => { const f = %s; f.closest('.pnl-card').querySelector('.pn-fit').click(); await new Promise(r => setTimeout(r, 3500)); return '{}'; })()" % frame)
-        await ev("""(async () => { window.__all = 0; const fs = [...document.querySelectorAll('#app .pnl-screen iframe')].filter(f => { try { return f.contentWindow.location.href.indexOf('panel-view') >= 0; } catch(e){ return false; } }); window.__nf = fs.length;
-            fs.forEach(f => f.addEventListener('load', () => window.__all++, {once: true}));
-            const s = document.getElementById('pn-fit-min'); s.value = '16'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 4500)); return '{}'; })()""")
-        pg["tun"] = await ev(J("(() => { const f = %s; return {all: window.__all, n: window.__nf, "
+        pg["flipOn"] = await ev(flip % "true")
+        # the tunables are the builder's: set there, the cards drawn again after All panels follow them
+        await ev("(async () => { const f = %s; f.closest('.pnl-card').querySelector('.pnl-foot').click(); return '{}'; })()" % frame)
+        await asyncio.sleep(4)
+        await ev("""(async () => { const d = document.getElementById('pnl-builder').contentDocument; d.getElementById('bsBtn').click();
+            const s = d.getElementById('bsFitMin'); s.value = '16'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 1500));
+            d.getElementById('backAll').click(); await new Promise(r => setTimeout(r, 1000));
+            const f = %s; if(f) f.scrollIntoView(); await new Promise(r => setTimeout(r, 4500)); return '{}'; })()""" % frame)
+        pg["tun"] = await ev(J("(() => { const f = %s, fs = [...document.querySelectorAll('#app .pnl-screen iframe')].filter(x => { const b = x.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight; }); "
+                               "const ok = fs.filter(x => { try { return x.contentWindow.location.href.indexOf('panel-view') >= 0 && x.contentDocument.readyState === 'complete'; } catch(e){ return false; } }); "
+                               "return {all: ok.length, n: fs.length, builder: !!document.getElementById('pnl-builder'), "
                                "px: Object.fromEntries([...f.contentDocument.querySelectorAll('.lbl[data-fit]')].map(l => [l.dataset.wid, parseFloat(l.style.fontSize)]))}; })()" % frame))
         pg["layout"] = await ev("(async () => JSON.stringify((await Home.api('/api/panels/espv/layout')).widgets))()")
         pg["cfg"] = await ev("(async () => JSON.stringify(await Home.api('/api/panels/fit-settings')))()")
-        await ev("(async () => { const s = document.getElementById('pn-fit-min'); s.value = '12'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 500)); return '{}'; })()")
+        await ev("(async () => { await Home.api('/api/panels/fit-settings', {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({min_px: 12})}); return '{}'; })()")
         out["page"] = pg
 
         # ---- the page helpers against the engine's pre() and join()
@@ -568,7 +579,8 @@ def test_canvas_and_view_draw_by_the_fit_plan(monkeypatch, tmp_path):
     pg = r["page"]
     assert pg["start"]["has"] and pg["start"]["fit"] > 0, pg["start"]
     assert pg["off"]["loads"] >= 1 and pg["off"]["fit"] == 0 and pg["off"]["lbl"] > 0, pg["off"]
-    assert pg["tun"]["all"] == pg["tun"]["n"] and pg["tun"]["n"] >= 2, pg["tun"]
+    assert pg["fitStart"] == "mixed" and pg["flipOff"] == "false" and pg["flipOn"] == "true", pg
+    assert pg["tun"]["all"] == pg["tun"]["n"] and pg["tun"]["n"] >= 2 and pg["tun"]["builder"] is False, pg["tun"]
     tun_cfg = dict(cfg, min_px=16)
     assert pg["cfg"]["min_px"] == 16
     want = {w["id"]: _plan(w, "esp", tun_cfg) for w in pg["layout"]}

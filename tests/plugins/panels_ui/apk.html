@@ -23,7 +23,7 @@ window.__asked = []; window.confirm = m => { __asked.push(m); return false; };
 window.i18n = (k, ...a) => String(k).replace(/\{(\d)\}/g, (_, i) => a[i]);
 window.Home = {icon: () => '<svg></svg>', btnEdit: (t, a) => `<button class="${a.class}" data-name="${a['data-name'] || ''}" data-id="${a['data-id'] || ''}" title="${t}"></button>`,
   btnDelete: (t, a) => `<button class="${a.class}" data-name="${a['data-name'] || ''}" title="${t}"></button>`, escapeHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), when: t => 'WHEN',
-  api: (u, o) => o && o.method === 'PUT' && u.endsWith('/fit') ? (__fitPuts.push([u, JSON.parse(o.body)]), Promise.resolve({ok: true}))
+  api: (u, o) => o && o.method === 'PUT' && /\/fit(-all)?$/.test(u) ? (__fitPuts.push([u, JSON.parse(o.body)]), Promise.resolve({ok: true}))
     : u in API ? Promise.resolve(JSON.parse(JSON.stringify(API[u]))) : Promise.reject(new Error('404 ' + u)),
   refresh: () => {}, openModal: (h, id) => { modal = id; document.getElementById('modal').innerHTML = h; }, closeModal: () => {}, modalId: () => modal};
 window.HomePlugins = {addFlow: [], register: o => { window.__pn = o; }};
@@ -54,14 +54,23 @@ const wait = (f, n = 100) => new Promise((ok, no) => { const t = setInterval(() 
       acts: [...c.querySelectorAll('.pnl-acts > *')].map(e => e.tagName === 'SELECT' ? 'room:' + e.value : e.className.split(' ').find(k => k.startsWith('pn-'))),
       titles: [...c.querySelectorAll('.pnl-acts button')].map(b => b.title),
       textButtons: [...c.querySelectorAll('button')].filter(b => b.textContent.trim()).map(b => b.textContent.trim()),
-      note: (n => { n.querySelectorAll('label:has(.pn-fit)').forEach(l => l.remove()); return n.textContent; })(
-        c.querySelector('.pnl-note').cloneNode(true)).replace(/\s+/g, ' ').trim(),
-      fit: c.querySelector('.pn-fit') ? [c.querySelector('.pn-fit').checked, c.querySelector('.pn-fit').closest('label').textContent.trim()] : null}));
-    await wait(() => document.getElementById('pn-fit-row').style.display === '');
-    out.fitRow = ['pn-fit-pad', 'pn-fit-min', 'pn-fit-max', 'pn-fit-lines', 'pn-fit-icon'].map(i => document.getElementById(i).value);
-    const fitBox = box.querySelector('.pnl-card[data-name="hall"] .pn-fit');
-    fitBox.click();                                      // a control of the card: the builder stays shut
+      note: c.querySelector('.pnl-note').textContent.replace(/\s+/g, ' ').trim(), fit: !!c.querySelector('.pn-fit')}));
+    // the builder's own settings live in the builder: none of them on this page
+    out.builderRows = ['pn-snap', 'pn-snap-row', 'pn-fill-row', 'pn-fill-gap', 'pn-fill-tile', 'pn-fit-row', 'pn-fit-pad', 'pn-fit-min',
+                       'pn-fit-max', 'pn-fit-lines', 'pn-fit-icon'].filter(i => document.getElementById(i));
+    const sw = box.querySelector('.pn-fitall'), grid = box.querySelector('.pnl-grid');
+    const swState = () => [sw.getAttribute('aria-checked'), sw.classList.contains('on'), sw.classList.contains('unknown'),
+                           (box.querySelector('.pn-fitall-n') || {}).textContent || ''];
+    out.fitTop = [!!sw && !!(sw.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING), sw.closest('label,.row').textContent.replace(/\s+/g, ' ').trim()];
+    out.fitStates = [swState()];
+    sw.click();                                          // mixed: all on
     await wait(() => __fitPuts.length === 1);
+    await wait(() => sw.getAttribute('aria-checked') === 'true');
+    out.fitStates.push(swState());
+    sw.click();                                          // all on: all off
+    await wait(() => __fitPuts.length === 2);
+    await wait(() => sw.getAttribute('aria-checked') === 'false');
+    out.fitStates.push(swState());
     out.fitPuts = __fitPuts;
     out.fitOnControl = !!document.getElementById('pnl-builder');
     box.querySelector('.pnl-card .pn-room').click();
@@ -78,6 +87,9 @@ const wait = (f, n = 100) => new Promise((ok, no) => { const t = setInterval(() 
       t.closest('span').querySelector('.pn-wafter').value, t.closest('span').querySelector('.pn-wevery').value]);
     box.querySelector('.pnl-card .pnl-screen').click();
     out.builderOnPicture = !!document.getElementById('pnl-builder');
+    document.getElementById('pnl-builder').remove();
+    box.querySelector('.pnl-card[data-name="kit"] .pnl-foot').click();          // the card itself, beside the picture
+    out.builderOnCard = (document.getElementById('pnl-builder') || {}).src || '';
   } catch(e){ out.error = String(e); }
   out.errors = __errs;
   document.title = JSON.stringify(out);

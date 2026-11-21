@@ -93,16 +93,17 @@ def test_the_templates_are_data_the_builder_can_lay_out():
         assert t.get("fill") or t["cells"]
 
 
-def test_the_dashboard_row_has_its_help_and_its_russian_text():
+def test_the_builder_s_fill_settings_have_their_help_and_russian_text():
     ui = (HERE / "ui.js").read_text(encoding="utf-8")
-    ru = json.loads((HERE / "i18n.json").read_text(encoding="utf-8"))["ru"]
-    for hid, sel in (("panels.fillgap", "#pn-fill-gap"), ("panels.filltile", "#pn-fill-tile")):
-        assert f"id: '{hid}'" in ui and f"sel: '{sel}'" in ui and f'id="{sel[1:]}"' in ui
+    builder = (HERE / "static" / "builder.html").read_text(encoding="utf-8")
+    words = json.loads((HERE / "i18n.json").read_text(encoding="utf-8"))
+    for hid, sel in (("builder.fillgap", "#bsFillGap"), ("builder.filltile", "#bsFillTile")):
+        assert f"id: '{hid}'" in ui and f"sel: '{sel}'" in ui and f'id="{sel[1:]}"' in builder and f'id="{sel[1:]}"' not in ui
         line = next(x for x in ui.splitlines() if f"id: '{hid}'" in x)
         title = line.split("title: '")[1].split("'")[0]
         text = line.split("text: '")[1].rsplit("'", 1)[0]
-        assert ru.get(title) and ru.get(text), hid
-    assert ru.get("Builder: fill from a room") and ru.get("gap") and ru.get("tile width")
+        assert all(words[lang].get(title) and words[lang].get(text) for lang in ("ru", "he")), hid
+    assert all(words[lang].get(k) for lang in ("ru", "he") for k in ("Fill from a room", "gap", "tile width"))
 
 
 def test_the_server_refuses_what_the_builder_never_places_on_an_esp_panel():

@@ -191,6 +191,14 @@
   /* "unsaved changes" dot on the save button */
   #save.dirty::after { content:"\2022"; margin-left:6px; }
   #authMsg { padding:8px 14px; background:#3a1113; color:#ffb4b4; }
+  /* the builder's own settings: a pane under the header at its end, over the canvas until closed */
+  #bsBox { position:fixed; right:12px; z-index:40; width:330px; max-width:calc(100vw - 24px); overflow-y:auto; background:var(--panel);
+           border:1px solid var(--line); border-radius:12px; padding:12px; box-shadow:0 10px 30px rgba(0,0,0,.6); }
+  #bsBox[hidden] { display:none; }
+  #bsBox .ttl { font-size:12.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); margin:0 0 6px; }
+  #bsBox .ttl.sub { margin:11px 0 6px; padding-top:10px; border-top:1px solid var(--line); }
+  #bsBox .fld select { flex:none; width:96px; }
+  header button[aria-pressed=true] { background:var(--acc); border-color:var(--acc2); color:#FFFFFF; }
   #authMsg a { color:#ffffff; }
 </style>
 </head>
@@ -209,6 +217,8 @@
     <button id="undo" class="ghost" title="Undo (Ctrl+Z)" disabled><span data-t>Undo</span></button>
     <button id="redo" class="ghost" title="Redo (Ctrl+Shift+Z)" disabled><span data-t>Redo</span></button>
     <button id="reload" class="ghost"><span data-t>Reload</span></button>
+    <button id="beside" class="ghost icon" hidden title="Open beside"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="9" rx="1"/><path d="M9.5 2.5v9M5.5 14h5M8 11.5V14"/></svg></button>
+    <button id="bsBtn" class="ghost icon" title="Builder settings" aria-expanded="false" aria-pressed="false" aria-controls="bsBox"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2"/><path d="M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2M3.4 3.4l1.6 1.6M11 11l1.6 1.6M3.4 12.6L5 11M11 5l1.6-1.6"/><circle cx="8" cy="8" r="4.3"/></svg></button>
     <button id="flash" class="ghost" hidden title="Saves the layout, compiles the firmware and flashes the panel over the air"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z"/></svg><span data-t>Build and flash</span></button>
     <button id="save" class="primary"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5h9l2 2v9h-11z"/><path d="M5 2.5v3.5h5V2.5M5 13.5V9h6v4.5"/></svg><span data-t>Save</span></button>
   </div>
@@ -222,6 +232,19 @@
     <span id="hwchip" class="muted" hidden></span>
   </div>
 </header>
+<div id="bsBox" hidden role="dialog" aria-labelledby="bsTtl">
+  <div class="ttl" id="bsTtl" data-t>Builder settings</div>
+  <div class="fld"><label for="bsSnap" data-t>Snap distance</label><select id="bsSnap" data-g="builder" data-k="snap_px" title="How close, in screen pixels, a dragged widget must come to an edge or centre of another widget or of the screen to snap to it (2-20, default 6). Alt while dragging, or Snap guides off, drags freely."><option>2</option><option>4</option><option>6</option><option>8</option><option>10</option><option>12</option><option>16</option><option>20</option></select><span class="muted">px</span></div>
+  <div class="ttl sub" data-t>Fill from a room</div>
+  <div class="fld"><label for="bsFillGap" data-t>gap</label><select id="bsFillGap" data-g="fill" data-k="gap_px" title="The space in panel pixels between the widgets that Fill from a room and the templates place, and from the screen edges (0-40, default 10)."><option>0</option><option>4</option><option>6</option><option>8</option><option>10</option><option>12</option><option>16</option><option>20</option><option>30</option><option>40</option></select><span class="muted">px</span></div>
+  <div class="fld"><label for="bsFillTile" data-t>tile width</label><select id="bsFillTile" data-g="fill" data-k="tile_px" title="The width Fill from a room aims at for each switch tile; the columns are the panel width divided by it (120-400 px, default 180)."><option>120</option><option>150</option><option>180</option><option>220</option><option>260</option><option>300</option><option>400</option></select><span class="muted">px</span></div>
+  <div class="ttl sub" data-t>Content fit</div>
+  <div class="fld"><label for="bsFitPad" data-t>padding</label><select id="bsFitPad" data-g="fit" data-k="pad_px" title="The space inside a widget that has no padding of its own (0-24 px, default 8)."><option>0</option><option>2</option><option>4</option><option>6</option><option>8</option><option>10</option><option>12</option><option>16</option><option>20</option><option>24</option></select><span class="muted">px</span></div>
+  <div class="fld"><label for="bsFitMin" data-t>smallest font</label><select id="bsFitMin" data-g="fit" data-k="min_px" title="Below this size a long text ends with an ellipsis instead (10-40 px, default 12)."><option>10</option><option>12</option><option>14</option><option>16</option><option>18</option><option>20</option><option>24</option><option>28</option><option>32</option><option>40</option></select><span class="muted">px</span></div>
+  <div class="fld"><label for="bsFitMax" data-t>largest font</label><select id="bsFitMax" data-g="fit" data-k="max_px" title="The largest font of any widget: an Auto-size widget grows up to it, a fixed size above it is lowered to it; an ESP screen stops at 240 px, a caption at 80 px (40-800, default 800)."><option>40</option><option>48</option><option>64</option><option>80</option><option>128</option><option>160</option><option>200</option><option>240</option><option>320</option><option>480</option><option>640</option><option>800</option></select><span class="muted">px</span></div>
+  <div class="fld"><label for="bsFitLines" data-t>lines for a name</label><select id="bsFitLines" data-g="fit" data-k="max_lines" title="How many lines a long name or prefix may take before its value (1-3, default 2)."><option>1</option><option>2</option><option>3</option></select></div>
+  <div class="fld"><label for="bsFitIcon" data-t>icon</label><select id="bsFitIcon" data-g="fit" data-k="icon_pct" title="The icon side in percent of the widget's smaller inner side (25-60, default 40)."><option>25</option><option>30</option><option>35</option><option>40</option><option>45</option><option>50</option><option>55</option><option>60</option></select><span class="muted">%</span></div>
+</div>
 <div id="authMsg" hidden></div>
 <div id="limitNote" hidden></div>
 <div id="narrow" hidden><p data-t>The builder is best on a wider screen</p><button id="narrowGo" class="primary"><span data-t>Try anyway</span></button></div>
@@ -1143,6 +1166,10 @@ async function loadPanels(){
     const back = document.getElementById('backAll');
     back.hidden = false;
     back.onclick = () => parent.postMessage({type: 'panel-builder-close'}, location.origin);
+    const side = byId('beside');            // the panel being edited, live at the side of the dashboard (it shows what is saved)
+    side.hidden = false;
+    side.onclick = () => curPanel ? parent.postMessage({type: 'panel-builder-beside', panel: curPanel}, location.origin)
+      : setStatus(T('Pick or create a panel first'), true);
   }
   if(want && !panels.some(p=>p.name===want)){ curPanel=null; sel.value=''; layout=[]; usePages([]); render(); setStatus(T('Unknown panel: {0}', want), true); }
   else if(panels.length){ curPanel = want || panels[0].name; sel.value=curPanel; await loadLayout().catch(e=> setStatus(T('Layout did not load: {0}', e.message), true)); }
@@ -2671,6 +2698,47 @@ document.getElementById('save').onclick=async()=>{
 // Build and flash: save what is open, compile the firmware, flash it over the air; the phase shows in the status line
 const FLASH_PHASE = {compiling: 'compiling', ready: 'compiled', safe_mode: 'restarting the panel in safe mode',
                      uploading: 'flashing', done: 'done', error: 'failed'};
+// ---- the builder's own settings, the same for every panel and kept by the house: the snap distance, the fill and the
+// content fit's tunables; each select names its section (data-g) and key (data-k), a change is stored and used at once
+const BS_URL = {builder: '/api/panels/builder-settings', fill: '/api/panels/fill-settings', fit: '/api/panels/fit-settings'};
+const bsSels = g => [...byId('bsBox').querySelectorAll('select')].filter(s => !g || s.dataset.g === g);
+function bsShow(g, v){
+  for(const s of bsSels(g)){                // a value set elsewhere that is not in the list is added to it
+    const x = String(v[s.dataset.k]);
+    if(![...s.options].some(o => o.value === x)) s.append(new Option(x, x));
+    s.value = x;
+  }
+}
+function bsUse(g, v){
+  if(g === 'builder') BCFG = Object.assign({snap_px: 6}, v);
+  else if(g === 'fill') FCFG = Object.assign({gap_px: 10, tile_px: 180}, v);
+  else {                                    // the plans of the old tunables are dropped: the canvas asks again
+    fitGen++; fitPlans.clear(); fitQueue.clear(); fitAsked.clear(); clearTimeout(planTimer); planTimer = null; fitCfg = v; render();
+  }
+}
+async function bsOpen(on){
+  const box = byId('bsBox'), btn = byId('bsBtn');
+  box.hidden = !on;
+  btn.setAttribute('aria-expanded', String(on)); btn.setAttribute('aria-pressed', String(on));
+  if(!on) return;
+  const top = document.querySelector('header').getBoundingClientRect().bottom + 4;
+  box.style.top = top + 'px'; box.style.maxHeight = 'calc(100vh - ' + (top + 12) + 'px)';
+  for(const g in BS_URL){
+    try { bsShow(g, await api('GET', BS_URL[g])); }
+    catch(e){ setStatus(T('Error: {0}', e.message), true); }
+  }
+}
+byId('bsBtn').onclick = () => bsOpen(byId('bsBox').hidden);
+for(const s of bsSels()) s.onchange = async () => {
+  const g = s.dataset.g;
+  try { const v = await api('PATCH', BS_URL[g], {[s.dataset.k]: +s.value}); bsShow(g, v); bsUse(g, v); }
+  catch(e){ setStatus(T('Error: {0}', e.message), true); try { bsShow(g, await api('GET', BS_URL[g])); } catch(e2){ /* as shown */ } }
+};
+document.addEventListener('keydown', e => {
+  if(e.key === 'Escape' && !byId('bsBox').hidden){ e.preventDefault(); e.stopImmediatePropagation(); bsOpen(false); byId('bsBtn').focus(); }
+}, true);
+document.addEventListener('pointerdown', e => { if(!byId('bsBox').hidden && !e.target.closest('#bsBox, #bsBtn')) bsOpen(false); }, true);
+
 document.getElementById('flash').onclick = async ()=>{
   const btn = document.getElementById('flash'), name = curPanel;
   if(!name){ setStatus(T('Pick or create a panel first'), true); return; }

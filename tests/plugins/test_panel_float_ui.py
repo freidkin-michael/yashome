@@ -1,6 +1,7 @@
-"""A panel in a floating window (the sweep's house, a real page): it opens over the dashboard with the live view inside, is
-dragged by its head and resized by its corner, minimizes to a chip and comes back, moves with the arrows and minimizes on
-Esc; a press on a toggle inside sends the device's control; a phone gets a bottom sheet."""
+"""A panel beside the dashboard (the sweep's house, a real page): a large pane at the side, half the window and its full
+height, with the live view inside; its edge widens it (the arrows too), it minimizes to a chip and comes back, Esc minimizes;
+a press on a toggle inside sends the device's control; a phone gets a tall bottom sheet. The builder opens it: its Open beside
+closes the builder and shows the panel being edited at the side."""
 import asyncio
 import json
 import pathlib
@@ -67,18 +68,18 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         out["setup"] = await ev(SETUP)
         await asyncio.sleep(2)
         out["opened"] = b = await ev(BOX)
-        await drag(b["head"], [b["head"][0] - 300, b["head"][1] + 120])
-        out["dragged"] = b2 = await ev(BOX)
-        await drag(b2["grip"], [b2["grip"][0] + 120, b2["grip"][1] + 90])
-        out["resized"] = await ev(BOX)
+        await drag(b["grip"], [b["grip"][0] - 200, b["grip"][1]])
+        out["widened"] = await ev(BOX)
         await ev("(() => { document.querySelector('.pf [data-pf=min]').click(); return '{}'; })()")
         out["minimized"] = await ev(BOX)
         await ev("(() => { document.querySelector('.pf-chip').click(); return '{}'; })()")
         await asyncio.sleep(0.5)
         out["restored"] = b3 = await ev(BOX)
         await ev("(() => { document.querySelector('.pf-head').focus(); return '{}'; })()")
-        await key("ArrowRight", "ArrowRight", 39)
+        await key("ArrowLeft", "ArrowLeft", 37)
         out["arrow"] = await ev(BOX)
+        await key("ArrowRight", "ArrowRight", 39)
+        out["arrowBack"] = await ev(BOX)
         await asyncio.sleep(2)
         spy = await ev(SPY)
         await call("Input.dispatchMouseEvent", type="mousePressed", x=spy["at"][0], y=spy["at"][1], button="left", clickCount=1)
@@ -92,6 +93,19 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         await ev("(async () => { await PanelFloat.open('kitchen-esp'); return '{}'; })()")
         await asyncio.sleep(0.5)
         out["phone"] = await ev(BOX)
+        # the builder's Open beside: the builder goes, the panel it edits opens at the side
+        await call("Emulation.setDeviceMetricsOverride", width=1280, height=800, deviceScaleFactor=1, mobile=False)
+        await ev("(() => { PanelFloat.close(); Home.openTab('p:panels'); return '{}'; })()")
+        await ev("""(async () => { for(let i = 0; i < 60 && !document.querySelector('#app .pnl-card[data-name="kitchen-esp"]'); i++) await new Promise(r => setTimeout(r, 100));
+            document.querySelector('#app .pnl-card[data-name="kitchen-esp"] .pnl-foot').click(); return '{}'; })()""")
+        await asyncio.sleep(4)
+        out["builder"] = await ev("""JSON.stringify((() => { const f = document.getElementById('pnl-builder'), d = f && f.contentDocument, b = d && d.getElementById('beside');
+            return {open: !!f, src: f ? f.src : '', beside: !!b && !b.hidden && b.getBoundingClientRect().width > 0, words: b ? b.textContent.trim() : null, title: b ? b.title : null}; })())""")
+        await ev("(() => { document.getElementById('pnl-builder').contentDocument.getElementById('beside').click(); return '{}'; })()")
+        await asyncio.sleep(1)
+        out["beside"] = await ev(BOX)
+        out["beside"]["builder"] = await ev("JSON.stringify(!!document.getElementById('pnl-builder'))")
+        out["beside"]["src"] = await ev("JSON.stringify((document.querySelector('.pf iframe') || {}).src || '')")
         out["b3"] = b3
     return out
 
@@ -102,12 +116,19 @@ def test_a_panel_floats_over_the_dashboard_and_works(monkeypatch):
     import ui_sweep
     monkeypatch.setattr(ui_sweep, "_cdp", _run)
     r = ui_sweep.sweep()
-    o, d, z = r["opened"], r["dragged"], r["resized"]
-    assert o["open"] and o["w"] >= 220 and "Kitchen screen" in (o["label"] or ""), r
-    assert (d["x"], d["y"]) == (o["x"] - 300, o["y"] + 120) and d["saved"]["x"] == d["x"], r
-    assert (z["w"], z["h"]) == (d["w"] + 120, d["h"] + 90), r
+    o, w = r["opened"], r["widened"]
+    # a pane at the side: half the window wide, its full height, at the right edge; never a small window
+    assert o["open"] and not o["sheet"] and "Kitchen screen" in (o["label"] or ""), r
+    assert (o["x"], o["y"], o["w"], o["h"]) == (640, 0, 640, 800), o
+    assert (w["x"], w["w"], w["h"]) == (440, 840, 800) and w["saved"]["w"] == 840, w          # its edge widens it, kept
     assert not r["minimized"]["open"] and r["minimized"]["chip"] and r["restored"]["open"] and not r["restored"]["chip"], r
-    assert r["arrow"]["x"] == r["restored"]["x"] + 16, r
+    assert r["restored"]["w"] == 840, r["restored"]
+    assert r["arrow"]["w"] == 856 and r["arrow"]["x"] == 424 and r["arrowBack"]["w"] == 840, r
     assert any("/api/devices/" + r["setup"]["dev"] in u and u.endswith("/control") for u in r["sent"]), r
     assert not r["esc"]["open"] and r["esc"]["chip"], r
-    assert r["phone"]["open"] and r["phone"]["sheet"] and r["phone"]["saved"]["w"] == r["esc"]["saved"]["w"], r      # the sheet keeps the desktop size
+    p = r["phone"]
+    assert p["open"] and p["sheet"] and p["w"] == 360 and p["h"] >= 640 and p["y"] + p["h"] == 800, p   # a tall sheet
+    assert p["saved"]["w"] == r["esc"]["saved"]["w"], r      # the sheet keeps the desktop width
+    bl, bs = r["builder"], r["beside"]
+    assert bl["open"] and "panel=kitchen-esp" in bl["src"] and bl["beside"] and bl["words"] == "" and bl["title"] == "Open beside", bl   # an icon
+    assert bs["open"] and bs["builder"] is False and "panel=kitchen-esp" in bs["src"] and bs["w"] == 840, bs

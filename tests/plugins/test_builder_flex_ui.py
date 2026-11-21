@@ -484,9 +484,9 @@ def test_new_texts_have_russian():
                 "Copy style (Ctrl+Alt+C)", "Paste style (Ctrl+Alt+V)", "Same width as the primary (the one with the thick frame)",
                 "Same height as the primary (the one with the thick frame)", "Equal horizontal gaps (3 or more)", "Equal vertical gaps (3 or more)",
                 "Shift+click, or drag on an empty spot: select several", "Alt while dragging: no snapping", "Ctrl+wheel: zoom",
-                "Ctrl+Alt+C / Ctrl+Alt+V: copy and paste style", "Builder: snap distance",
+                "Ctrl+Alt+C / Ctrl+Alt+V: copy and paste style", "Snap distance", "Builder settings",
                 "Only on the canvas: not saved and not sent to the panel",
                 "Snap to the edges and centres of other widgets while dragging; hold Alt to drag freely"):
         assert ru.get(key), key
-        assert key == "Builder: snap distance" or key in src, key     # that one is the dashboard's (ui.js)
+        assert key in src, key
     assert "\u00ab" in ru['{0} selected, size from "{1}"']

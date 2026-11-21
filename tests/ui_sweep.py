@@ -110,7 +110,7 @@ CHECK_JS = r"""
   if(!window.__sweepSafe && hasTab('p:panels'))   // the panel cards with their actions
     steps.push(['panels: cards', async () => {
       Home.openTab('p:panels'); await sleep(400);
-      if(!await waitFor('#app .pnl-card .pn-edit')) hits.push({where: 'panels: cards', kind: 'error', text: 'no panel card', ctl: ''});
+      if(!await waitFor('#app .pnl-card .pnl-screen')) hits.push({where: 'panels: cards', kind: 'error', text: 'no panel card', ctl: ''});
     }]);
   if(!window.__sweepSafe && hasTab('p:panels'))
     steps.push(['panels: pair a panel', async () => {

@@ -199,6 +199,29 @@ def test_the_card_switch(fresh):
     assert rows == {"tab": False, "esp": True, "knob": False}
 
 
+def test_the_switch_for_all_panels(fresh):
+    """The Panels page's one switch: each panel but the knob stores it as its own switch would, and publishes."""
+    c = TestClient(core.app)
+    me._layouts["tab"] = {"hw": "android", "w": 1024, "h": 600, "widgets": [], "title": "Tab", "fit_content": False}
+    me._layouts["esp"] = {"hw": "waveshare7", "w": 800, "h": 480, "widgets": [], "title": "Esp", "mac": "aabbccddeeff"}
+    me._layouts["knob"] = {"hw": "knob128", "w": 240, "h": 240, "widgets": [], "title": "Knob", "mac": "001122334455"}
+    sw = lambda on, **kw: c.put("/api/panels/fit-all", json={"on": on}, **kw)  # noqa: E731
+    r = sw(True, headers=HOUSE)
+    assert r.status_code == 200 and r.json() == {"ok": True, "panels": ["esp", "tab"], "fit_content": True}, r.text
+    assert me._layouts["tab"]["fit_content"] is True and me._layouts["esp"]["fit_content"] is True
+    assert "fit_content" not in me._layouts["knob"] and fresh == ["esp", "tab"]   # _publish itself skips a tablet
+    stored = json.loads(me.LAYOUTS.read_text(encoding="utf-8"))
+    assert stored["tab"]["fit_content"] is True and stored["esp"]["fit_content"] is True and "fit_content" not in stored["knob"]
+    assert sw(False, headers=HOUSE).json()["panels"] == ["esp", "tab"]
+    rows = {p["name"]: p["fit_content"] for p in c.get("/api/panels", headers=HOUSE).json()}
+    assert rows == {"tab": False, "esp": False, "knob": False}
+    for bad in ("yes", 1, None):
+        assert sw(bad, headers=HOUSE).status_code == 422, bad
+    assert sw(True).status_code == 401 and me._layouts["tab"]["fit_content"] is False
+    me._layouts.clear()
+    assert sw(True, headers=HOUSE).json() == {"ok": True, "panels": [], "fit_content": True}
+
+
 def test_the_tunables_with_the_house_key():
     c = TestClient(core.app)
     assert c.get(URL, headers=HOUSE).json() == me.FIT_DEFAULTS
@@ -269,18 +292,23 @@ def test_the_section_is_in_the_example_settings():
     assert ex["panels_fit"] == me.FIT_DEFAULTS
 
 
-def test_the_dashboard_row_and_the_card_switch_have_their_help_and_russian_text():
+def test_the_builder_s_fit_settings_and_the_page_switch_have_their_help_and_russian_text():
     ui = (HERE / "ui.js").read_text(encoding="utf-8")
-    ru = json.loads((HERE / "i18n.json").read_text(encoding="utf-8"))["ru"]
-    for hid, sel in (("panels.fitpad", "#pn-fit-pad"), ("panels.fitmin", "#pn-fit-min"), ("panels.fitmax", "#pn-fit-max"),
-                     ("panels.fitlines", "#pn-fit-lines"), ("panels.fiticon", "#pn-fit-icon"), ("panels.fit", ".pn-fit")):
+    builder = (HERE / "static" / "builder.html").read_text(encoding="utf-8")
+    words = json.loads((HERE / "i18n.json").read_text(encoding="utf-8"))
+    ru, he = words["ru"], words["he"]
+    for hid, sel in (("builder.fitpad", "#bsFitPad"), ("builder.fitmin", "#bsFitMin"), ("builder.fitmax", "#bsFitMax"),
+                     ("builder.fitlines", "#bsFitLines"), ("builder.fiticon", "#bsFitIcon"), ("panels.fitall", ".pn-fitall")):
         assert f"id: '{hid}'" in ui and f"sel: '{sel}'" in ui, hid
-        assert (f'id="{sel[1:]}"' if sel[0] == "#" else f'class="{sel[1:]}"') in ui, sel
+        if sel[0] == "#":                                          # in the builder's own settings, not on the Panels page
+            assert f'id="{sel[1:]}"' in builder and f'id="{sel[1:]}"' not in ui, sel
+        else:
+            assert f'toggle setting {sel[1:]}' in ui, sel
         line = next(x for x in ui.splitlines() if f"id: '{hid}'" in x)
         title = line.split("title: '")[1].split("'")[0]
         text = line.split("text: '")[1].rsplit("'", 1)[0].replace("\\'", "'")
-        assert ru.get(title) and ru.get(text), hid
-    for s in ("Builder: content fit", "Fit content to widgets", "padding", "smallest font", "largest font",
+        assert ru.get(title) and ru.get(text) and he.get(title) and he.get(text), hid
+    for s in ("Content fit", "Fit content to widgets", "padding", "smallest font", "largest font",
               "lines for a name", "icon", "Text, value and icon fill each widget of this panel; off: it looks as before"):
-        assert ru.get(s), s
+        assert ru.get(s) and he.get(s), s
     assert ru["icon"] == ru["Icon"].lower()

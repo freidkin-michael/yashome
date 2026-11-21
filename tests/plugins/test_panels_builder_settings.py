@@ -62,11 +62,12 @@ def test_a_stored_good_value_loads(monkeypatch):
     assert me._builder_cfg["snap_px"] == 14
 
 
-def test_the_dashboard_row_has_its_help_and_its_russian_text():
+def test_the_builder_s_snap_setting_has_its_help_and_its_russian_text():
     ui = (HERE / "ui.js").read_text(encoding="utf-8")
-    assert "id: 'panels.snap'" in ui and "sel: '#pn-snap'" in ui and 'id="pn-snap"' in ui
-    ru = json.loads((HERE / "i18n.json").read_text(encoding="utf-8"))["ru"]
-    line = next(x for x in ui.splitlines() if "id: 'panels.snap'" in x)
+    builder = (HERE / "static" / "builder.html").read_text(encoding="utf-8")
+    assert "id: 'builder.snap'" in ui and "sel: '#bsSnap'" in ui and 'id="bsSnap"' in builder and 'id="pn-snap"' not in ui
+    words = json.loads((HERE / "i18n.json").read_text(encoding="utf-8"))
+    line = next(x for x in ui.splitlines() if "id: 'builder.snap'" in x)
     title = line.split("title: '")[1].split("'")[0]
     text = line.split("text: '")[1].rsplit("'", 1)[0]
-    assert ru.get(title) and ru.get(text) and ru.get("Builder: snap distance")
+    assert all(words[lang].get(title) and words[lang].get(text) and words[lang].get("Snap distance") for lang in ("ru", "he"))
