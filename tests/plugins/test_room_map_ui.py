@@ -30,6 +30,14 @@ PROBE = """(async () => {
   const act = document.querySelector('button.tab.active[data-tab]');
   out.tab = act ? act.dataset.tab : '';
   out.modal = !!document.querySelector('#bd.show');
+  openSettings('devices'); await new Promise(r => setTimeout(r, 900));          // from Settings -> All devices: Settings must go first
+  out.stxOpen = !document.getElementById('stx').hidden;
+  Home.openDevice(d.id);
+  const b2 = await wait('#m_room_map');
+  if(b2){ b2.click(); await new Promise(r => setTimeout(r, 600)); }
+  out.stxAfter = !document.getElementById('stx').hidden;
+  const act2 = document.querySelector('button.tab.active[data-tab]');
+  out.tab2 = act2 ? act2.dataset.tab : '';
   return JSON.stringify(out); })()"""
 
 
@@ -64,3 +72,4 @@ def test_a_map_set_room_names_its_zone_and_opens_the_map_at_the_device(monkeypat
     assert r.get("button") and r["grey"], r
     assert r["line"] and r["same"], r                                         # the grey field says why; the button in the Room row
     assert r["focus"] in (r["id"], None) and r["tab"] == "p:map" and not r["modal"], r   # None: the map took it already
+    assert r["stxOpen"] and not r["stxAfter"] and r["tab2"] == "p:map", r      # from Settings: Settings closed, the map shown

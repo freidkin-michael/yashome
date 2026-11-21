@@ -140,3 +140,20 @@ def test_a_lamp_name_is_checked_when_new_or_changed(mp):
     r = put([lamp("l1", "Lamp"), lamp("l2", " Lamp 2 ")], m["rev"])
     assert r.status_code == 200 and sorted(i["name"] for i in _map(mp)["items"]) == ["Lamp", "Lamp 2"]
     assert put([lamp("l1", "Lamp"), lamp("l2", "Lamp\x01")], r.json()["rev"]).status_code == 400
+
+
+def test_a_device_standing_in_a_zone_its_room_does_not_list_is_put_there(mp, monkeypatch):
+    """A device that became one of the house after the map was saved stood in a zone, its room locked to the map and yet
+    empty of it ("no room", the card could not change it): the repair puts it into that zone's room, once."""
+    core._rooms[:] = []
+    rid = mp.post("/api/map/rooms", headers=HOUSE, json={"name": "Hall"}).json()["room"]["id"]
+    mp.put("/api/map/zones", headers=HOUSE, json={"zones": [{"id": "z1", "name": "Hall", "poly": SQUARE}]})
+    d = me._load()
+    d["items"].append({"id": "i1", "kind": "device", "dev": "rep1", "name": "", "type": "", "x": 0.25, "y": 0.5, "room": ""})
+    me._save(d)
+    assert "rep1" not in (next(r for r in core._rooms if r["id"] == rid).get("devices") or [])
+    monkeypatch.setitem(core.DEVICES, "rep1", {"id": "rep1", "name": "Repeater", "controls": [], "_ctl": {}})
+    assert me._repair_rooms() == 1
+    assert "rep1" in next(r for r in core._rooms if r["id"] == rid)["devices"]
+    assert me._repair_rooms() == 0                                       # nothing missing now: no write
+    assert me._repair_loop in core.STARTUP_TASKS

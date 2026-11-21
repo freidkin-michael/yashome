@@ -181,3 +181,38 @@ def _lock_from_map() -> None:
         loose = {u.get("house_room") for u in d["unplaced"]}
         core.set_room_locked((i["dev"] for i in d["items"] if i["kind"] == "device" and _zone_of(i["x"], i["y"], d["rooms"]) is not None), zone_rooms,
                              (r["id"] for r in core.get_rooms() if r["id"] not in zone_rooms | loose and not r.get("devices") and _room_referenced(r)))
+
+
+def _repair_rooms() -> int:
+    """A device standing in a zone that its room does not list (it became a device of the house after the map was saved, so
+    the room stayed locked to the map yet empty of it): the map's own sync puts it there. -> how many were missing."""
+    with _lock:
+        d = _load()
+        if not d["rooms"]:
+            return 0
+        members = {r["id"]: set(r.get("devices") or []) for r in core.get_rooms()}
+        miss = []
+        for i in d["items"]:
+            if i["kind"] != "device" or i["dev"] not in core.DEVICES:
+                continue
+            z = _zone_of(i["x"], i["y"], d["rooms"])
+            if z is not None and z.get("house_room") and i["dev"] not in members.get(z["house_room"], set()):
+                miss.append(i["dev"])
+        if miss:
+            _sync_rooms(d["rooms"], d["items"], d["unplaced"])
+            core.log.info(f"[map] rooms: {', '.join(miss)} put into the room of the zone it stands in")
+        return len(miss)
+
+
+async def _repair_loop():
+    """A minute after the start (the transports' devices are in by then), then every 10 min."""
+    await asyncio.sleep(60)
+    while True:
+        try:
+            await asyncio.to_thread(_repair_rooms)
+        except Exception as e:                       # noqa: BLE001 - a bad map file must not stop the loop
+            core.log.warning(f"[map] rooms repair: {e}")
+        await asyncio.sleep(600)
+
+
+core.STARTUP_TASKS.append(_repair_loop)

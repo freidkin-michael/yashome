@@ -5,6 +5,7 @@ Data: plugin-data/map/map.json (the house repository keeps its history) and the 
 An ITEM is a registry device that has a place ("device") or a load that has no device of its own - a lamp, a socket, a boiler ("load"); a LINK says
 which channel of which device controls a load. Links the house already knows (rules, panel buttons, IR blasters) are computed on demand and
 never stored (GET /api/map/auto)."""
+import asyncio
 import hashlib
 import json
 import math

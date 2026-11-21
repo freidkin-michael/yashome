@@ -300,7 +300,11 @@ function buildModal(){
     d.serves = sv.value; await reloadRooms();
   };
   const rm = document.getElementById('m_room_map');
-  if(rm) rm.onclick = () => { sessionStorage.setItem('map.focus', d.id); closeModal(); Home.openTab('p:map'); };   // the map zooms to it
+  if(rm) rm.onclick = () => {                         // the map zooms to it; Settings, when open, goes first (it covers the tabs)
+    const stx = document.getElementById('stx');
+    if(stx && !stx.hidden && typeof stClose === 'function'){ stClose(); if(!stx.hidden) return; }   // unsaved there: it asked, a No stays
+    sessionStorage.setItem('map.focus', d.id); closeModal(); Home.openTab('p:map');
+  };
   const fb = document.getElementById('m_fav');
   const paintFav = () => { if(fb) fb.textContent = i18n(FAVORITES.some(f => f.device === d.id) ? 'Remove from favourites' : 'Add to favourites'); };
   paintFav();
