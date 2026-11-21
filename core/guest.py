@@ -161,7 +161,7 @@ _GUEST_USE = (re.compile(r"^/api/devices/([^/]+)/control$"), re.compile(r"^/api/
 # core routes never for a guest, reading included: who lets people in, the helper, the house's machinery and
 # the admin's own views (the health report names addresses and faults); each one with what lies under it
 _GUEST_HIDDEN = ("/api/guest", "/api/signin", "/api/helper", "/api/esphome", "/api/backups", "/api/wiring",
-                 "/api/health/report", "/api/devices/forgotten", "/api/devices/merge-plan")
+                 "/api/health/report", "/api/devices/forgotten", "/api/devices/attention", "/api/devices/merge-plan")
 
 
 def _guest_route(method: str, path: str):

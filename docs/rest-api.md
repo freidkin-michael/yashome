@@ -39,6 +39,12 @@ POST   /api/devices/merge                       {old, new} -> {ok, backup, plan,
                                                 (its alias) (house token)
 GET    /api/devices/forgotten                   {items: [{id, name, data, kept}]}: gone devices still stored (house token);
                                                 data = "kind:where" leftovers, kept = rules and panels naming it
+GET    /api/devices/attention                   {items: [{id, name, room, transport, level, why, args, since, actions}],
+                                                infra: [health rows]}: devices that need a look (house token): why
+                                                offline (over 10 min) | no_reply | battery (< 20 %) | signal (zigbee
+                                                linkquality < 30) | no_name | no_room, args {battery: [v], signal: [v]},
+                                                level bad | warn, red first; actions pair | names | card; infra = the
+                                                radios' and bridges' rows (broker, zigbee, thread, matter, ir) not ok
 DELETE /api/devices/{id}/leftovers              {ok, removed, kept}: forget a gone device's data in one step (house
                                                 token); 400 when it is here, 404 when nothing is stored
 POST   /api/resync                              plug-in transports ask their devices to report now,

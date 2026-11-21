@@ -236,6 +236,76 @@ def devices_forgotten(request: Request):
     return {"items": forgotten()}
 
 
+# Settings -> All devices -> Attention: what needs a look. The thresholds, in one place:
+ATTN_OFFLINE_S = 600            # offline this long (the Overview's devices row counts the same)
+ATTN_BATTERY_LOW = 20           # battery %, below
+ATTN_LQI_WEAK = 30              # zigbee linkquality (0..255), below
+ATTN_INFRA = ("broker", "zigbee", "thread", "matter", "ir")     # health rows of the house's own radios and bridges
+_ATTN_ADDR = ("id", "ieee", "mac", "host", "address")
+
+
+def _attn_num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _attn_item(did: str, d: dict, st: dict, room: str, now: float):
+    why, args, acts = [], {}, []
+    vals = st.get("values") or {}
+    since = st.get("offline_since") if _is_offline(did) else None
+    if since and st.get("no_reply"):
+        why.append("no_reply")
+        if d.get("transport") == "z2m" and _DEVICE_OWNER.get(did) == "zigbee":
+            acts.append("pair")
+    elif since and now - since > ATTN_OFFLINE_S:
+        why.append("offline")
+    else:
+        since = None
+    bat = _attn_num(vals.get("battery"))
+    if bat is not None and bat < ATTN_BATTERY_LOW:
+        why.append("battery")
+        args["battery"] = [bat]
+    lqi = _attn_num(vals.get("linkquality")) if d.get("transport") == "z2m" else None
+    if lqi is not None and lqi < ATTN_LQI_WEAK:
+        why.append("signal")
+        args["signal"] = [lqi]
+    name = str(d.get("name") or "").strip()
+    if not name or name.lower() in {str(d.get(k)).lower() for k in _ATTN_ADDR if d.get(k)}:
+        why.append("no_name")
+        acts.append("names")
+    if not room:
+        why.append("no_room")
+        acts.append("card")
+    if not why:
+        return None
+    return {"id": did, "name": name, "room": room, "transport": d.get("transport") or "", "since": since, "why": why, "args": args,
+            "level": "bad" if why[0] in ("offline", "no_reply") else "warn", "actions": acts}
+
+
+def attention(now=None) -> dict:
+    """The devices that need a look, red (gone) first, then the oldest, then by name; infra: the radios' and
+    bridges' health rows that are not fine. A person or a tag is no thing to look at; a gone plug-in's device is not here."""
+    now = time.time() if now is None else now
+    rooms = {}
+    for r in get_rooms():
+        for x in r.get("devices") or []:
+            rooms.setdefault(x, r.get("name") or r.get("id") or "")
+    with _cache_lock:
+        cache = {k: dict(v) for k, v in _status_cache.items()}
+    items = [it for did, d in list(DEVICES.items()) if not d.get("virtual")
+             for it in [_attn_item(did, d, cache.get(did) or {}, rooms.get(did, ""), now)] if it]
+    items.sort(key=lambda i: (i["level"] != "bad", i["since"] is None, i["since"] or 0, i["name"].lower(), i["id"]))
+    infra = [r for r in health_report()["rows"] if r["state"] != "ok"
+             and any(r["id"] == p or r["id"].startswith(p + ":") for p in ATTN_INFRA)]
+    return {"items": items, "infra": infra}
+
+
+@app.get("/api/devices/attention")
+def devices_attention(request: Request):
+    """Settings -> All devices -> Attention (the house token)."""
+    _house_token_only(request)
+    return attention()
+
+
 @app.delete("/api/devices/{dev_id}/leftovers")
 def device_forget(dev_id: str, request: Request):
     """Forget a gone device: all its data leftovers go in one step; a rule or a panel naming it stays and is returned."""

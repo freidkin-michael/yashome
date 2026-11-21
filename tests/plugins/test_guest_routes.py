@@ -10,7 +10,7 @@ HIDDEN = ("/api/weather/settings", "/api/weather/geocode", "/api/switchbot", "/a
           "/api/family", "/api/history", "/api/voice/status", "/api/zigbee/gateway", "/api/zigbee/reach", "/api/zigbee/reach/pair", "/api/panels", "/api/stats",
           "/api/computers", "/api/nfc", "/api/pair", "/api/touchmouse", "/api/fwgen/builds/x", "/api/build/server",
           "/plugins/cameras/x", "/plugins/cameras/__init__.py", "/plugins/zigbee/ui/", "/plugins/zigbee/ui/index.html",
-          "/api/health/report", "/api/devices/forgotten", "/api/devices/merge-plan")
+          "/api/health/report", "/api/devices/forgotten", "/api/devices/attention", "/api/devices/merge-plan")
 
 
 def test_a_guest_reads_what_the_dashboard_shows_and_nothing_else():

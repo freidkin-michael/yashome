@@ -135,6 +135,12 @@
   .stx-own.stx-under{border-bottom:0;padding-top:10px;gap:6px}
   .stx-own.stx-under .stx-tab{border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:14px}
   .stx-own.stx-under .stx-tab.on{border-color:var(--on);color:var(--on)}
+  .stx-tab[data-n]::after{content:attr(data-n);display:inline-block;margin-inline-start:6px;min-width:18px;padding:0 5px;border-radius:9px;
+    font-size:12px;line-height:18px;text-align:center;color:#111;background:var(--on)}
+  .stx-tab[data-lv="bad"]::after{background:var(--bad);color:#fff}
+  .stx-attn-name{cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+  .stx-attn .row{flex-wrap:wrap}
+  .stx-attn .rval{display:flex;gap:4px}
   .stx-subitem{padding-left:38px;min-height:34px;font-size:14px;color:var(--dim)}
   .stx-top .stx-close{margin-left:auto;flex:none}
   .stx-body{flex:1;overflow:auto;padding:8px 24px 48px}

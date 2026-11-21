@@ -85,6 +85,8 @@ const HELP = [
    text: 'A rule of a sensor can do one thing when its event starts and another when it ended (motion gone, a door closed), after a delay if one is set. The end runs while the rule is on; conditions and the time window apply to the start only, and a new start cancels a waiting end. Run tests the start only. Merge makes one such rule of an old on rule and off rule; Split makes the two rules again.'},
   {id: 'settings.ruleend', screen: 'settings:rules', sel: '#st-rule-end-delay', title: 'End delay for new rules',
    text: 'What the When it ended block of a new rule starts with. Rules already made keep their own.'},
+  {id: 'settings.devices.attention', screen: 'settings:devices/attention', sel: '#st-attn', title: 'Attention',
+   text: 'Every device that needs a look, in one list: red is gone or not answering; amber is a low battery, a weak signal, no name or no room. A tap on the name opens the device; the icons open pairing, Names or its card. The house\'s own radios and bridges that are not fine are on top.'},
   {id: 'settings.connect.code', screen: 'settings:device', sel: '#st-signin', at: 'label', title: 'Show code',
    text: 'A one-time code for the dashboard in another browser: type it on its sign-in card within 5 minutes.'},
   {id: 'settings.backups.now', screen: 'settings:backups', sel: '#bk-now', title: 'Back up now',

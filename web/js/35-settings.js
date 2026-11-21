@@ -10,7 +10,7 @@ const ST_SUBJECTS = [
   {id: 'overview', group: 'overview', order: 10, icon: 'heart', title: 'Overview', expl: 'The house checks itself: what is fine and what needs you', core: true, needs: ['GET /api/health/report']},
   {id: 'houselang', group: 'house', order: 30, icon: 'globe', title: 'House language', expl: 'The language the voice, the clocks and the panels speak', core: true, needs: ['PUT /api/house']},
   {id: 'devices', group: 'devices', order: 10, icon: 'other', title: 'All devices', expl: 'Every device: where it is, whether it answers; add one', core: true,
-   tabs: [{id: 'main', title: 'List'}, {id: 'names', title: 'Names'}, {id: 'forgotten', title: 'Forgotten'}]},
+   tabs: [{id: 'main', title: 'List'}, {id: 'names', title: 'Names'}, {id: 'forgotten', title: 'Forgotten'}, {id: 'attention', title: 'Attention'}]},
   {id: 'rules', group: 'auto', order: 10, icon: 'switch', title: 'Rules', expl: 'What happens when: buttons, sensors, schedules', core: true},
   {id: 'scenes', group: 'auto', order: 20, icon: 'play', title: 'Scenes', expl: 'Named lists of channels to switch on or off, one button each on Favourites', core: true, needs: ['GET /api/scenes']},
   {id: 'lang',    group: 'screen', order: 10, icon: 'globe', title: 'Language', expl: 'The language of this screen', core: true},
@@ -145,6 +145,58 @@ function stForgotten(box, quiet){
       try { await api('/api/devices/' + encodeURIComponent(b.dataset.fg) + '/leftovers', {method: 'DELETE'}); stToast(i18n('Forgotten')); }
       catch(e){ alert(i18n('Error: ') + e.message); }
       await refreshTabs(); draw();
+    });
+  };
+  draw();
+}
+// Settings -> All devices -> Attention (GET /api/devices/attention): the house's own radios and bridges on top, then every device
+// that needs a look: a red dot gone, an amber one works but wants a look; its reasons in short words; an icon for what fixes it
+const ST_ATTN_WHY = {offline: 'offline', no_reply: 'not answering', battery: 'battery {0}%', signal: 'weak signal', no_name: 'no name', no_room: 'no room'};
+const ST_ATTN_ACT = {pair: ['link', 'Open for pairing'], names: ['pen', 'Names'], card: ['info', 'Open the card']};
+const ST_ATTN_NEEDS = ['GET /api/devices/attention'];
+const stAttnSince = ts => { const s = Date.now() / 1000 - ts, d = new Date(ts * 1000);
+  return s < 86400 ? i18n('since {0}', String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')) : i18n('{0} days', Math.floor(s / 86400)); };
+function stAttnCount(a){                                  // the tab's count: red while something is gone, amber else
+  const b = document.querySelector('#stx .stx-own [data-t="attention"]'), items = (a && a.items) || [], infra = (a && a.infra) || [], n = items.length + infra.length;
+  if(!b) return;
+  if(n){ b.dataset.n = n; b.dataset.lv = items.some(i => i.level === 'bad') || infra.some(r => r.state === 'bad') ? 'bad' : 'warn'; }
+  else { delete b.dataset.n; delete b.dataset.lv; }
+}
+function stAttention(box, quiet){
+  const sc = el('section'); box.append(sc);
+  if(quiet) sc.dataset.stab = 'attention';
+  if(!stOk(ST_ATTN_NEEDS)){ sc.innerHTML = `<div class="bindcaption">${escapeHtml(i18n('Not available here'))}</div>`; return; }
+  sc.innerHTML = `<div class="bindcaption" id="st-attn" style="margin-bottom:8px">${escapeHtml(i18n('What needs a look: gone or not answering, a low battery, a weak signal, no name or no room. The house\'s own radios on top.'))}</div><div class="stx-attn"></div>`;
+  const out = sc.querySelector('.stx-attn');
+  const draw = async () => {
+    let a;
+    try { a = await Home.api('/api/devices/attention'); } catch(e){ out.innerHTML = `<div class="bindcaption">${escapeHtml(e.message || String(e))}</div>`; return; }
+    a = {items: (a && a.items) || [], infra: (a && a.infra) || []};
+    if(!quiet) stAttnCount(a);
+    const t = (s, args) => s ? i18n(s, ...(args || [])) : '';
+    const dot = lv => `<span class="stx-attn-dot" style="color:${HEALTH_COLOR[lv] || HEALTH_COLOR.bad}">\u25cf</span>`;
+    const act = (name, words, attrs) => iconBtn(name, i18n(words), attrs);
+    const inf = r => `<div class="row stx-attn-row stx-attn-infra" data-hid="${escapeHtml(r.id)}"><span class="rlabel">${dot(r.state)} ${escapeHtml(t(r.title, r.args))}
+      ${r.detail ? `<br><span class="bindcaption">${escapeHtml(t(r.detail, r.args))}</span>` : ''}</span>
+      <span class="rval">${r.link ? act('more', HEALTH_ACT[r.link.split('/')[0]] || 'Open', {'data-hlink': r.link}) : ''}</span></div>`;
+    const why = i => i.why.map(w => i18n(ST_ATTN_WHY[w] || w, ...((i.args || {})[w] || []))).concat(i.since ? [stAttnSince(i.since)] : []);
+    const dev = i => `<div class="row stx-attn-row" data-id="${escapeHtml(i.id)}"><span class="rlabel">${dot(i.level)}
+      <span class="stx-attn-name" role="button" tabindex="0" data-open="${escapeHtml(i.id)}">${escapeHtml(showName(i.name) || i.id)}</span><br>
+      <span class="bindcaption">${escapeHtml([i.room ? showName(i.room) : '', ...why(i)].filter(Boolean).join(' \u00b7 '))}</span></span>
+      <span class="rval">${(i.actions || []).filter(x => ST_ATTN_ACT[x]).map(x => act(ST_ATTN_ACT[x][0], ST_ATTN_ACT[x][1], {'data-act': x, 'data-id': i.id})).join('')}</span></div>`;
+    out.innerHTML = !a.items.length && !a.infra.length ? `<div class="bindcaption stx-attn-none">${escapeHtml(i18n('Nothing needs attention'))}</div>`
+      : (a.infra.length ? `<h3>${escapeHtml(i18n('Radios and bridges'))}</h3>` + a.infra.map(inf).join('') + (a.items.length ? `<h3>${escapeHtml(i18n('Devices'))}</h3>` : '') : '')
+        + a.items.map(dev).join('');
+    out.querySelectorAll('[data-open]').forEach(e => { e.onclick = () => Home.openDevice(e.dataset.open); e.onkeydown = k => { if(k.key === 'Enter') e.click(); }; });
+    out.querySelectorAll('[data-hlink]').forEach(b => b.onclick = () => openSettings(...b.dataset.hlink.split('/')));
+    out.querySelectorAll('[data-act="names"]').forEach(b => b.onclick = () => openSettings('devices', 'names'));
+    out.querySelectorAll('[data-act="card"]').forEach(b => b.onclick = () => Home.openDevice(b.dataset.id));
+    out.querySelectorAll('[data-act="pair"]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await Home.api('/api/zigbee/reach/pair', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: b.dataset.id})});
+        Home.toast(i18n('Joining is open: wake the device now (its button)')); }
+      catch(e){ Home.toast(e.message || String(e)); }
+      b.disabled = false;
     });
   };
   draw();
@@ -388,9 +440,10 @@ function stRenderCore(cur, box, tab, quiet){
         <input class="askin" id="st-demo" style="width:200px" placeholder="demo.example.org"> <button class="dlg-btn" id="st-demo-save">${i18n('Save')}</button></div></section>`,
   };
   if(cur.id === 'devices'){
-    if(quiet || (tab !== 'forgotten' && tab !== 'names')) stDevices(box, quiet);
+    if(quiet || !['forgotten', 'names', 'attention'].includes(tab)) stDevices(box, quiet);
     if(quiet || tab === 'names') stNames(box, quiet);
     if(quiet || tab === 'forgotten') stForgotten(box, quiet);
+    if(quiet || tab === 'attention') stAttention(box, quiet);
     return;
   }
   if(cur.id === 'scenes'){ stScenes(box, quiet); return; }
@@ -586,6 +639,7 @@ function stShow(page, tab){
   tabs.hidden = cur.tabs.length < 2;
   tabs.querySelectorAll('[data-t]').forEach(b => b.onclick = () => openSettings(cur.id, b.dataset.t));
   tabs.classList.toggle('stx-under', sibs.length > 1);       // below the subjects: smaller, as chips
+  if(cur.id === 'devices' && ST.tab !== 'attention' && stOk(ST_ATTN_NEEDS)) Home.api('/api/devices/attention').then(stAttnCount, () => {});   // its tab draws it itself
   const body = root.querySelector('.stx-body');
   if(sameP && cur.id === 'plugins'){                        // a tab of a page drawn already: its section only
     body.querySelectorAll(':scope > section').forEach(sc => { sc.hidden = sc.dataset.stab !== ST.tab; });

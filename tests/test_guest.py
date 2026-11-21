@@ -253,7 +253,7 @@ def test_a_guest_never_reads_cameras_history_or_the_network(monkeypatch):
         assert not allowed("view", "GET", path) and not allowed("no_locks", "GET", path), path
     for path in ("/api/devices", "/api/rooms", "/api/favorites", "/api/house", "/api/devices/forgotten_lamp/status"):
         assert allowed("view", "GET", path), path
-    for path in ("/api/health/report", "/api/devices/forgotten", "/api/devices/merge-plan", "/api/wiring"):
+    for path in ("/api/health/report", "/api/devices/forgotten", "/api/devices/attention", "/api/devices/merge-plan", "/api/wiring"):
         assert not allowed("view", "GET", path) and not allowed("no_locks", "GET", path), path
 
 

@@ -5,7 +5,8 @@ for a lock, an air conditioner, the boiler or anything marked sensitive; everyth
 Checks: rules (a channel a rule set while its source says otherwise for 2 minutes: the opposite rule runs again), fresh (a sensor silent beyond its interval:
 its values are marked stale), commands (a command whose channel still reports the old value: sent again once, then an alert), ghosts (retained home/state of
 ids that are no device), refs (a gone device's data leftovers are listed, forgotten by themselves after forget_days while its system runs; a rule
-naming it is reported), presence (the phones and the router disagree). An issue closes by itself when its cause is gone and stays in `resolved` with its duration; one that comes back within the hour is the
+naming it is reported), presence (the phones and the router disagree), gone (a device offline longer than its kind allows), radios (a
+thread border router's radio, zigbee2mqtt, the broker down): the owner hears of these red ones once (core.owner_notice). An issue closes by itself when its cause is gone and stays in `resolved` with its duration; one that comes back within the hour is the
 same entry with a count.
 
 State: plugin-state/watchdog/state.json (the rule origins, the fixes, the digest). Settings, all optional: plugin-data/watchdog/settings.json
@@ -14,6 +15,8 @@ import asyncio
 import collections
 import datetime
 import json
+import re
+import sys
 import threading
 import time
 from typing import Optional
@@ -47,8 +50,13 @@ CONFIRM_FOR_S = 600            # ... and is not older than this
 PRESENCE_S = 1800              # the phones and the router disagree this long
 NO_FRESH_CATEGORIES = ("climate", "ir", "button", "voice", "indicator", "lock", "tv", "camera")      # they answer when asked or tell on their own occasion: silence says nothing
 NO_FRESH_CODES = ("battery", "linkquality", "wifi_signal", "uptime", "button", "rssi", "action", "event")
+GONE_NEVER_TRANSPORTS = ("family",)                         # a phone away from home is no lost device
+GONE_BURST = 3                 # this many devices lost in one loop are one notice
+BACK_SETTLE_S = 600            # a told issue stays closed this long before "back" is told (a second time within FLAP_S: FLAP_S)
+GONE_MAX_S = 7 * 86400
 DEFAULTS = {"never_actuate": {"ids": ["water heater"], "categories": ["lock", "climate"]},
-            "checks": {"rules": True, "fresh": True, "commands": True, "ghosts": True, "refs": True, "presence": True},
+            "checks": {"rules": True, "fresh": True, "commands": True, "ghosts": True, "refs": True, "presence": True, "gone": True, "radios": True},
+            "gone": {"mains_s": 900, "battery_s": 0, "radio_s": 300, "notify": True, "never": ["button", "tv"]},     # battery_s 0: fresh's battery_s
             "fresh": {"mains_s": 1200, "battery_s": 21600}, "config_quiet": [], "forget_days": 30,
             "confirm_start": {"lock": 60, "tv": 90}, "confirm": {}}       # the start wait by kind; "device/code" -> a wait set by hand
 
@@ -76,6 +84,19 @@ PRESENCE = "the phones say {0}, the router says {1}, for {2} min"
 HINT_PRESENCE = "Check the phone MAC on the router and that the Yash! app is allowed to run in the background."
 HINT_RULE = "Look at the light or device and at its rule; the house keeps trying only twice."
 HINT_REF = "Open the rule or panel named here and point it at an existing device."
+GONE = "{0}: offline for {1} min, since {2} ({3})"
+GONE_MANY = "{0} devices are offline: {1}"
+GONE_BACK = "{0} is back after {1} min"
+GONE_BACK_MANY = "{0} devices are back: {1}"
+HINT_GONE = "Check its power and its network; this closes by itself once it reports again."
+RADIO_ZB = "zigbee2mqtt offline: {0} devices, for {1} min"
+RADIO_ZB_BACK = "zigbee2mqtt is back"
+RADIO_BROKER = "The MQTT broker cannot be reached for {0} min"
+RADIO_BROKER_BACK = "The MQTT broker is back"
+RADIO_THREAD = "Thread border router {0}: its radio is gone for {1} min"
+RADIO_THREAD_REST = "Thread border router {0} does not answer for {1} min"
+RADIO_THREAD_BACK = "Thread border router {0} is back"
+HINT_RADIO = "Look at the radio or the service named here; the devices behind it come back with it."
 
 _lock = threading.RLock()
 _issues: dict = {}             # key -> {key, check, subject, parts, text, level (warn | retry | alert), since, last, opened}
@@ -97,6 +118,11 @@ _marked: set = set()           # the devices whose values this watchdog marked s
 _last = {"ghosts": 0.0, "digest_day": "", "saved": ""}
 _notes = collections.deque(maxlen=20)   # what a helper observed and posted (POST /api/watchdog/note): the card shows it
 _digest = {"ts": 0, "open": 0, "fixes": 0, "solved": 0, "items": []}
+_told: dict = {}               # issue key -> {name, since, back, closed, settle}: the owner was told it opened
+_quiet: set = set()            # issue keys another plug-in tells the owner of itself
+_bad_since: dict = {}          # radio issue key -> when it was first seen down
+_hold: dict = {}               # transport -> since when its bridge or broker is up again (its devices count from then)
+_backs: dict = {}              # radio issue key -> [text, args] of its "back" notice
 
 
 def _nm(dev: str) -> str:
@@ -143,6 +169,14 @@ def _settings() -> dict:
             out["checks"].update({k: bool(v) for k, v in ck.items() if k in out["checks"]})
         if isinstance(fr, dict):
             out["fresh"].update({k: float(v) for k, v in fr.items() if k in out["fresh"] and isinstance(v, (int, float))})
+        g = raw.get("gone")
+        if isinstance(g, dict):
+            out["gone"].update({k: float(v) for k, v in g.items() if k in ("mains_s", "battery_s", "radio_s") and isinstance(v, (int, float))
+                                and not isinstance(v, bool) and 0 <= v <= GONE_MAX_S})
+            if isinstance(g.get("notify"), bool):
+                out["gone"]["notify"] = g["notify"]
+            if isinstance(g.get("never"), list):
+                out["gone"]["never"] = [str(x) for x in g["never"]]
     return out
 
 
@@ -508,7 +542,181 @@ def check_presence(now: float) -> dict:
     return {"presence": ("warn", "presence", _msg((PRESENCE, word(any(phones)), word(router), int((now - _pres["since"]) / 60)), hint=HINT_PRESENCE))}
 
 
-CHECKS = (("rules", check_rules), ("fresh", check_fresh), ("commands", check_commands), ("ghosts", check_ghosts), ("refs", check_refs), ("presence", check_presence))
+# ---- gone: a device offline longer than its kind allows; radios: the house's own radios, bridges and broker ----
+def _plug(pid: str):
+    """A loaded plug-in's module (zigbee, thread), else None."""
+    return sys.modules.get(__name__.rsplit(".", 1)[0] + "." + pid) if any(p.get("id") == pid for p in core.plugins) else None
+
+
+def _zigbee_tells(did: str = "") -> bool:
+    """The zigbee plug-in tells the owner of its devices and its bridge itself (with the steps to bring one back) while its
+    notices are on, or once it told of this device: the watchdog's issue then stays silent."""
+    zb = _plug("zigbee")
+    if zb is None:
+        return False
+    try:
+        if did and did not in zb._z2m_ids():
+            return False
+        return bool(zb._rs("notify")) or bool(did and (zb._reach.get(did) or {}).get("told"))
+    except Exception:                                                           # noqa: BLE001  its inside changed: the watchdog tells
+        return False
+
+
+def _down(key: str, bad: bool, now: float) -> float:
+    """Since when this radio is down by the watchdog's own clock (0: up)."""
+    if not bad:
+        _bad_since.pop(key, None)
+        return 0.0
+    return _bad_since.setdefault(key, now)
+
+
+def _radio_state(now: float) -> dict:
+    """{"z2m": (down since or 0, its devices), "broker": down since or 0, "thread": [(id, name, why, since)]}."""
+    out = {"z2m": (0.0, 0), "broker": 0.0, "thread": []}
+    cli = core.mqtt_client
+    out["broker"] = _down("radio:broker", cli is not None and not cli.is_connected(), now)
+    zb = _plug("zigbee")
+    if zb is not None:
+        down = getattr(zb, "_bridge_online", None) is False
+        since = _down("radio:zigbee", down, now)
+        if down and getattr(zb, "_bridge_since", None):
+            since = min(since, float(zb._bridge_since))
+        out["z2m"] = (since, len(zb._z2m_ids()) if down else 0)
+    th = _plug("thread")
+    if th is not None:
+        with th._lock:
+            routers = [dict(r) for r in th._routers.values()]
+        for r in routers:
+            why = RADIO_THREAD if r.get("radio_gone") or (r.get("rest") and not r.get("rcp")) else RADIO_THREAD_REST if not r.get("rest") else ""
+            since = _down(f"radio:thread:{r.get('id')}", bool(why), now)
+            if why:
+                out["thread"].append((str(r.get("id")), str(r.get("name") or r.get("id")), why, since))
+        for k in [k for k in _bad_since if k.startswith("radio:thread:") and k[13:] not in {str(r.get("id")) for r in routers}]:
+            _bad_since.pop(k)
+    return out
+
+
+def check_radios(now: float) -> dict:
+    """A thread border router whose radio is gone or that does not answer, zigbee2mqtt offline, the broker unreachable: an
+    alert each once down for radio_s. The thread plug-in tells of a lost radio itself, the zigbee plug-in of its bridge."""
+    found, lim, r = {}, _settings()["gone"]["radio_s"], _radio_state(now)
+    if r["broker"] and now - r["broker"] >= lim:
+        found["radio:broker"] = ("alert", "broker", _msg((RADIO_BROKER, int((now - r["broker"]) / 60)), hint=HINT_RADIO))
+    since, n = r["z2m"]
+    if since and now - since >= lim:
+        found["radio:zigbee"] = ("alert", "zigbee", _msg((RADIO_ZB, n, int((now - since) / 60)), hint=HINT_RADIO))
+        if _zigbee_tells():
+            _quiet.add("radio:zigbee")
+    for rid, name, why, since in r["thread"]:
+        if now - since >= lim:
+            key = f"radio:thread:{rid}"
+            found[key] = ("alert", f"thread:{rid}", _msg((why, name, int((now - since) / 60)), hint=HINT_RADIO))
+            if why == RADIO_THREAD:
+                _quiet.add(key)                                                 # the thread plug-in's own notice says so
+    for key, (_l, _s, m) in found.items():
+        _backs[key] = _back_of(key, m["parts"][0][1][:1])
+    return found
+
+
+def _back_of(key: str, name=None) -> list:
+    """The "back" notice of a radio issue: [text, args]."""
+    if key.startswith("radio:thread:"):
+        return [RADIO_THREAD_BACK, list(name or [key.split(":", 2)[2]])]
+    return [RADIO_BROKER_BACK if key == "radio:broker" else RADIO_ZB_BACK, []]
+
+
+def _button(d: dict) -> bool:
+    ctl = d.get("controls") or []
+    return d.get("category") == "button" or (bool(ctl) and all(str(c.get("kind") or "").startswith("trigger") for c in ctl))
+
+
+def check_gone(now: float) -> dict:
+    """Every device of the house offline (its offline_since) longer than its kind allows: mains mains_s, battery battery_s (0:
+    fresh's battery window); buttons and the `never` categories never, nor a device of a plug-in that is off, nor one whose
+    bridge or broker is down (its radio's issue says it; it counts from their return)."""
+    g, found = _settings()["gone"], {}
+    battery_s = g["battery_s"] or _settings()["fresh"]["battery_s"]
+    r = _radio_state(now)
+    held = {"z2m": bool(r["z2m"][0] or r["broker"]), "mqtt": bool(r["broker"])}
+    for t, down in held.items():
+        if down:
+            _hold[t] = 0.0
+        elif _hold.get(t) == 0.0:
+            _hold[t] = now                                                      # up again: its devices count from now
+    loaded = {p.get("id") for p in core.plugins}
+    for did, d in list(core.DEVICES.items()):
+        tr, owner = str(d.get("transport") or "mqtt"), core.device_owner.get(did)
+        if (d.get("virtual") or did.startswith(tuple(core.VIRTUAL_PREFIXES)) or no_feedback(did) or d.get("ir_via") or _button(d)
+                or d.get("category") in g["never"] or tr in GONE_NEVER_TRANSPORTS or (owner and owner not in loaded) or held.get(tr)):
+            continue
+        st = core.status_copy(did, {})
+        if not st.get("offline_since") or not core.is_offline(did):
+            continue
+        since = max(float(st["offline_since"]), _hold.get(tr) or 0.0)
+        limit = battery_s if any(c.get("code") == "battery" for c in d.get("controls") or []) else g["mains_s"]
+        if now - since <= limit:
+            continue
+        key = f"gone:{did}"
+        found[key] = ("alert", did, _msg((GONE, _nm(did), int((now - since) / 60), time.strftime("%H:%M", time.localtime(since)) if now - since < 86400
+                                          else time.strftime("%d.%m %H:%M", time.localtime(since)), tr), hint=HINT_GONE))
+        if _zigbee_tells(did):
+            _quiet.add(key)
+    return found
+
+
+def _notice_key(key: str) -> str:
+    return "watchdog." + re.sub(r"[^A-Za-z0-9_.-]", "_", key)[:52]
+
+
+def _names(xs: list) -> str:
+    return ", ".join(xs[:6]) + (f" +{len(xs) - 6}" if len(xs) > 6 else "")
+
+
+def _tell(now: float) -> None:
+    """One owner notice when a red issue of gone or radios opens, one when it has stayed closed BACK_SETTLE_S (FLAP_S when it
+    came back within the hour): no repeat while open, a reopening before its back notice is the same; GONE_BURST devices or more
+    in one loop are one notice. An issue another plug-in tells of (_quiet) is not told."""
+    if not _settings()["gone"]["notify"]:
+        _told.clear()
+        _quiet.clear()
+        return
+    with _lock:
+        live = {k: dict(v) for k, v in _issues.items() if v["check"] in ("gone", "radios") and v["level"] == "alert"}
+    lost, back = [], []
+    for k, i in live.items():
+        if k in _told:
+            _told[k]["closed"] = None                                           # back before its back notice: the same episode
+        elif k not in _quiet:
+            gone = i["check"] == "gone"
+            since = float(core.status_copy(i["subject"], {}).get("offline_since") or i["since"]) if gone else i["since"]
+            _told[k] = {"name": _nm(i["subject"]) if gone else "", "since": since, "closed": None, "back": _backs.get(k),
+                        "settle": BACK_SETTLE_S if i["opened"] <= 1 else FLAP_S}
+            lost.append((k, i))
+    for k, t in list(_told.items()):
+        if k in live:
+            continue
+        t["closed"] = t.get("closed") or now
+        if now - t["closed"] >= t["settle"]:
+            back.append((k, _told.pop(k)))
+    dev_lost, dev_back = [x for x in lost if x[0].startswith("gone:")], [x for x in back if x[0].startswith("gone:")]
+    if len(dev_lost) >= GONE_BURST:
+        core.owner_notice("watchdog.gone", "Home watchdog", GONE_MANY, (len(dev_lost), _names([_told[k]["name"] for k, _ in dev_lost])))
+        lost = [x for x in lost if x not in dev_lost]
+    if len(dev_back) >= GONE_BURST:
+        core.owner_notice("watchdog.gone", "Home watchdog", GONE_BACK_MANY, (len(dev_back), _names([t["name"] for _, t in dev_back])))
+        back = [x for x in back if x not in dev_back]
+    for k, i in lost:
+        core.owner_notice(_notice_key(k), "Home watchdog", i["parts"][0][0], i["parts"][0][1])
+    for k, t in back:
+        if k.startswith("gone:"):
+            core.owner_notice(_notice_key(k), "Home watchdog", GONE_BACK, (t["name"], max(1, int((t["closed"] - t["since"]) / 60))))
+        else:
+            txt, args = t.get("back") or _back_of(k)
+            core.owner_notice(_notice_key(k), "Home watchdog", txt, args)
+    _quiet.clear()
+
+
+CHECKS = (("radios", check_radios), ("gone", check_gone), ("rules", check_rules), ("fresh", check_fresh), ("commands", check_commands), ("ghosts", check_ghosts), ("refs", check_refs), ("presence", check_presence))
 
 
 def status(now: float | None = None) -> str:
@@ -540,6 +748,7 @@ def run_once(now: float | None = None) -> None:
             keep = [x for x in q if x.get(at, 0) >= cut]
             q.clear()
             q.extend(keep)
+    _tell(now)
     _digest_if_due(now)
     _save()
     if _lat_dirty[0]:
@@ -571,7 +780,7 @@ def _save() -> None:
     """The rule origins and the fixes survive a restart; written only when they changed."""
     with _lock:
         snap = {"origin": [[t, c, o] for (t, c), o in core.bind_origin.items()], "fixes": list(_fixes), "digest": dict(_digest), "digest_day": _last["digest_day"], "notes": list(_notes),
-                "slow": list(_slow), "gone_since": dict(_gone_since), "seen": dict(_seen)}
+                "slow": list(_slow), "gone_since": dict(_gone_since), "seen": dict(_seen), "told": dict(_told)}
     text = json.dumps(snap, sort_keys=True, ensure_ascii=False)
     if text == _last["saved"]:
         return
@@ -598,6 +807,7 @@ def _load() -> None:
     _last["digest_day"] = d.get("digest_day") or ""
     _gone_since.update({str(k): float(v) for k, v in (d.get("gone_since") or {}).items() if isinstance(v, (int, float))})
     _seen.update({str(k): [str(x) for x in v] for k, v in (d.get("seen") or {}).items() if isinstance(v, list) and len(v) == 2})
+    _told.update({str(k): v for k, v in (d.get("told") or {}).items() if isinstance(v, dict) and {"name", "since", "closed", "settle"} <= set(v)})
     try:
         lat = json.loads(_lat_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -740,6 +950,46 @@ def api_put_settings(body: ForgetBody, request: Request):
     p.parent.mkdir(parents=True, exist_ok=True)
     core.atomic_json_dump(p, raw, indent=1)
     return {"forget_days": _settings()["forget_days"]}
+
+
+def _gone_view() -> dict:
+    g = _settings()["gone"]
+    return {"mains_min": round(g["mains_s"] / 60), "battery_h": round((g["battery_s"] or _settings()["fresh"]["battery_s"]) / 3600, 1),
+            "radio_min": round(g["radio_s"] / 60), "notify": g["notify"]}
+
+
+class GoneBody(core.Body):
+    mains_min: Optional[float] = Field(default=None, ge=1, le=GONE_MAX_S / 60)
+    battery_h: Optional[float] = Field(default=None, ge=0.5, le=GONE_MAX_S / 3600)
+    radio_min: Optional[float] = Field(default=None, ge=1, le=1440)
+    notify: Optional[bool] = None
+
+
+@core.app.get("/api/watchdog/gone")
+def api_gone(request: Request):
+    core.house_token_only(request)
+    return _gone_view()
+
+
+@core.app.put("/api/watchdog/gone")
+def api_put_gone(body: GoneBody, request: Request):
+    """Settings -> Watchdog -> Offline devices: how long a device (mains, battery) or a radio may be offline, the owner's notices on or off."""
+    core.house_token_only(request)
+    p = core.plugin_data("watchdog") / "settings.json"
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    raw = raw if isinstance(raw, dict) else {}
+    g = raw["gone"] = raw["gone"] if isinstance(raw.get("gone"), dict) else {}
+    for k, f, mul in (("mains_s", body.mains_min, 60), ("battery_s", body.battery_h, 3600), ("radio_s", body.radio_min, 60)):
+        if f is not None:
+            g[k] = round(f * mul)
+    if body.notify is not None:
+        g["notify"] = body.notify
+    p.parent.mkdir(parents=True, exist_ok=True)
+    core.atomic_json_dump(p, raw, indent=1)
+    return _gone_view()
 
 
 # ---- a write to a node's settings: its sensors may say things that are not so for a while ----

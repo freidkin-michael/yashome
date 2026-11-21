@@ -12,6 +12,16 @@ marked sensitive; everything else is reported. Every fix is one log line with it
 | `ghosts` | the retained `home/state/<id>/*` of ids that are no device are cleared (every 10 minutes) |
 | `refs` | a gone device's data (name, channel names, dim windows, favourites, rooms, tab order, tile sizes, a room's thermometer) is listed in one row "Forgotten devices" that opens Settings -> Devices -> All devices -> Forgotten (Forget removes it by hand). It is forgotten by itself only after `forget_days` (30; 0 = never; Settings -> Automation -> Watchdog) of absence, and only while its system runs: its plug-in is loaded and another device of its transport is here. A device the watchdog never saw is only listed; one held back by its system makes the row a warning. Rules, automations and panels that name it are reported after about 3 minutes, never touched |
 | `presence` | the phones (Yash! app) and the router (presence host piece) disagree for 30 minutes: reported |
+| `gone` | a device of the house (any transport) offline (its `offline_since`) longer than its kind allows (mains 15 min, battery the `fresh` battery window, 6 h) is a red issue naming it, its room, its transport and since when; it closes when the device reports again. Never judged: buttons and remotes (a button category or only trigger channels), the `never` categories (`button`, `tv`: a TV is off by hand), phones, IR and virtual devices, a device of a plug-in that is off, a device whose bridge or broker is down (that radio's issue stands for it; its devices count from its return) |
+| `radios` | the house's own radios: a Thread border router whose radio is gone or that does not answer, zigbee2mqtt offline (the issue counts its devices: "zigbee2mqtt offline: 14 devices"), the MQTT broker unreachable, for `radio_s` (5 min): a red issue each, closed when back |
+
+The owner hears of a `gone` or `radios` issue (`core.owner_notice`, the administrators' phones): one notice when it opens, none while it is open,
+one "back" when it has stayed closed 10 minutes (an hour when it came back within the hour: a flapping radio is no storm); three or more devices
+lost in one loop are one notice. The zigbee plug-in's own notice is the one for its devices and its bridge while its notices are on (Settings ->
+Zigbee -> Not answering, it has the steps to bring a device back), and for a device it told of already; the thread plug-in's own for a lost radio.
+The watchdog tells of the rest (a border router that does not answer, the broker, every other transport). A told issue survives a restart (`state.json`).
+Settings -> Automation -> Watchdog -> Offline devices: the three times and the notices on or off (off: the issues still open); `GET|PUT /api/watchdog/gone`
+`{mains_min, battery_h, radio_min, notify}` (the house token).
 
 An issue closes by itself when its cause is gone (it stays in `resolved` with its duration); one that comes back within the hour is the same
 entry with a count (`opened`).
@@ -26,16 +36,16 @@ The confirm window of a channel is learned from its own answers (`core.ON_REPORT
 `POST /api/watchdog/note {title, text}`: a helper of the house posts what it found; the last 20 are kept (in `state.json`) and shown
 in the report. All with the house token.
 
-Files: `plugin-state/watchdog/state.json` (the rule origins, so "a rule set it" survives a restart, the fixes, the slow answers, the digest, since when each gone device is gone and its plug-in and transport); `plugin-data/watchdog/latency.json` (the answer times);
+Files: `plugin-state/watchdog/state.json` (the rule origins, so "a rule set it" survives a restart, the fixes, the slow answers, the digest, since when each gone device is gone and its plug-in and transport, the issues the owner was told of); `plugin-data/watchdog/latency.json` (the answer times);
 `plugin-data/watchdog/settings.json`, all optional:
 
-    {"never_actuate": {"ids": ["water heater"], "categories": ["lock", "climate"]}, "checks": {"rules": true, "fresh": true, "commands": true, "ghosts": true, "refs": true, "presence": true}, "fresh": {"mains_s": 1200, "battery_s": 21600}, "forget_days": 30, "confirm_start": {"lock": 60, "tv": 90}, "confirm": {"front_lock/locked": 90}}
+    {"never_actuate": {"ids": ["water heater"], "categories": ["lock", "climate"]}, "checks": {"rules": true, "fresh": true, "commands": true, "ghosts": true, "refs": true, "presence": true, "gone": true, "radios": true}, "fresh": {"mains_s": 1200, "battery_s": 21600}, "gone": {"mains_s": 900, "battery_s": 0, "radio_s": 300, "notify": true, "never": ["button", "tv"]}, "forget_days": 30, "confirm_start": {"lock": 60, "tv": 90}, "confirm": {"front_lock/locked": 90}}
 
 A device with `"sensitive": true` in its registry entry is never actuated either.
 
 | file | what |
 |---|---|
 | `__init__.py` | the loop, the checks, the routes above, the health rows |
-| `ui.js`, `i18n.json` | the Health button and its report, the Forgetting page in Settings |
+| `ui.js`, `i18n.json` | the Health button and its report, the Watchdog page in Settings (offline devices, forgetting) |
 
 Setup: turn `watchdog` on in Settings -> Maintenance -> Plug-ins and update. Everything else is optional (the file above).

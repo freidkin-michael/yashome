@@ -68,9 +68,33 @@
     load();
   };
   setInterval(() => { if(document.visibilityState !== 'hidden') load(); }, 30000);
+  const GONE_ROWS = [['mains', 'mains_min', 'A mains device offline for, min', 'Longer than this a device on mains is a red issue; it closes once the device reports again.', 1, 10080],
+    ['battery', 'battery_h', 'A battery device offline for, h', 'The same for a battery sensor, which reports seldom; buttons are never judged.', 0.5, 168],
+    ['radio', 'radio_min', 'A radio or bridge down for, min', 'A Thread border router, zigbee2mqtt or the broker: one issue for all the devices behind it.', 1, 1440]];
+  const gonePart = async box => {                   // Settings -> Watchdog: when an offline device or radio is an issue, and whether the owner hears of it
+    box.innerHTML = `<h3 style="margin:4px 0 8px;font-size:15px">${esc(i18n('Offline devices'))}</h3>` + GONE_ROWS.map(([w, , t, x, lo, hi]) =>
+      `<div class="row"><span class="rlabel">${esc(i18n(t))}<br><span class="bindcaption">${esc(i18n(x))}</span></span>
+      <input type="number" min="${lo}" max="${hi}" step="${lo}" data-w="${w}" data-autosave style="width:90px"></div>`).join('') +
+      `<div class="row"><span class="rlabel">${esc(i18n('Tell the owner'))}<br><span class="bindcaption">${esc(i18n('One notice on the administrators\' phones when such an issue opens and one when it is over; many devices at once are one notice.'))}</span></span>
+      <label class="sw"><input type="checkbox" data-w="notify"> <span>${esc(i18n('On'))}</span></label></div>`;
+    const put = async body => {
+      try { fill(await Home.api('/api/watchdog/gone', {method: 'PUT', body: JSON.stringify(body)})); Home.toast(i18n('Saved')); }
+      catch(e){ Home.toast(e.message || String(e)); }
+    };
+    const fill = g => {
+      GONE_ROWS.forEach(([w, k]) => { box.querySelector(`[data-w="${w}"]`).value = g[k]; });
+      box.querySelector('[data-w="notify"]').checked = !!g.notify;
+    };
+    try { fill(await Home.api('/api/watchdog/gone')); } catch(e){ box.querySelectorAll('input').forEach(i => { i.disabled = true; }); }
+    GONE_ROWS.forEach(([w, k, , , lo]) => { box.querySelector(`[data-w="${w}"]`).onchange = e => put({[k]: Math.max(lo, +e.target.value || lo)}); });
+    box.querySelector('[data-w="notify"]').onchange = e => put({notify: e.target.checked});
+  };
   const forgetPage = async box => {                 // Settings -> Watchdog: after how many days a gone device is forgotten by itself
+    const gone = document.createElement('div');
     box.innerHTML = `<div class="row"><span class="rlabel">${esc(i18n('Forget a gone device after, days'))}<br><span class="bindcaption">${esc(i18n('Its name, room and places go by themselves after this many days away, only while its system runs; 0: never, only by hand (All devices, Forgotten).'))}</span></span>
       <input type="number" min="0" max="3650" step="1" data-w="days" data-autosave style="width:90px"></div>`;
+    box.prepend(gone);
+    gonePart(gone);
     const inp = box.querySelector('[data-w="days"]');
     try { inp.value = (await Home.api('/api/watchdog/settings')).forget_days; } catch(e){ inp.disabled = true; }
     inp.onchange = async () => {
@@ -116,6 +140,14 @@
     help: [
       {id: 'watchdog.days', screen: 'settings:watchdog', sel: '[data-w="days"]', title: 'Forget a gone device after, days',
        text: 'A device that is gone loses its name, room and places by itself after this many days, only while its system runs. 0: never; Settings, All devices, Forgotten forgets by hand.'},
+      {id: 'watchdog.mains', screen: 'settings:watchdog', sel: '[data-w="mains"]', title: 'A mains device offline for, min',
+       text: 'A device on mains that is offline longer than this is a red issue in the Health report, and the owner hears of it once; it closes once the device reports again.'},
+      {id: 'watchdog.battery', screen: 'settings:watchdog', sel: '[data-w="battery"]', title: 'A battery device offline for, h',
+       text: 'The same for a battery sensor, which reports seldom. Buttons and remotes are never judged: they speak only when pressed.'},
+      {id: 'watchdog.radio', screen: 'settings:watchdog', sel: '[data-w="radio"]', title: 'A radio or bridge down for, min',
+       text: 'A Thread border router without its radio or not answering, zigbee2mqtt offline or the broker unreachable: one issue for it, none for each device behind it.'},
+      {id: 'watchdog.notify', screen: 'settings:watchdog', sel: '[data-w="notify"]', title: 'Tell the owner',
+       text: 'On: one notice on the administrators\' phones when a device or a radio goes missing and one when it is back; many at once are one notice. The Zigbee and Thread plug-ins tell of their own devices and radios themselves. Off: the issues still open.'},
       {id: 'watchdog.badge', screen: 'header', sel: '[data-w="badge"]', title: 'Health',
        text: 'The house checks itself every 45 seconds: the dot is green when all is well, else yellow, orange or red by the worst open issue, and the number counts them. It opens the report; only the owner sees it.'},
       {id: 'watchdog.close', screen: 'watchdog', screenName: 'Home health', sel: '[data-w="close"]', title: 'Close', text: 'Closes the report; it is checked on in the background.'},

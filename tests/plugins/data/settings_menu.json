@@ -96,7 +96,8 @@
    "tabs": [
     "main:List",
     "names:Names",
-    "forgotten:Forgotten"
+    "forgotten:Forgotten",
+    "attention:Attention"
    ]
   },
   {
