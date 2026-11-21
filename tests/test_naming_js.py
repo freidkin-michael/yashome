@@ -33,13 +33,15 @@ const devs = [
   {id: 'esp_node', name: 'esp_node_1'},
   {id: 'tv', name: 'Samsung TV'},
   {id: 'ok', name: 'Свет салон'},
-  {id: 'who', name: 'Лампа', virtual: 'person'}];
+  {id: 'yard_sw', name: 'Выключатель двор'}, {id: 'yard_x', name: 'Лампа двор'},
+  {id: 'who', name: 'Лампа', virtual: 'person'}, {id: 'yard_light', name: 'Фонарь'}];
 const rooms = {bath_radar: 'Ванная', lamp_a: 'Салон', lamp_b: 'Салон',
-  ce9379fca707ff43: '', esp_node: '', tv: '', ok: 'Салон'};
+  ce9379fca707ff43: '', esp_node: '', tv: '', ok: 'Салон', yard_sw: 'Салон', yard_x: 'Салон', yard_light: 'Двор'};
 const roomOf = id => rooms[id] || '';
 const before = JSON.stringify(devs);
-const r = stNamingIssues(devs, roomOf, 'ru');
-console.log(JSON.stringify({r, same: before === JSON.stringify(devs), en: stNamingIssues(devs, roomOf, 'en').filter(x => x.id === 'tv').length}));
+const r = stNamingIssues(devs, roomOf, 'ru', id => id === 'yard_sw' ? 'Двор' : '');
+console.log(JSON.stringify({r, same: before === JSON.stringify(devs), en: stNamingIssues(devs, roomOf, 'en').filter(x => x.id === 'tv').length,
+  he: stNamingIssues(devs, roomOf, 'he').filter(x => x.id === 'tv').length}));
 """
 
 
@@ -61,11 +63,13 @@ class NamingCheck(unittest.TestCase):
         self.assertIn(("lamp_b", "dup"), got)
         self.assertIn(("ce9379fca707ff43", "code"), got)
         self.assertIn(("esp_node", "code"), got)
-        self.assertIn(("tv", "code"), got)                       # English only, in a Russian screen
+        self.assertNotIn(("tv", "code"), got)                    # English is a name, not a code (human 21.11)
         self.assertNotIn(("ok", "room"), got)                    # its own room's word
+        self.assertNotIn(("yard_sw", "room"), got)               # a yard switch in the hall: it serves the yard
+        self.assertIn(("yard_x", "room"), got)                   # the same word, nothing served: still listed
         self.assertFalse([x for x in o["r"] if x["id"] == "who"])  # virtual: left out
         self.assertTrue(o["same"])
-        self.assertEqual(o["en"], 0)                             # an English screen: English is not a fault
+        self.assertEqual((o["en"], o["he"]), (0, 0))             # English is not a fault on any screen
 
     def test_the_page_has_the_names_tab_and_a_rename_button(self):
         self.assertIn("{id: 'names', title: 'Names'}", PAGE)
@@ -128,3 +132,11 @@ def _take_from(src: str, start: str) -> str:
         if depth == 0:
             return src[j:k + 1] + (";\n" if start.startswith("const") else "")
     raise AssertionError(start)
+
+
+class NamesRowsOpenTheCard(unittest.TestCase):
+    def test_a_name_in_the_names_tab_opens_the_device_card(self):
+        src = (ROOT / "web/js/35-settings.js").read_text(encoding="utf-8")
+        body = src[src.index("function stNames("):src.index("function stForgotten(")]
+        self.assertIn('data-open="${escapeHtml(f.id)}"', body)
+        self.assertIn("openModal(n.dataset.open)", body)

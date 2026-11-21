@@ -77,7 +77,8 @@ function stDevices(box, quiet){
 // Names that may confuse, found by reading only: [{id, why: 'dup'|'room'|'code', args}]. A device with no room and a virtual one
 // (a person, the tags) are left out of the room check; a name holding its own room's word is fine.
 const ST_CODE_NAME = /^[0-9a-f]{8,}$|^([0-9a-f]{2}[:-]){3,}[0-9a-f]{2}$|^[a-z0-9]+([_-][a-z0-9]+)+$/i;
-function stNamingIssues(devices, roomOf, lang){
+// servesOf(id): the room a device serves while it stands in another (a yard switch in the hall): its word is no fault
+function stNamingIssues(devices, roomOf, lang, servesOf){
   const words = n => String(n || '').toLowerCase().split(/[^a-z0-9\u0430-\u044f\u0451]+/).filter(Boolean);
   const stem = w => w.slice(0, Math.max(4, w.length - 2));
   const real = (devices || []).filter(d => !d.virtual);
@@ -88,26 +89,29 @@ function stNamingIssues(devices, roomOf, lang){
     const name = String(d.name || ''), mine = roomOf(d.id);
     if((by[name.trim().toLowerCase()] || []).length > 1) out.push({id: d.id, why: 'dup', args: []});
     const nw = words(name), hits = r => words(r).filter(w => w.length >= 3).some(w => nw.some(x => x.startsWith(stem(w))));
-    const other = mine && !hits(mine) ? rooms.find(r => r !== mine && hits(r)) : null;
+    const serves = servesOf ? servesOf(d.id) : '';
+    const other = mine && !hits(mine) && !(serves && hits(serves)) ? rooms.find(r => r !== mine && hits(r)) : null;
     if(other) out.push({id: d.id, why: 'room', args: [other, mine]});
-    if(ST_CODE_NAME.test(name.trim()) || (lang === 'ru' && /[a-z]/i.test(name) && !/[\u0430-\u044f\u0451]/i.test(name)) || (lang === 'he' && /[a-z]/i.test(name) && !/[\u05d0-\u05ea]/.test(name))) out.push({id: d.id, why: 'code', args: []});
+    if(ST_CODE_NAME.test(name.trim())) out.push({id: d.id, why: 'code', args: []});   // an English name is a name (human 21.11)
   }
   return out;
 }
-const ST_NAMING_WHY = {dup: 'Same name as another device', room: 'The name says "{0}" but the device stands in "{1}"', code: 'The name is a code or in English only'};
+const ST_NAMING_WHY = {dup: 'Same name as another device', room: 'The name says "{0}" but the device stands in "{1}"', code: 'The name is a code'};
 // Settings -> All devices -> Names: reads only; Rename opens the usual rename of the device
 function stNames(box, quiet){
   const sc = el('section'); box.append(sc);
   if(quiet) sc.dataset.stab = 'names';
   const roomOf = id => showName((ROOMS.find(r => (r.devices || []).includes(id)) || {}).name || '');
   const draw = () => {
-    const found = stNamingIssues(DEVICES, roomOf, LANG), dev = id => DEVICES.find(d => d.id === id) || {};
+    const servesOf = id => { const r = (DEVICES.find(d => d.id === id) || {}).serves; return r ? showName((ROOMS.find(x => x.id === r) || {}).name || '') : ''; };
+    const found = stNamingIssues(DEVICES, roomOf, LANG, servesOf), dev = id => DEVICES.find(d => d.id === id) || {};
     sc.innerHTML = `<div class="bindcaption" style="margin-bottom:8px">${escapeHtml(i18n('Names that may confuse: two devices with one name, a room word that is not the device\'s room, a name that is a code. Nothing is renamed here.'))}</div>`
-      + (found.length ? found.map((f, i) => `<div class="row"><span class="rlabel">${escapeHtml(showName(dev(f.id).name))}<br>
+      + (found.length ? found.map((f, i) => `<div class="row"><span class="rlabel" data-open="${escapeHtml(f.id)}" style="cursor:pointer" title="${escapeHtml(i18n('Open'))}">${escapeHtml(showName(dev(f.id).name))}<br>
         <span class="bindcaption">${escapeHtml([i18n(ST_NAMING_WHY[f.why], ...f.args), roomOf(f.id) || i18n('no room')].join(' \u00b7 '))}</span></span>
         <span class="rval"><button class="dlg-btn" data-nr="${i}">${escapeHtml(i18n('Rename'))}</button></span></div>`).join('')
         : `<div class="bindcaption">${escapeHtml(i18n('All names are clear'))}</div>`);
     sc.querySelectorAll('[data-nr]').forEach(b => b.onclick = async () => { await renameDevice(found[+b.dataset.nr].id); draw(); });
+    sc.querySelectorAll('[data-open]').forEach(n => n.onclick = () => openModal(n.dataset.open));   // the device's card
   };
   draw();
 }
