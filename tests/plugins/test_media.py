@@ -446,7 +446,7 @@ def test_pause_and_stop_on_a_screen_and_one_screen_needs_no_name(handler, monkey
 
 
 def test_the_handler_loads_the_sources_itself_when_the_plug_in_player_is_off(monkeypatch):
-    monkeypatch.delitem(sys.modules, "yashome_plugins.player._sources")
+    monkeypatch.delitem(core.PROVIDED, "player")                                       # core.use("player") is None
     monkeypatch.delitem(sys.modules, "yashome_media_sources", raising=False)
     m = me.sources_mod()
     assert m.__name__ == "yashome_media_sources" and callable(m.sources) and "link" in m.sources()

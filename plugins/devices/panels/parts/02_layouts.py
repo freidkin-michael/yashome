@@ -603,6 +603,13 @@ def set_room(name: str, body: RoomBody):
 core.ROOM_REFS.append(lambda rid: [{"kind": "panel", "name": p.get("title") or n} for n, p in _layouts.items() if p.get("room") == rid])
 
 
+def panel_of(dev_id: str):
+    """The panel a paired tablet shows, for other plug-ins (core.use("panels")): {name, title, room (a room id or None)}; None: none."""
+    with _lock:
+        return next(({"name": n, "title": p.get("title") or n, "room": p.get("room") or None} for n, p in _layouts.items()
+                     if dev_id and p.get("device") == dev_id), None)
+
+
 def _on_rename(old: str, new: str):
     """Widgets carry full MQTT topics (a remote's keys their devices), and a charger is a device: all follow a device rename."""
     hit = set()

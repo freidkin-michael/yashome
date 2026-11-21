@@ -12,7 +12,7 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
-LIVING = {"id": "living", "name": "living", "kind": "player", "tv": "lg-tv", "tv_name": "TV LG", "tv_on": True, "input": "HDMI 3",
+LIVING = {"id": "living", "name": "living", "kind": "player", "tv": "tv_living", "tv_name": "TV LG", "tv_on": True, "input": "HDMI 3",
           "state": {"idle": True, "volume": 40, "mute": True}, "error": None, "watching": None}
 DOWN = {"id": "bed", "name": "bed", "kind": "player", "tv": "tv_bed", "tv_name": "TV Bed", "tv_on": False, "input": "",
         "state": None, "error": "the player is not running", "watching": None}

@@ -16,7 +16,6 @@ import collections
 import datetime
 import json
 import re
-import sys
 import threading
 import time
 from typing import Optional
@@ -125,12 +124,16 @@ _hold: dict = {}               # transport -> since when its bridge or broker is
 _backs: dict = {}              # radio issue key -> [text, args] of its "back" notice
 
 
-def _nm(dev: str) -> str:
-    """A device as people name it: its display name, with its room when the name does not say it already ("Bath light (Bath)")."""
-    d = core.DEVICES.get(dev) or {}
-    name = str(d.get("name") or dev)
-    room = next((r.get("name") or "" for r in core.get_rooms() if dev in (r.get("devices") or [])), "")
+def _with_room(name: str, room: str) -> str:
     return f"{name} ({room})" if room and room.lower() not in name.lower() else name
+
+
+def _nm(dev: str, parts=None) -> str:
+    """A device as people name it: its display name, with its room when the name does not say it already ("Bath light (Bath)");
+    a part of another thing (core.device_parts, given as `parts`) not in a room itself has its primary's room."""
+    d = core.DEVICES.get(dev) or {}
+    room = next((r.get("name") or "" for r in core.get_rooms() if dev in (r.get("devices") or [])), "")
+    return _with_room(str(d.get("name") or dev), room or ((parts or {}).get(dev) or {}).get("room") or "")
 
 
 def _msg(*parts, hint=None):
@@ -544,8 +547,8 @@ def check_presence(now: float) -> dict:
 
 # ---- gone: a device offline longer than its kind allows; radios: the house's own radios, bridges and broker ----
 def _plug(pid: str):
-    """A loaded plug-in's module (zigbee, thread), else None."""
-    return sys.modules.get(__name__.rsplit(".", 1)[0] + "." + pid) if any(p.get("id") == pid for p in core.plugins) else None
+    """What a loaded plug-in (zigbee, thread) offers by core.use, else None."""
+    return core.use(pid) if any(p.get("id") == pid for p in core.plugins) else None
 
 
 def _zigbee_tells(did: str = "") -> bool:
@@ -555,9 +558,9 @@ def _zigbee_tells(did: str = "") -> bool:
     if zb is None:
         return False
     try:
-        if did and did not in zb._z2m_ids():
+        if did and did not in zb.z2m_ids():
             return False
-        return bool(zb._rs("notify")) or bool(did and (zb._reach.get(did) or {}).get("told"))
+        return zb.notices_on() or bool(did and zb.told(did))
     except Exception:                                                           # noqa: BLE001  its inside changed: the watchdog tells
         return False
 
@@ -577,15 +580,15 @@ def _radio_state(now: float) -> dict:
     out["broker"] = _down("radio:broker", cli is not None and not cli.is_connected(), now)
     zb = _plug("zigbee")
     if zb is not None:
-        down = getattr(zb, "_bridge_online", None) is False
+        online, changed = zb.bridge_state()
+        down = online is False
         since = _down("radio:zigbee", down, now)
-        if down and getattr(zb, "_bridge_since", None):
-            since = min(since, float(zb._bridge_since))
-        out["z2m"] = (since, len(zb._z2m_ids()) if down else 0)
+        if down and changed:
+            since = min(since, float(changed))
+        out["z2m"] = (since, len(zb.z2m_ids()) if down else 0)
     th = _plug("thread")
     if th is not None:
-        with th._lock:
-            routers = [dict(r) for r in th._routers.values()]
+        routers = th.routers()
         for r in routers:
             why = RADIO_THREAD if r.get("radio_gone") or (r.get("rest") and not r.get("rcp")) else RADIO_THREAD_REST if not r.get("rest") else ""
             since = _down(f"radio:thread:{r.get('id')}", bool(why), now)
@@ -633,7 +636,8 @@ def _button(d: dict) -> bool:
 def check_gone(now: float) -> dict:
     """Every device of the house offline (its offline_since) longer than its kind allows: mains mains_s, battery battery_s (0:
     fresh's battery window); buttons and the `never` categories never, nor a device of a plug-in that is off, nor one whose
-    bridge or broker is down (its radio's issue says it; it counts from their return)."""
+    bridge or broker is down (its radio's issue says it; it counts from their return). The parts of one thing (core.device_parts:
+    a tablet's microphone and speaker) all offline are one issue naming the thing; a part alone offline is its own."""
     g, found = _settings()["gone"], {}
     battery_s = g["battery_s"] or _settings()["fresh"]["battery_s"]
     r = _radio_state(now)
@@ -643,25 +647,49 @@ def check_gone(now: float) -> dict:
             _hold[t] = 0.0
         elif _hold.get(t) == 0.0:
             _hold[t] = now                                                      # up again: its devices count from now
-    loaded = {p.get("id") for p in core.plugins}
+    loaded, checked, off = {p.get("id") for p in core.plugins}, set(), {}
     for did, d in list(core.DEVICES.items()):
         tr, owner = str(d.get("transport") or "mqtt"), core.device_owner.get(did)
         if (d.get("virtual") or did.startswith(tuple(core.VIRTUAL_PREFIXES)) or no_feedback(did) or d.get("ir_via") or _button(d)
                 or d.get("category") in g["never"] or tr in GONE_NEVER_TRANSPORTS or (owner and owner not in loaded) or held.get(tr)):
             continue
+        checked.add(did)
         st = core.status_copy(did, {})
         if not st.get("offline_since") or not core.is_offline(did):
             continue
-        since = max(float(st["offline_since"]), _hold.get(tr) or 0.0)
         limit = battery_s if any(c.get("code") == "battery" for c in d.get("controls") or []) else g["mains_s"]
-        if now - since <= limit:
+        off[did] = (max(float(st["offline_since"]), _hold.get(tr) or 0.0), limit, tr)
+    parts = core.device_parts(now)
+    for did, p in parts.items():                     # a part that moves with its owner (a phone's) is away, not lost
+        if p.get("moves"):
+            off.pop(did, None)
+    groups = {}
+    for did, p in parts.items():
+        if did in checked:
+            groups.setdefault(p["primary"], []).append(did)
+    for prim, ids in sorted(groups.items()):                                    # all the parts of one thing offline: one issue, of the thing
+        if len(ids) < 2 or not all(i in off for i in ids):
             continue
-        key = f"gone:{did}"
-        found[key] = ("alert", did, _msg((GONE, _nm(did), int((now - since) / 60), time.strftime("%H:%M", time.localtime(since)) if now - since < 86400
-                                          else time.strftime("%d.%m %H:%M", time.localtime(since)), tr), hint=HINT_GONE))
-        if _zigbee_tells(did):
-            _quiet.add(key)
+        ids.sort(key=lambda i: off[i][0])
+        since, limit, tr = min(off[i][0] for i in ids), min(off[i][1] for i in ids), off[ids[0]][2]
+        for i in ids:
+            off.pop(i)
+        if now - since > limit:
+            p = parts[ids[0]]
+            _gone_issue(found, f"gone:{prim}", prim if prim in core.DEVICES else ids[0], _with_room(p["name"], p["room"]), since, tr, now)
+            if all(_zigbee_tells(i) for i in ids):
+                _quiet.add(f"gone:{prim}")
+    for did, (since, limit, tr) in off.items():
+        if now - since > limit:
+            _gone_issue(found, f"gone:{did}", did, _nm(did, parts), since, tr, now)
+            if _zigbee_tells(did):
+                _quiet.add(f"gone:{did}")
     return found
+
+
+def _gone_issue(found: dict, key: str, subject: str, name: str, since: float, tr: str, now: float) -> None:
+    found[key] = ("alert", subject, _msg((GONE, name, int((now - since) / 60), time.strftime("%H:%M", time.localtime(since)) if now - since < 86400
+                                          else time.strftime("%d.%m %H:%M", time.localtime(since)), tr), hint=HINT_GONE))
 
 
 def _notice_key(key: str) -> str:
@@ -689,7 +717,7 @@ def _tell(now: float) -> None:
         elif k not in _quiet:
             gone = i["check"] == "gone"
             since = float(core.status_copy(i["subject"], {}).get("offline_since") or i["since"]) if gone else i["since"]
-            _told[k] = {"name": _nm(i["subject"]) if gone else "", "since": since, "closed": None, "back": _backs.get(k),
+            _told[k] = {"name": i["parts"][0][1][0] if gone else "", "since": since, "closed": None, "back": _backs.get(k),
                         "settle": BACK_SETTLE_S if i["opened"] <= 1 else FLAP_S}
             lost.append((k, i))
     for k, t in list(_told.items()):

@@ -805,6 +805,28 @@ def _rs(key):
     return _cfg["reach"][key]
 
 
+# ---- for other plug-ins (core.use("zigbee")): the watchdog reads its bridge and whom it told ----
+def z2m_ids() -> list:
+    """The devices this plug-in registered."""
+    return _z2m_ids()
+
+
+def bridge_state() -> tuple:
+    """(online: True / False / None = not heard yet, when that last changed or None)."""
+    return _bridge_online, _bridge_since
+
+
+def notices_on() -> bool:
+    """This plug-in tells the owner of a device that does not answer and of its bridge."""
+    return bool(_rs("notify"))
+
+
+def told(did: str) -> bool:
+    """This plug-in told the owner already that device `did` does not answer."""
+    with _reach_lock:
+        return bool((_reach.get(did) or {}).get("told"))
+
+
 def _dname(did) -> str:
     return (core.DEVICES.get(did) or {}).get("name") or did
 

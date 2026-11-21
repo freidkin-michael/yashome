@@ -42,6 +42,7 @@ VIRTUAL_PREFIXES: list = []  # an id prefix of a plug-in's map things that are n
 MAP_THINGS: list = []        # fn() -> [{id, name, kind, room, online, members, detail}]: what of a plug-in stands somewhere and is no plain device (the map places it)
 MAP_LINKS: list = []         # fn() -> [{from, to, via, note}]: links a plug-in knows (a blaster drives an appliance, a panel widget a device)
 ROOM_REFS: list = []         # fn(rid) -> [{"kind", "name"}]: what of a plug-in names a room (a panel hangs in it, a satellite stands in it)
+DEVICE_PARTS: list = []      # fn(now) -> {part id: {primary, name, room, moves}}: a device that is a part of another thing (a tablet's microphone); see device_parts
 DEVICE_FIELDS: list = []     # extra device keys GET /api/devices passes to the dashboard
 RESYNC_HOOKS: list = []      # fn(cli, force) -> int: ask a transport's devices to report now (30 s loop; force = /api/resync)
 TRANSPORT_BINDINGS: dict = {}  # transport -> fn(src, code, gesture, rule) -> dict | None: a rule's own way to a target

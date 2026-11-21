@@ -4,7 +4,6 @@ notice for all its devices; the zigbee and thread plug-ins' own notices are neve
 import json
 import os
 import sys
-import threading
 import time
 import types
 
@@ -65,16 +64,19 @@ def _settings(h, **gone):
 
 
 def _zigbee(h, ids, online=True, since=None, notify=False, told=()):
-    zb = types.SimpleNamespace(_bridge_online=online, _bridge_since=since, _z2m_ids=lambda: list(ids),
-                               _rs=lambda k: notify if k == "notify" else None, _reach={d: {"told": True} for d in told})
-    h.mp.setitem(sys.modules, "yashome_plugins.zigbee", zb)
+    """What the zigbee plug-in offers by core.use; the test changes online, since, notify and told_of on the way."""
+    zb = types.SimpleNamespace(online=online, since=since, notify=notify, told_of=set(told), z2m_ids=lambda: list(ids))
+    zb.bridge_state = lambda: (zb.online, zb.since)
+    zb.notices_on = lambda: bool(zb.notify)
+    zb.told = lambda did: did in zb.told_of
+    h.mp.setitem(core.PROVIDED, "zigbee", zb)
     h.mp.setattr(core, "plugins", core.plugins + [{"id": "zigbee"}])
     return zb
 
 
 def _thread(h, routers):
-    th = types.SimpleNamespace(_lock=threading.Lock(), _routers={r["id"]: r for r in routers})
-    h.mp.setitem(sys.modules, "yashome_plugins.thread", th)
+    th = types.SimpleNamespace(routers=lambda: [dict(r) for r in routers])
+    h.mp.setitem(core.PROVIDED, "thread", th)
     h.mp.setattr(core, "plugins", core.plugins + [{"id": "thread"}])
     return th
 
@@ -151,7 +153,7 @@ def test_the_zigbee_bridge_offline_is_one_issue_and_one_notice_not_one_per_devic
     assert set(wd._issues) == {"radio:zigbee"} and wd._issues["radio:zigbee"]["level"] == "alert"
     assert house.told == [("watchdog.radio_zigbee", wd.RADIO_ZB, ["10", "20"])]
     assert wd._issues["radio:zigbee"]["text"] == "zigbee2mqtt offline: 10 devices, for 20 min"
-    zb._bridge_online = True                                                                # back; zb0 still does not answer
+    zb.online = True                                                                        # back; zb0 still does not answer
     for d in zids[1:]:
         house.back(d, T0 + 60)
     wd.run_once(T0 + 60)
@@ -166,12 +168,12 @@ def test_the_zigbee_plug_ins_own_notice_is_the_one_for_its_devices_and_bridge(ho
     zb = _zigbee(house, ["zb1", "zb2"], notify=True)
     wd.run_once(T0)
     assert set(wd._issues) == {"gone:zb1", "gone:zb2"} and house.told == []                # issues, no second notice
-    zb._rs = lambda k: False                                                                # its notices off, but zb1 was told already
-    zb._reach = {"zb1": {"told": True}}
+    zb.notify = False                                                                       # its notices off, but zb1 was told already
+    zb.told_of = {"zb1"}
     wd._issues.clear()
     wd.run_once(T0 + 45)
     assert [t[0] for t in house.told] == ["watchdog.gone_zb2"]
-    zb._bridge_online, zb._bridge_since, zb._rs = False, T0, (lambda k: True)
+    zb.online, zb.since, zb.notify = False, T0, True
     wd.run_once(T0 + 600)
     assert "radio:zigbee" in wd._issues and len(house.told) == 1
 
@@ -259,8 +261,79 @@ def test_a_told_issue_is_not_told_again_after_a_restart(house):
 
 
 def test_the_zigbee_and_thread_plug_ins_still_have_what_the_watchdog_reads():
-    zb, th = sys.modules.get("yashome_plugins.zigbee"), sys.modules.get("yashome_plugins.thread")
+    zb, th = core.use("zigbee"), core.use("thread")
     if zb is None or th is None:
         pytest.skip("zigbee or thread not loaded in this house")
-    assert all(hasattr(zb, n) for n in ("_bridge_online", "_bridge_since", "_z2m_ids", "_rs", "_reach"))
-    assert all(hasattr(th, n) for n in ("_lock", "_routers")) and isinstance(zb._rs("notify"), bool)
+    assert all(callable(getattr(zb, n, None)) for n in ("bridge_state", "z2m_ids", "notices_on", "told"))
+    assert callable(getattr(th, "routers", None)) and isinstance(th.routers(), list)
+    assert isinstance(zb.notices_on(), bool) and len(zb.bridge_state()) == 2 and isinstance(zb.told("no-such-device"), bool)
+
+
+def _tablet(h, room="r1"):
+    """A tablet's microphone and speaker, parts of its panel (core.device_parts), the panel in `room`."""
+    h.mp.setattr(core, "_rooms", [{"id": "r1", "name": "Bedroom", "devices": []}])
+    part = {"primary": "panel:zte", "name": "ZTE tablet", "room": room}
+    h.mp.setattr(core, "DEVICE_PARTS", [lambda now: {"zte_mic": part, "zte_spk": part}])
+
+
+def test_both_parts_of_a_tablet_offline_are_one_issue_and_one_notice_naming_it_back_one(house):
+    _tablet(house)
+    house.add("zte_mic", offline_min=20, transport="voice", category="voice")
+    house.add("zte_spk", offline_min=20, transport="voice", category="voice")
+    wd.run_once(T0)
+    assert set(wd._issues) == {"gone:panel:zte"}
+    i = wd._issues["gone:panel:zte"]
+    assert i["text"].startswith("ZTE tablet (Bedroom): offline for 20 min") and "(voice)" in i["text"]
+    assert house.told == [("watchdog.gone_panel_zte", wd.GONE, i["parts"][0][1])]
+    wd.run_once(T0 + 300)
+    assert len(house.told) == 1
+    house.back("zte_mic", T0 + 600)
+    house.back("zte_spk", T0 + 600)
+    wd.run_once(T0 + 600)
+    assert not wd._issues and len(house.told) == 1
+    wd.run_once(T0 + 600 + wd.BACK_SETTLE_S)
+    assert house.told[1] == ("watchdog.gone_panel_zte", wd.GONE_BACK, ["ZTE tablet (Bedroom)", "30"])
+    assert len(house.told) == 2
+
+
+def test_the_parts_of_a_tablet_crossing_the_limit_in_two_loops_are_still_one_notice(house):
+    _tablet(house)
+    house.add("zte_mic", offline_min=16, transport="voice", category="voice")
+    house.add("zte_spk", offline_min=14, transport="voice", category="voice")             # the second one later: past it next loop
+    wd.run_once(T0)
+    assert set(wd._issues) == {"gone:panel:zte"} and len(house.told) == 1
+    wd.run_once(T0 + 120)
+    assert set(wd._issues) == {"gone:panel:zte"} and len(house.told) == 1
+
+
+def test_a_part_alone_offline_its_sibling_up_is_one_issue_naming_the_part_in_its_primarys_room(house):
+    _tablet(house)
+    house.add("zte_mic", offline_min=20, transport="voice", category="voice")
+    house.add("zte_spk", transport="voice", category="voice")
+    wd.run_once(T0)
+    assert set(wd._issues) == {"gone:zte_mic"}
+    assert wd._issues["gone:zte_mic"]["text"].startswith("Zte_mic (Bedroom): offline for 20 min")
+    assert house.told == [("watchdog.gone_zte_mic", wd.GONE, wd._issues["gone:zte_mic"]["parts"][0][1])]
+
+
+def test_two_tablets_offline_with_a_plug_are_three_issues_one_burst_notice(house):
+    h = house
+    h.mp.setattr(core, "_rooms", [])
+    a, b = {"primary": "panel:a", "name": "Tablet A", "room": ""}, {"primary": "panel:b", "name": "Tablet B", "room": ""}
+    h.mp.setattr(core, "DEVICE_PARTS", [lambda now: {"a_mic": a, "a_spk": a, "b_mic": b, "b_spk": b}])
+    for did in ("a_mic", "a_spk", "b_mic", "b_spk"):
+        h.add(did, offline_min=20, transport="voice", category="voice")
+    h.add("plug", offline_min=20)
+    wd.run_once(T0)
+    assert set(wd._issues) == {"gone:panel:a", "gone:panel:b", "gone:plug"}
+    assert house.told == [("watchdog.gone", wd.GONE_MANY, ["3", "Tablet A, Tablet B, Plug"])]
+
+
+def test_a_part_that_moves_with_its_owner_a_phone_is_never_gone(house):
+    """A phone's microphone is offline whenever the phone is away: no issue, no notice."""
+    house.mp.setattr(core, "_rooms", [])
+    part = {"primary": "phone_ann", "name": "Ann's phone", "room": "", "moves": True}
+    house.mp.setattr(core, "DEVICE_PARTS", [lambda now: {"phone_ann_mic": part}])
+    house.add("phone_ann_mic", offline_min=120, transport="voice", category="voice")
+    wd.run_once(T0)
+    assert not wd._issues and house.told == []

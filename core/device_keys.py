@@ -248,7 +248,34 @@ def _attn_num(v):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
-def _attn_item(did: str, d: dict, st: dict, room: str, now: float):
+def device_parts(now=None) -> dict:
+    """{part id: {primary, name, room, moves}}: the devices that are a part of another thing (a tablet's microphone and speaker,
+    a phone's microphone) as the plug-ins tell through DEVICE_PARTS. room: the primary's room name ('' none: the plug-in's room
+    id, else the room that lists the primary); moves: it is carried about (a phone), so no room is no fault. Nothing is stored."""
+    now = time.time() if now is None else now
+    names, listed = {}, {}
+    for r in get_rooms():
+        for k in (r.get("id"), r.get("name")):
+            if k:
+                names.setdefault(k, r.get("name") or r.get("id") or "")
+        for x in r.get("devices") or []:
+            listed.setdefault(x, r.get("name") or r.get("id") or "")
+    out = {}
+    for fn in list(DEVICE_PARTS):
+        try:
+            got = fn(now) or {}
+        except Exception as e:                                                  # noqa: BLE001  one plug-in must not hide the others
+            log.warning(f"[parts] {getattr(fn, '__module__', fn)}: {type(e).__name__}: {e}")
+            continue
+        for pid, p in got.items():
+            if pid in DEVICES and isinstance(p, dict) and p.get("primary") and pid not in out:
+                prim = str(p["primary"])
+                out[pid] = {"primary": prim, "name": str(p.get("name") or prim), "room": names.get(p.get("room") or "") or listed.get(prim, ""),
+                            "moves": bool(p.get("moves"))}
+    return out
+
+
+def _attn_item(did: str, d: dict, st: dict, room: str, now: float, moves: bool = False):
     why, args, acts = [], {}, []
     vals = st.get("values") or {}
     since = st.get("offline_since") if _is_offline(did) else None
@@ -272,7 +299,7 @@ def _attn_item(did: str, d: dict, st: dict, room: str, now: float):
     if not name or name.lower() in {str(d.get(k)).lower() for k in _ATTN_ADDR if d.get(k)}:
         why.append("no_name")
         acts.append("names")
-    if not room:
+    if not room and not moves:
         why.append("no_room")
         acts.append("card")
     if not why:
@@ -283,7 +310,8 @@ def _attn_item(did: str, d: dict, st: dict, room: str, now: float):
 
 def attention(now=None) -> dict:
     """The devices that need a look, red (gone) first, then the oldest, then by name; infra: the radios' and
-    bridges' health rows that are not fine. A person or a tag is no thing to look at; a gone plug-in's device is not here."""
+    bridges' health rows that are not fine. A person or a tag is no thing to look at; a gone plug-in's device is not here.
+    A part of another thing (device_parts) has the room of its primary; one that moves (a phone's) is never "no room"."""
     now = time.time() if now is None else now
     rooms = {}
     for r in get_rooms():
@@ -291,8 +319,10 @@ def attention(now=None) -> dict:
             rooms.setdefault(x, r.get("name") or r.get("id") or "")
     with _cache_lock:
         cache = {k: dict(v) for k, v in _status_cache.items()}
+    parts = device_parts(now)                                                   # a part has its primary's room
     items = [it for did, d in list(DEVICES.items()) if not d.get("virtual")
-             for it in [_attn_item(did, d, cache.get(did) or {}, rooms.get(did, ""), now)] if it]
+             for p in [parts.get(did) or {}]
+             for it in [_attn_item(did, d, cache.get(did) or {}, rooms.get(did) or p.get("room") or "", now, bool(p.get("moves")))] if it]
     items.sort(key=lambda i: (i["level"] != "bad", i["since"] is None, i["since"] or 0, i["name"].lower(), i["id"]))
     infra = [r for r in health_report()["rows"] if r["state"] != "ok"
              and any(r["id"] == p or r["id"].startswith(p + ":") for p in ATTN_INFRA)]

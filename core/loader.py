@@ -246,7 +246,7 @@ __all__ = sorted(PLUGIN_API) + ["app", "log", "DEVICES", "get_status", "get_room
                                 "remove_device", "set_device_name", "check_name", "take_name_override", "own_names", "house_lang", "health_row", "owner_notice", "plugin_data", "plugin_state", "plugin_state_file",
                                 "open_route", "use_route", "is_use_route", "request_token", "Body", "OPEN_PATHS", "is_house_token", "is_admin_request", "migrate_device_key", "mqtt_command",
                                 "RESTRICTED", "RESTRICTED_REFUSED", "RESTRICTED_BODY_MAX", "RESTRICTED_WS_MAX", "restricted_role",
-                                "node_broker_host", "node_broker_port", "registry_pending", "registry_ready", "forgotten", "plugin_off",
+                                "node_broker_host", "node_broker_port", "registry_pending", "registry_ready", "forgotten", "plugin_off", "device_parts",
                                 "extend_device", "drop_part", "aliases", "merged", "merge_plan", "PARTS",
                                 "control", "ControlBody", "MQTT_HOST", "MQTT_PORT", "MQTT_NAMESPACES", "CHECKOUT",
                                 "wiring", "wiring_put", "wiring_edit", "wiring_postponed", "wiring_owns", "WiringBroken", "wake_on_lan", "hostsock",

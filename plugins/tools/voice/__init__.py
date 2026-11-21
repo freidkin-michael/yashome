@@ -205,6 +205,30 @@ def _map_things() -> list:
 core.MAP_THINGS.append(_map_things)
 
 
+def _parts(now: float) -> dict:
+    """The cards of a tablet or a phone are parts of it (core.device_parts): a tablet's are of the panel it shows, in the
+    panel's room (else the room the map lists it in); a phone's are of the phone, in the room its beacons place it while fresh."""
+    pan, fam = core.use("panels"), core.use("family")
+    panel_of, near = getattr(pan, "panel_of", None), getattr(fam, "phones_in_rooms", None)
+    phones = {str(x.get("uid")): x.get("room_id") for x in near(now)} if callable(near) else {}
+    out = {}
+    for s in _sats():
+        name = s.get("name") or s["id"]
+        if s.get("phone"):
+            uid = s["id"][len("phone_"):] if s["id"].startswith("phone_") else s["id"]
+            p = {"primary": s["id"], "name": name, "room": phones.get(uid), "moves": True}
+        elif s.get("panel"):
+            lay = (panel_of(s["panel"]) if callable(panel_of) else None) or {}
+            p = {"primary": "panel:" + lay["name"] if lay else s["panel"], "name": name, "room": lay.get("room")}
+        else:
+            continue
+        out.update({d: p for d in (s["id"] + "_mic", s["id"] + "_spk") if d in core.DEVICES})
+    return out
+
+
+core.DEVICE_PARTS.append(_parts)
+
+
 def _sat(sid: str):
     return next((s for s in _sats() if s["id"] == sid or sid in (s["id"] + "_mic", s["id"] + "_spk")), None)
 

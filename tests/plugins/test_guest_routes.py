@@ -28,7 +28,7 @@ def test_a_no_locks_guest_presses_an_ir_button_and_drives_the_player_but_never_a
     monkeypatch.setattr(app, "lock_reach", lambda: ({"gate_remote"}, set()))
     assert not app._guest_allowed("no_locks", "POST", send.format("gate_remote"))
     for path in ("/api/player/p1/play", "/api/player/p1/cmd", "/api/player/p1/next", "/api/player/resolve",
-                 "/api/media/open", "/api/media/i3server/cmd"):
+                 "/api/media/open", "/api/media/s1/cmd"):
         assert app._guest_allowed("no_locks", "POST", path), path
         assert not app._guest_allowed("view", "POST", path), path
     assert not app._guest_allowed("no_locks", "POST", "/api/ir/learn")

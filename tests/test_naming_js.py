@@ -27,7 +27,7 @@ def _take(start: str) -> str:
 CODE = re.search(r"const ST_CODE_NAME = [^\n]*\n", PAGE).group(0) + _take("function stNamingIssues(")
 RUN = r"""
 const devs = [
-  {id: 'bath_radar', name: 'Датчик салон'},
+  {id: 'bath_dev', name: 'Датчик салон'},
   {id: 'lamp_a', name: 'Лампа'}, {id: 'lamp_b', name: 'лампа '},
   {id: 'ce9379fca707ff43', name: 'ce9379fca707ff43'},
   {id: 'esp_node', name: 'esp_node_1'},
@@ -35,7 +35,7 @@ const devs = [
   {id: 'ok', name: 'Свет салон'},
   {id: 'yard_sw', name: 'Выключатель двор'}, {id: 'yard_x', name: 'Лампа двор'},
   {id: 'who', name: 'Лампа', virtual: 'person'}, {id: 'yard_light', name: 'Фонарь'}];
-const rooms = {bath_radar: 'Ванная', lamp_a: 'Салон', lamp_b: 'Салон',
+const rooms = {bath_dev: 'Ванная', lamp_a: 'Салон', lamp_b: 'Салон',
   ce9379fca707ff43: '', esp_node: '', tv: '', ok: 'Салон', yard_sw: 'Салон', yard_x: 'Салон', yard_light: 'Двор'};
 const roomOf = id => rooms[id] || '';
 const before = JSON.stringify(devs);
@@ -58,7 +58,7 @@ class NamingCheck(unittest.TestCase):
     def test_finds_duplicates_cross_labels_and_codes_and_changes_nothing(self):
         o = _node(CODE + RUN)
         got = {(x["id"], x["why"]) for x in o["r"]}
-        self.assertIn(("bath_radar", "room"), got)               # "salon" in a bathroom device
+        self.assertIn(("bath_dev", "room"), got)               # "salon" in a bathroom device
         self.assertIn(("lamp_a", "dup"), got)
         self.assertIn(("lamp_b", "dup"), got)
         self.assertIn(("ce9379fca707ff43", "code"), got)

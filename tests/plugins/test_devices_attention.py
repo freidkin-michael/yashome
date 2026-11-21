@@ -55,6 +55,14 @@ OK_ROWS = [core.health_row("broker", "ok", "Broker"), core.health_row("zigbee", 
 
 @pytest.fixture
 def house(monkeypatch):
+    # NOW is taken at collection: a long run reaches this test minutes later, so the attention code's clock is NOW too
+    class _Clock:
+        def __getattr__(self, k):
+            return getattr(time, k)
+
+        def time(self):
+            return NOW
+    monkeypatch.setattr(sys.modules[core.attention.__module__], "time", _Clock())
     monkeypatch.setattr(core, "DEVICES", {k: dict(v) for k, v in DEVICES.items()})
     monkeypatch.setattr(core, "_status_cache", {k: dict(v) for k, v in STATUS.items()})
     monkeypatch.setattr(core, "_rooms", [{"id": "r1", "name": "Bedroom", "devices": list(ROOMED)}])

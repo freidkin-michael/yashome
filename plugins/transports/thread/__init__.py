@@ -835,6 +835,12 @@ def role_active(computer: dict) -> bool:
         return bool(r and r.get("rest") and (r.get("node") or {}).get("state") in ("leader", "router", "child"))
 
 
+def routers() -> list:
+    """For the watchdog: a copy of each border router's last state (see _routers)."""
+    with _lock:
+        return [dict(r) for r in _routers.values()]
+
+
 def _main() -> dict | None:
     with _lock:
         return next((dict(r) for r in _routers.values() if r["main"]), None)

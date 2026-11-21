@@ -435,11 +435,11 @@ def _label(w: dict, s: dict) -> str:
 
 async def _watch_on(p: dict, w: dict, start=None) -> dict:
     mp = core.use("media") if p.get("kind") == "media" else None
-    if mp is not None and hasattr(mp, "_launch"):     # a Media player: the media plug-in sends it (its place, menu, move)
+    if mp is not None and hasattr(mp, "launch"):      # a Media player: the media plug-in sends it (its place, menu, move)
         scr = next((x for x in await asyncio.to_thread(mp.screens) if x["id"] == p["id"]), None)
         if scr is not None:
             f = {k: w.get(k) for k in ("source", "id", "translation", "season", "episode", "quality", "title", "poster", "sub")}
-            out = await mp._launch(scr, f, start)
+            out = await mp.launch(scr, f, start)
             with _lock:
                 _watch["now"][p["id"]] = dict(w, playing=False, ended=False, pos=start or 0, duration=out.get("duration"))
                 rec = [r for r in _watch["recent"] if _key(r) != _key(w)]
@@ -530,8 +530,7 @@ async def api_next(pid: str, body: StepBody | None = None):
     if mp is not None and hasattr(mp, "episode_step"):
         with _lock:
             w = dict(_watch["now"].get(pid) or {})
-        with mp._lock:
-            on = dict(mp._st["now"].get(pid) or {})
+        on = mp.watching(pid)
         out = await mp.episode_step(pid, step, None if on.get("season") is not None else (w or None))
         return {**_view(p, out.get("state") or {}), "tv_note": out.get("tv_note") or "", "watching": _watch["now"].get(pid)}
     w = _watch["now"].get(pid)
@@ -580,7 +579,7 @@ def api_folders(body: FoldersBody, request: Request):
     return {"folders": out}
 
 
-def _launched(sid: str, f: dict, start, duration) -> None:
+def launched(sid: str, f: dict, start, duration) -> None:
     """The media plug-in started a film on a Media player (an episode by itself, by the TV's menu, a link): what it
     watches and Continue here follow."""
     w = {k: f.get(k) for k in ("source", "id", "translation", "season", "episode", "quality", "title", "poster", "sub")}

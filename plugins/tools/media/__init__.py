@@ -104,6 +104,12 @@ def _load_state() -> None:
 _load_state()
 
 
+def watching(sid: str) -> dict:
+    """For the player plug-in: a copy of what screen `sid` plays now ({} when nothing)."""
+    with _lock:
+        return dict(_st["now"].get(sid) or {})
+
+
 def _save_state(force=True) -> None:
     if force or time.time() - _saved[0] > 30:      # a playing film's place: at most every 30 s
         _saved[0] = time.time()
@@ -111,8 +117,9 @@ def _save_state(force=True) -> None:
 
 
 def sources_mod():
-    """The player plug-in's sources module: the loaded one, else this plug-in's own copy of it (the plug-in player off)."""
-    m = sys.modules.get("yashome_plugins.player._sources")
+    """The player plug-in's sources module (its public `src`, by core.use), else this plug-in's own copy of it (the plug-in
+    player off)."""
+    m = getattr(core.use("player"), "src", None)
     if m is None:
         m = sys.modules.get("yashome_media_sources")
     if m is None:
@@ -303,7 +310,7 @@ async def episode_step(sid: str, step: str, f: dict | None = None) -> dict:
         raise HTTPException(409, {"next": "that was the last episode", "prev": "that was the first episode",
                                   "season": "that was the last season"}[step])
     f = {k: f.get(k) for k in ("source", "id", "translation", "translation_name", "quality", "title", "poster", "sub")}
-    return await _launch(s, dict(f, season=to[0], episode=to[1]), None)
+    return await launch(s, dict(f, season=to[0], episode=to[1]), None)
 
 
 class EpisodeBody(core.Body):
@@ -395,10 +402,10 @@ async def api_open(body: OpenBody):
              "episode": episode, "quality": _quality(info, body.quality, pref.get("quality") or ""),
              "title": str(info.get("title") or "")[:200], "poster": str(info.get("poster") or "")[:2000]}
         start = body.start
-    return await _launch(s, f, start)
+    return await launch(s, f, start)
 
 
-async def _launch(s: dict, f: dict, start) -> dict:
+async def launch(s: dict, f: dict, start) -> dict:
     """Film f on screen s from start: the source's stream asked again (its addresses age), the TV on, the play sent;
     kept as what s plays, the film's place and the source's last picks."""
     cmd = await asyncio.to_thread(_play_cmd, f, start)
@@ -415,9 +422,9 @@ async def _launch(s: dict, f: dict, start) -> dict:
                                    ask_n=((st or {}).get("ask") or {}).get("n", 0))   # an ask of the TV's menu counts after this
         _save_state()
     pl = core.use("player")            # the plug-in player (when on) keeps what its Media players watch: Films, Continue
-    if pl is not None and hasattr(pl, "_launched"):
+    if pl is not None and hasattr(pl, "launched"):
         try:
-            pl._launched(s["id"], dict(f), start, duration)
+            pl.launched(s["id"], dict(f), start, duration)
         except Exception as e:         # noqa: BLE001 - another plug-in's bookkeeping never stops a film
             core.log.warning(f"[media] the player's bookkeeping: {e}")
     core.log.info(f"[media] {s['name']}: {cmd['title']} ({f['source']})")
@@ -448,7 +455,7 @@ async def api_move(sid: str, body: MoveBody):
     pos = st.get("pos") if not st.get("idle") and st.get("pos") is not None else rec.get("pos")
     f = {k: f.get(k) for k in ("source", "id", "translation", "translation_name", "season", "episode", "quality", "title", "poster",
                                "sub")}
-    out = await _launch(b, f, pos or None)
+    out = await launch(b, f, pos or None)
     try:
         await asyncio.to_thread(_send, a, {"cmd": "stop"})
     except HTTPException as e:            # the film plays on the other screen anyway
