@@ -10,8 +10,8 @@
     for(const [id, key, dflt] of [['map-tab-edit', 'tab_edit', false], ['map-cluster-hint', 'cluster_hint', true], ['map-zoom-detail', 'zoom_detail', true]]){
       const cb = box.querySelector('#' + id);
       cb.checked = prefs[key] === undefined ? dflt : !!prefs[key];
-      cb.onchange = async () => {
-        try { await Home.api('/api/map/prefs', {method: 'PUT', body: JSON.stringify({[key]: cb.checked})}); prefs[key] = cb.checked; if(relayout) relayout(); if(redraw) redraw(); }
+      cb.onchange = async () => {                                                // sent as JSON: a text body is no object to the house (422)
+        try { await Home.api('/api/map/prefs', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({[key]: cb.checked})}); prefs[key] = cb.checked; if(relayout) relayout(); if(redraw) redraw(); }
         catch(e){ cb.checked = !cb.checked; alert(e.message || e); }
       };
     }
@@ -79,6 +79,9 @@
       {id: 'opening.left', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-s="open-left"]', title: 'To the left', text: 'It opens to the left.'},
       {id: 'opening.right', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-s="open-right"]', title: 'To the right', text: 'It opens to the right.'},
       {id: 'opening.side', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-s="side"]', title: 'The other way', text: 'It opens to the other side of the wall.'},
+      {id: 'opening.width', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-s="width"]', title: 'Width', text: 'How wide the door or window is, in the units of the plan; it stays on its wall.'},
+      {id: 'opening.apply', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-s="apply"]', title: 'Apply', text: 'Saves the changes of the door or window; the sheet stays open.'},
+      {id: 'opening.exit', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-s="exit"]', title: 'Exit', text: 'Closes the sheet; with changes not applied it asks first: Save, Don\'t save or Cancel.'},
       {id: 'newroom.name', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-s="rname"]', title: 'Name', text: 'The new room\'s name.'},
       {id: 'newroom.ok', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-s="rok"]', title: 'Create', text: 'Makes the new room here.'},
       {id: 'list.find', screen: 'map-sheet', screenName: 'Home map: windows and tools', sel: '[data-s="find"]', title: 'Search by name or room', text: 'Narrows the list as you type.'},

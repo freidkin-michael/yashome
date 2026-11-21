@@ -1,6 +1,6 @@
     // ---- taps ----
     function tap(e){
-      if(S.mode === 'edit') return;
+      if(S.mode === 'edit' || sheetHolds()) return;
       const hit = document.elementFromPoint(e.clientX, e.clientY);                 // the pointer is captured by the view: ask what is under it
       const cl = hit && hit.closest ? hit.closest('[data-cluster]') : null;
       if(cl && !S.mode){
@@ -60,11 +60,15 @@
     }, true);
     let pressed = 0;                                                  // a press anywhere in the map outside the card (the toolbar too)
     box.addEventListener('pointerdown', e => { if(!sheet.contains(e.target)) pressed++; }, true);
-    const closeSheet = () => { sheet.style.display = 'none'; sheet.innerHTML = ''; tapMark.style.display = 'none'; if(S.opSel){ S.opSel = null; draw(); } };
+    const sheetOff = () => { S.sheetDirty = S.sheetExit = S.opResized = null; };
+    const closeSheet = () => { sheetOff(); sheet.style.display = 'none'; sheet.innerHTML = ''; tapMark.style.display = 'none'; if(S.opSel){ S.opSel = null; draw(); } };
+    // a sheet with edits not applied (a door's): a tap on the plan is its Exit (the question), not a new spot
+    const sheetHolds = () => { if(!S.sheetDirty || !S.sheetDirty() || sheet.style.display === 'none') return false; S.sheetExit(); return true; };
     document.addEventListener('keydown', e => {                    // Esc closes the open card (a field in it first loses its focus)
       if(e.key !== 'Escape' || sheet.style.display === 'none' || !sheet.isConnected) return;
       if(Home.modalId && Home.modalId()) return;                   // a window over the map takes Escape alone
       if(sheet.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)){ document.activeElement.blur(); return; }
+      if(S.sheetExit){ S.sheetExit(); return; }                     // a sheet with Exit: its own way out (unsaved edits ask)
       closeSheet();
     }, true);
     const finishPath = () => {                                                   // a strip drawn (or re-drawn) with its points: saved, its handle is the middle
@@ -80,7 +84,7 @@
     const phone = () => !matchMedia('(min-width: 600px)').matches;
     const openSheet = html => {                                     // beside the last tap (a toolbar button: the map's top right corner)
       const was = sheet.style.display === 'block' && sheet.style.position === 'absolute' && sheet.dataset.tap === String(pressed);   // open, no press in the map since: it stays put
-      sheet.onclick = null; sheet.innerHTML = html;
+      sheetOff(); sheet.onclick = null; sheet.innerHTML = html;
       const base = 'display:block;overflow:auto;background:var(--card);border:1px solid var(--line);z-index:50;box-shadow:0 4px 16px rgba(0,0,0,.35);';
       const br = box.getBoundingClientRect(), vr = view.getBoundingClientRect(), near = Date.now() - lastTap.at < 3000;
       if(was && !phone()){ sheet.style.display = 'block'; return sheet; }      // its content changed (a key switched): the same card, the same spot

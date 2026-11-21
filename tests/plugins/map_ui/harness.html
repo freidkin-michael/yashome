@@ -31,6 +31,8 @@ window.Home = {
   },
   authHeaders: h => h || {}, state: id => window.STATE[id],
 };
+window.__asked = 0; window.__ask = [];                            // the house's question before unsaved edits go: the test gives the answers
+Home.askUnsaved = () => { window.__asked++; return Promise.resolve(window.__ask.shift() || 'cancel'); };
 if(location.search.includes('nomarks')) Home.stateMarks = () => false;      // the screen switched the state shapes off
 const c = document.createElement('canvas'); c.width = 860; c.height = 530; c.getContext('2d').fillRect(0, 0, 860, 530);
 const png = new Promise(r => c.toBlob(r));
@@ -399,13 +401,13 @@ function press(el){
   log('opening sheet: ' + !!$(sheet, '[data-s="kind-door"]') + ' stored ' + (mapData.openings || []).length);
   $(sheet, '[data-s="kind-door"]').click(); await sleep(30);
   $(sheet, '[data-s="open-right"]').click(); await sleep(30);
-  $(sheet, '[data-s="side"]').click(); await sleep(1100);
+  $(sheet, '[data-s="side"]').click(); log('door before apply: ' + (mapData.openings || []).length); $(sheet, '[data-s="apply"]').click(); await sleep(1100);
   const op = (mapData.openings || [])[0] || {};
   log('door: ' + JSON.stringify([op.kind, op.open, op.side, Math.abs(op.a[0] - op.b[0]) < 1e-6, Math.abs(op.a[0] - 0.62) < 0.002, op.b[1] > op.a[1]]) + ' drawn ' + box.querySelectorAll('svg [data-op] path').length);
-  $(sheet, '[data-s="close"]').click();
+  $(sheet, '[data-s="exit"]').click();
   ptr(view, ...atNow(0.62, 0.665)); await sleep(60);
   log('tap opens it: ' + !!$(sheet, '[data-s="del"]'));
-  $(sheet, '[data-s="open-slide"]').click(); await sleep(30); $(sheet, '[data-s="close"]').click();
+  $(sheet, '[data-s="open-slide"]').click(); await sleep(30); $(sheet, '[data-s="apply"]').click(); $(sheet, '[data-s="exit"]').click();
   await stroke(atNow(0.05, 0.05), atNow(0.1, 0.05));
   log('far from walls: ' + /along a wall/.test($(box, '[data-m="hint"]').textContent) + ' ' + (mapData.openings || []).length);
   press($(box, '[data-b="wundo"]')); await sleep(1100);

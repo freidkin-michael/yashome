@@ -288,7 +288,10 @@
   "Thread border router": "Thread бордер-роутер",
   "a phone and its owner: the room it is in": "телефон и его владелец: комната, где он сейчас",
   "The floor plan with the rooms and every device in its place, live; the rooms of the dashboard come from it.": "План дома с комнатами и каждым устройством на своём месте, вживую; комнаты дашборда берутся из него.",
-  "The plan of the house; tap a room to rename it, pick its thermometer or delete it": "План дома; нажмите на комнату, чтобы переименовать её, выбрать термометр или удалить"
+  "The plan of the house; tap a room to rename it, pick its thermometer or delete it": "План дома; нажмите на комнату, чтобы переименовать её, выбрать термометр или удалить",
+  "How wide the door or window is, in the units of the plan; it stays on its wall.": "Ширина двери или окна в единицах плана; проём остаётся на своей стене.",
+  "Saves the changes of the door or window; the sheet stays open.": "Сохраняет изменения двери или окна; окошко остаётся открытым.",
+  "Closes the sheet; with changes not applied it asks first: Save, Don't save or Cancel.": "Закрывает окошко; если изменения не применены, сначала спросит: сохранить, не сохранять или отмена."
  },
  "he": {
   "Map": "מפה",
@@ -579,6 +582,9 @@
   "Thread border router": "נתב גבול Thread",
   "a phone and its owner: the room it is in": "טלפון והבעלים שלו: החדר שהוא נמצא בו",
   "The floor plan with the rooms and every device in its place, live; the rooms of the dashboard come from it.": "תוכנית הקומה עם החדרים וכל מכשיר במקומו, בזמן אמת; החדרים של לוח הבקרה מגיעים ממנה.",
-  "The plan of the house; tap a room to rename it, pick its thermometer or delete it": "התוכנית של הבית; הקש על חדר כדי לשנות את שמו, לבחור את המדחום שלו או למחוק אותו"
+  "The plan of the house; tap a room to rename it, pick its thermometer or delete it": "התוכנית של הבית; הקש על חדר כדי לשנות את שמו, לבחור את המדחום שלו או למחוק אותו",
+  "How wide the door or window is, in the units of the plan; it stays on its wall.": "רוחב הדלת או החלון ביחידות של התוכנית; הפתח נשאר על הקיר שלו.",
+  "Saves the changes of the door or window; the sheet stays open.": "שומר את השינויים בדלת או בחלון; החלונית נשארת פתוחה.",
+  "Closes the sheet; with changes not applied it asks first: Save, Don't save or Cancel.": "סוגר את החלונית; אם השינויים לא הוחלו, שואל קודם: לשמור, לא לשמור או ביטול."
  }
 }

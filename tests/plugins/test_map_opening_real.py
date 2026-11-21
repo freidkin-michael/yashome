@@ -169,6 +169,8 @@ async def _drive(ws_url: str, url: str, width: int, touch: bool, scenario: str =
             await press('[data-m="more"]')
         await press('[data-m="optool"]')
         w = await js("__wall")
+        if scenario == "edit":                                            # the sheet's head: its name, then Apply / Remove / Exit; an opening edited in place
+            return await _edit(js, call, tap, press, stroke, w)
         a, b = await js(f"__atNow({w[0]}, {w[1] + 0.02})"), await js(f"__atNow({w[0]}, {w[2] - 0.02})")
         side = [6, 0] if a[0] == b[0] else [0, 6]                         # beside the wall line, not on it
         await stroke([a[0] + side[0], a[1] + side[1]], [b[0] + side[0], b[1] + side[1]])
@@ -177,7 +179,8 @@ async def _drive(ws_url: str, url: str, width: int, touch: bool, scenario: str =
         assert out["sheet"], out
         await press('[data-m="sheet"] [data-s="kind-door"]')
         await press('[data-m="sheet"] [data-s="open-slide"]')
-        await press('[data-m="sheet"] [data-s="close"]')
+        await press('[data-m="sheet"] [data-s="apply"]')
+        await press('[data-m="sheet"] [data-s="exit"]')
         await asyncio.sleep(1.2)                                          # the save
         out["ops"] = await js("JSON.stringify(__map().openings || [])")
         mid = await js(f"__atNow({w[0]}, {(w[1] + w[2]) / 2})")
@@ -186,6 +189,77 @@ async def _drive(ws_url: str, url: str, width: int, touch: bool, scenario: str =
         out["drawn"] = await js("document.querySelectorAll('svg [data-op]').length")
         out["wall"] = w
         return out
+
+
+HEAD = """(() => { const s = document.querySelector('[data-m="sheet"]'); if(!s || s.style.display === 'none' || !s.innerHTML) return null;
+  const h = s.querySelector('h3'), row = h.parentElement, hr = h.getBoundingClientRect();
+  const all = [...s.querySelectorAll('button')].map(b => b.textContent.trim());
+  return {name: h.textContent.trim(), head: [...row.querySelectorAll('button')].map(b => b.dataset.s), right: [...row.querySelectorAll('button')].every(b => b.getBoundingClientRect().left >= hr.right - 1),
+          icons: [...row.querySelectorAll('button')].every(b => !!b.querySelector('svg') && !b.textContent.trim() && !!b.title),
+          apply: !s.querySelector('[data-s="apply"]').disabled, corner: all.filter(t => /^(\u00d7|x|\u2715)$/i.test(t)).length,
+          closers: all.filter(t => /^(Done|Accept|OK|Close)$/.test(t)).length, width: (s.querySelector('[data-s="width"]') || {}).value || null,
+          on: [...s.querySelectorAll('button.primary[data-s]')].map(b => b.dataset.s).filter(k => k !== 'apply')}; })()"""
+OPS = "JSON.stringify((__map().openings || []).map(o => ({kind: o.kind, open: o.open, side: o.side, w: Math.round(Math.hypot((o.b[0] - o.a[0]) * 860, (o.b[1] - o.a[1]) * 530)), my: +((o.a[1] + o.b[1]) / 2).toFixed(4), x: [o.a[0], o.b[0]]})))"
+
+
+async def _edit(js, call, tap, press, stroke, w) -> dict:
+    out = {}
+    head = lambda: js(HEAD)                                                        # noqa: E731 - the sheet's head now
+    a, b = await js(f"__atNow({w[0]}, {w[1] + 0.02})"), await js(f"__atNow({w[0]}, {w[2] - 0.02})")
+    await stroke([a[0] + 6, a[1]] if a[0] == b[0] else [a[0], a[1] + 6], [b[0] + 6, b[1]] if a[0] == b[0] else [b[0], b[1] + 6])
+    out["new"] = await head()
+    await press('[data-m="sheet"] [data-s="kind-window"]')
+    out["chosen"], out["chosen_ops"] = await head(), json.loads(await js(OPS))     # nothing on the map before Apply
+    await press('[data-m="sheet"] [data-s="apply"]')
+    await asyncio.sleep(1.2)
+    out["applied"], out["applied_ops"] = await head(), json.loads(await js(OPS))
+    await press('[data-m="sheet"] [data-s="exit"]')
+    out["exit_clean"] = {"open": await head() is not None, "asked": await js("__asked")}
+    mid = await js(f"__atNow({w[0]}, {(w[1] + w[2]) / 2})")
+    await tap(*mid)
+    out["again"] = await head()
+    for k in ("kind-door", "open-right", "side"):
+        await press(f'[data-m="sheet"] [data-s="{k}"]')
+
+    async def width(v):
+        await js("(() => { const i = document.querySelector('[data-m=\"sheet\"] [data-s=\"width\"]'); i.focus(); i.select(); })()")
+        await call("Input.insertText", text=str(v))
+        await asyncio.sleep(0.1)
+        await js("document.activeElement.blur()")
+    await width(20)
+    out["edited"], out["edited_ops"] = await head(), json.loads(await js(OPS))
+    await js("__ask.push('cancel', 'cancel')")
+    await press('[data-m="sheet"] [data-s="exit"]')
+    await asyncio.sleep(0.2)
+    out["exit_cancel"] = {"open": await head() is not None, "asked": await js("__asked")}
+    await call("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape", windowsVirtualKeyCode=27)
+    await call("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape", windowsVirtualKeyCode=27)
+    await asyncio.sleep(0.2)
+    out["esc_cancel"] = {"open": await head() is not None, "asked": await js("__asked")}
+    await press('[data-m="sheet"] [data-s="apply"]')
+    await asyncio.sleep(1.2)
+    out["saved"], out["saved_ops"] = await head(), json.loads(await js(OPS))
+    await width(999)                                                               # wider than its wall: as wide as the wall, still on it
+    await press('[data-m="sheet"] [data-s="apply"]')
+    await asyncio.sleep(1.2)
+    out["wide_ops"] = json.loads(await js(OPS))
+    await press('[data-m="sheet"] [data-s="open-slide"]')
+    await js("__ask.push('drop')")
+    await press('[data-m="sheet"] [data-s="exit"]')
+    await asyncio.sleep(1.2)
+    out["dropped"] = {"open": await head() is not None, "asked": await js("__asked"), "ops": json.loads(await js(OPS))}
+    await tap(*mid)
+    out["reopened"] = await head()                                                 # what Don't save dropped is not on the opening
+    await press('[data-m="sheet"] [data-s="open-left"]')
+    await js("__ask.push('save')")
+    await press('[data-m="sheet"] [data-s="exit"]')
+    await asyncio.sleep(1.2)
+    out["kept"] = {"open": await head() is not None, "asked": await js("__asked"), "ops": json.loads(await js(OPS))}
+    await tap(*mid)
+    await press('[data-m="sheet"] [data-s="del"]')
+    await asyncio.sleep(1.2)
+    out["removed"] = {"open": await head() is not None, "ops": json.loads(await js(OPS))}
+    return out
 
 
 def _map_ui(d):                                                    # what /plugins/map/ui.js serves: its ui/ parts joined
@@ -243,3 +317,28 @@ def test_an_opening_is_drawn_with_a_real_mouse_and_a_real_finger(width, touch, q
     assert (o["kind"], o["open"]) == ("door", "slide") and abs(o["a"][0] - w[0]) < 1e-4 and abs(o["b"][0] - w[0]) < 1e-4, (o, w)   # on the wall's line
     assert w[1] < o["a"][1] < o["b"][1] < w[2], (o, w)
     assert out["again"] is True and out["drawn"] == 1, out
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here")
+@pytest.mark.parametrize("width,touch,query", [(1280, False, "?idle=1"), (360, True, "?idle=1&portrait=1")])
+def test_the_opening_sheet_has_its_name_and_three_buttons_and_an_opening_is_edited_in_place(width, touch, query):
+    out = _run(width, touch, query, "edit")
+    head = {"head": ["apply", "del", "exit"], "right": True, "icons": True, "corner": 0, "closers": 0}
+    for k in ("new", "chosen", "applied", "again", "edited", "saved"):
+        assert out[k] and {x: out[k][x] for x in head} == head, (k, out)           # no corner x, no Done / Accept: the three icon buttons beside the name
+    assert out["new"]["name"] == "Window or door?" and out["new"]["apply"] is False, out
+    assert out["chosen"]["name"] == "Window" and out["chosen"]["apply"] is True and out["chosen_ops"] == [], out
+    assert [o["kind"] for o in out["applied_ops"]] == ["window"] and out["applied"]["apply"] is False, out      # saved, the sheet stays
+    assert out["exit_clean"] == {"open": False, "asked": 0}, out                    # nothing unsaved: Exit closes, no question
+    w0 = out["applied_ops"][0]["w"]
+    assert out["again"]["name"] == "Window" and out["again"]["apply"] is False and int(out["again"]["width"]) == w0, out
+    assert out["edited"]["name"] == "Door" and out["edited"]["apply"] is True and out["edited_ops"] == out["applied_ops"], out
+    assert out["exit_cancel"] == {"open": True, "asked": 1} and out["esc_cancel"] == {"open": True, "asked": 2}, out
+    s = out["saved_ops"]
+    assert len(s) == 1 and (s[0]["kind"], s[0]["open"], s[0]["side"]) == ("door", "right", True) and abs(s[0]["w"] - 20) <= 1, out
+    assert abs(s[0]["my"] - out["applied_ops"][0]["my"]) < 0.002 and out["saved"]["apply"] is False, out       # about its middle
+    assert len(out["wide_ops"]) == 1 and abs(out["wide_ops"][0]["w"] - 53) <= 1, out       # as long as its wall (0.1 of 530), not dropped
+    assert out["dropped"]["open"] is False and out["dropped"]["asked"] == 3 and out["dropped"]["ops"][0]["open"] == "right", out
+    assert out["reopened"]["on"] == ["kind-door", "open-right", "side"] and out["reopened"]["apply"] is False, out
+    assert out["kept"]["open"] is False and out["kept"]["asked"] == 4 and out["kept"]["ops"][0]["open"] == "left", out
+    assert out["removed"] == {"open": False, "ops": []}, out

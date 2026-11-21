@@ -54,6 +54,7 @@ def test_an_led_strip_is_drawn_edited_and_cancelled_in_the_screen(query, banner,
     assert "labels clear: true" in log                                                            # a room's name moves off the icons and badges on it
     assert "free walls: 1 lines 1" in log and "wall sheet: true true" in log                                   # the Walls tool: walls only
     assert "opening sheet: true stored 0" in log and 'door: ["door","right",true,true,true,true] drawn 1' in log      # the Opening tool: a stroke beside the wall lands on it
+    assert "door before apply: 0" in log                                                                       # kept only once applied
     assert "tap opens it: true" in log and "far from walls: true 1" in log and "undo: right" in log and "undo all: 0" in log
     assert "fan: true true true" in log and "fan closed: true true" in log                      # icons on one spot fan out on a tap of their badge, a tap beside closes it
     assert 'after a stale revision: ["mine","other tab","strip 1"]' in log        # a 409: the other tab's change and this tab's both end up saved

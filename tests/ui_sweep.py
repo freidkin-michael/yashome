@@ -177,7 +177,7 @@ CHECK_JS = r"""
       }
       if(DEBUG) hits.push({where: 'map', kind: 'info', text: `icons tapped ${n}, switch sheets ${nd}`, ctl: ''});
     }]);
-    // the Opening tool: its bar, and the sheet of a stroke along a wall (a new opening is kept only once Window or Door is pressed: nothing is saved)
+    // the Opening tool: its bar, and the sheet of a stroke along a wall (a new opening is kept only once applied: nothing is saved)
     steps.push(['map opening tool', async () => {
       const view = document.querySelector('[data-m="view"]'), more = document.querySelector('[data-m="more"]');
       if(!view || !document.querySelector('[data-m="optool"]')) return;
@@ -192,7 +192,7 @@ CHECK_JS = r"""
         for(let k = 1; k <= 4; k++) view.dispatchEvent(new PointerEvent('pointermove', {pointerId: 1, clientX: a[0] + (b[0] - a[0]) * k / 4, clientY: a[1] + (b[1] - a[1]) * k / 4, bubbles: true}));
         view.dispatchEvent(new PointerEvent('pointerup', {pointerId: 1, clientX: b[0], clientY: b[1], bubbles: true})); await sleep(120);
         hits.push(...scan('map opening sheet', document.querySelector('[data-m="sheet"]')));
-        const cl = document.querySelector('[data-m="sheet"] [data-s="close"]'); if(cl) cl.click();
+        const cl = document.querySelector('[data-m="sheet"] [data-s="exit"]'); if(cl) cl.click();
       }
       const done = document.querySelector('[data-m="hint"] [data-b="wdone"]'); if(done) done.click();
     }]);

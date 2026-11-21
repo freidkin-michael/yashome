@@ -41,6 +41,9 @@
     fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     stack: '<rect x="8" y="3" width="12" height="12" rx="2"/><path d="M5 8v10a2 2 0 0 0 2 2h10"/>',
     menu: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',                     // a sheet's Apply, Remove and Exit
+    trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/>',
+    exit: '<path d="M13 4H6v16h7M10 12h10M16.5 8.5L20 12l-3.5 3.5"/>',
   };
   const ico = (k, px = 20) => `<svg viewBox="0 0 24 24" width="${px}" height="${px}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="display:block">${SVG[k] || SVG.other}</svg>`;
   const WALL_KINDS = ['switch', 'dimmer', 'socket', 'blaster', 'button', 'lock'];            // things that hang on a wall: a drop snaps them to its line

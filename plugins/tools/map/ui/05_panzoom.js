@@ -99,9 +99,14 @@
     const up = e => {
       const was = ptrs.has(e.pointerId); ptrs.delete(e.pointerId); panFromRest();
       let longp = false; if(press && press.id === e.pointerId){ clearTimeout(press.timer); longp = press.fired; press = null; }
-      if(S.opDrag && S.opDrag.id === e.pointerId){ const d = S.opDrag; S.opDrag = null; if(moved) changed(); else draw(); if(!moved) openingSheet(d.o); return; }
+      if(S.opDrag && S.opDrag.id === e.pointerId){                               // a handle let go: its sheet (open already: kept as it is) follows the new width
+        const d = S.opDrag; S.opDrag = null;
+        if(moved){ changed(); if(S.opResized) S.opResized(d.o); } else if(S.opResized) draw(); else openingSheet(d.o);
+        return;
+      }
       if(S.opDraw && S.opDraw.id === e.pointerId){                               // a stroke: an opening on the nearest wall; a tap: the one under it
         const D = S.opDraw; S.opDraw = null;
+        if(sheetHolds()){ draw(); return; }
         if(Math.hypot(e.clientX - D.x0, e.clientY - D.y0) >= 8) newOpening(D.a, D.b);
         else { const h = hitWall(e); if(h && h.op) openingSheet(h.op); }
         draw(); return;

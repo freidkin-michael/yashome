@@ -50,14 +50,16 @@
     // every wall line of the map in plan fractions: the zone edges marked as walls and the free walls
     const wallLines = () => [...data.rooms.flatMap(z => z.poly.map((a, i) => (z.walls || [])[i] && z.walls.length === z.poly.length ? {A: a, B: z.poly[(i + 1) % z.poly.length]} : null).filter(Boolean)),
                              ...data.walls.map(wl => ({A: {x: wl.a[0], y: wl.a[1]}, B: {x: wl.b[0], y: wl.b[1]}, wall: wl.id}))];
-    // an opening still lies on a wall: both ends within a unit of one wall line, inside it
-    function onAnyWall(o){
-      const p = plan(); if(!p) return true;
+    // the wall line an opening lies on (plan units): both ends within a unit of it, inside it; null: none
+    function wallUnder(o){
+      const p = plan(); if(!p) return null;
       const P = q => ({x: q.x * p.w, y: q.y * p.h}), a = P({x: o.a[0], y: o.a[1]}), b = P({x: o.b[0], y: o.b[1]});
-      return wallLines().some(wl => { const A = P(wl.A), B = P(wl.B), dx = B.x - A.x, dy = B.y - A.y, l2 = dx * dx + dy * dy; if(l2 < 1) return false;
+      for(const wl of wallLines()){ const A = P(wl.A), B = P(wl.B), dx = B.x - A.x, dy = B.y - A.y, l2 = dx * dx + dy * dy; if(l2 < 1) continue;
         const on = q => { const t = ((q.x - A.x) * dx + (q.y - A.y) * dy) / l2; return t >= -0.01 && t <= 1.01 && Math.abs((q.x - A.x) * dy - (q.y - A.y) * dx) / Math.sqrt(l2) <= 1; };
-        return on(a) && on(b); });
+        if(on(a) && on(b)) return {A, B}; }
+      return null;
     }
+    const onAnyWall = o => !plan() || !!wallUnder(o);
     // a stroke drawn near a wall lands on it: both ends within 30 screen px of the wall's line, projected onto it; null: no wall there
     function snapOpening(a, b){
       const p = plan(); if(!p) return null;
@@ -113,24 +115,66 @@
       sheet.querySelector('[data-s="close"]').onclick = closeSheet;
       sheet.querySelector('[data-s="delwall"]').onclick = () => { const wl = data.walls.find(x => x.id === h.wall); wallPush(); data.walls = data.walls.filter(x => x !== wl); closeSheet(); changed(); };      // changed() drops (and counts) the doors on it
     }
-    // an opening's sheet: Window / Door; a door opens sliding, to the left or to the right, and its leaf may lie on the other side; remove.
-    // A new one (just drawn) is kept only once Window or Door is chosen.
+    // an opening's sheet: its name, then Apply / Remove / Exit; Window or Door, how a door opens, its width. Nothing changes before
+    // Apply (on only with changes; the sheet stays); Exit, Esc or a tap on the plan with edits left asks the house's Save / Don't save /
+    // Cancel. A new one (just drawn) is kept only once applied with Window or Door chosen.
     function openingSheet(o, isNew){
+      const widthOf = () => { const L = opAB(o); return L ? Math.round(Math.hypot(L.B.x - L.A.x, L.B.y - L.A.y)) : 0; };
+      let saved = {kind: isNew ? '' : o.kind, open: o.open || 'left', side: !!o.side, width: widthOf()};
+      const D = {...saved}, dirty = () => JSON.stringify(D) !== JSON.stringify(saved), ready = () => !!D.kind;
       S.opSel = isNew ? null : o.id; draw();
-      const seg = (k, v, label) => `<button class="dlg-btn${o[k] === v ? ' primary' : ''}" data-s="${k}-${v}">${esc(i18n(label))}</button>`;
-      openSheet(`<div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(i18n(o.kind === 'door' ? 'Door' : o.kind === 'window' ? 'Window' : 'Window or door?'))}</h3><button class="dlg-btn" data-s="close">&times;</button></div>
-        <div style="display:flex;gap:8px;margin:10px 0">${seg('kind', 'window', 'Window')}${seg('kind', 'door', 'Door')}</div>
-        ${o.kind === 'door' ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0">${seg('open', 'slide', 'Sliding')}${seg('open', 'left', 'To the left')}${seg('open', 'right', 'To the right')}</div>
-          <div style="margin:6px 0"><button class="dlg-btn" data-s="side">${esc(i18n('The other way'))}</button></div>` : ''}
-        ${isNew ? '' : `<div class="bindcaption" style="margin-top:8px">${esc(i18n('On the map: drag an end to change its width, the middle to move it along the wall'))}</div>
-          <div style="margin-top:10px"><button class="dlg-btn" data-s="del" style="color:#e5484d;border-color:#e5484d">${esc(i18n('Remove'))}</button></div>`}`);
-      const sq = k => sheet.querySelector(`[data-s="${k}"]`);
-      sq('close').onclick = closeSheet;
-      const set = (k, v) => { wallPush(); o[k] = v; if(isNew){ data.openings.push(o); isNew = false; } changed(); openingSheet(o, false); };
-      for(const v of ['window', 'door']) sq('kind-' + v).onclick = () => set('kind', v);
-      for(const v of ['slide', 'left', 'right']) if(sq('open-' + v)) sq('open-' + v).onclick = () => set('open', v);
-      if(sq('side')) sq('side').onclick = () => set('side', !o.side);
-      if(sq('del')) sq('del').onclick = () => { wallPush(); data.openings = data.openings.filter(x => x !== o); closeSheet(); changed(); };
+      const apply = () => {
+        if(!dirty() || !ready()) return false;
+        wallPush(); o.kind = D.kind; o.open = D.open; o.side = D.side;
+        if(D.width !== saved.width) opSetWidth(o, D.width);
+        if(isNew){ data.openings.push(o); isNew = false; }
+        changed(); saved = {...D, width: widthOf()}; Object.assign(D, saved); S.opSel = o.id; return true;
+      };
+      let asking = false;
+      const exit = async () => {
+        if(asking) return;                                                // the question is up (its own Esc answers it)
+        if(!dirty()){ closeSheet(); return; }
+        asking = true;
+        const a = await (Home.askUnsaved ? Home.askUnsaved() : 'drop');
+        asking = false;
+        if(S.sheetDirty !== dirty) return;                               // the sheet went meanwhile
+        if(a === 'save'){ if(apply()) closeSheet(); else paint(); } else if(a === 'drop') closeSheet();
+      };
+      const seg = (k, v, label) => `<button class="dlg-btn${D[k] === v ? ' primary' : ''}" data-s="${k}-${v}">${esc(i18n(label))}</button>`;
+      const head = t => `title="${esc(i18n(t))}" aria-label="${esc(i18n(t))}"`;
+      function paint(){
+        openSheet(`<div style="display:flex;align-items:center;gap:6px"><h3 style="margin:0;flex:1;min-width:0">${esc(i18n(D.kind === 'door' ? 'Door' : D.kind === 'window' ? 'Window' : 'Window or door?'))}</h3>
+          <button class="dlg-btn primary" data-s="apply" ${head('Apply')} style="padding:4px 8px">${ico('check', 18)}</button>
+          <button class="dlg-btn" data-s="del" ${head('Remove')} style="padding:4px 8px;color:#e5484d;border-color:#e5484d">${ico('trash', 18)}</button>
+          <button class="dlg-btn" data-s="exit" ${head('Exit')} style="padding:4px 8px">${ico('exit', 18)}</button></div>
+          <div style="display:flex;gap:8px;margin:10px 0">${seg('kind', 'window', 'Window')}${seg('kind', 'door', 'Door')}</div>
+          ${D.kind === 'door' ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0">${seg('open', 'slide', 'Sliding')}${seg('open', 'left', 'To the left')}${seg('open', 'right', 'To the right')}</div>
+            <div style="margin:6px 0"><button class="dlg-btn${D.side ? ' primary' : ''}" data-s="side">${esc(i18n('The other way'))}</button></div>` : ''}
+          <div class="row"><span class="rlabel">${esc(i18n('Width'))}</span><input class="askin" type="number" min="4" step="1" data-s="width" value="${D.width}" style="width:7em"></div>
+          ${isNew ? '' : `<div class="bindcaption" style="margin-top:8px">${esc(i18n('On the map: drag an end to change its width, the middle to move it along the wall'))}</div>`}`);
+        const sq = k => sheet.querySelector(`[data-s="${k}"]`), sync = () => { sq('apply').disabled = !dirty() || !ready(); };
+        sync();
+        const set = (k, v) => { D[k] = v; paint(); };
+        for(const v of ['window', 'door']) sq('kind-' + v).onclick = () => set('kind', v);
+        for(const v of ['slide', 'left', 'right']) if(sq('open-' + v)) sq('open-' + v).onclick = () => set('open', v);
+        if(sq('side')) sq('side').onclick = () => set('side', !D.side);
+        sq('width').oninput = () => { const v = Math.round(+sq('width').value); D.width = v >= 4 ? v : saved.width; sync(); };
+        sq('apply').onclick = () => { if(apply()) paint(); };
+        sq('exit').onclick = exit;
+        sq('del').onclick = () => { if(!isNew){ wallPush(); data.openings = data.openings.filter(x => x !== o); changed(); } closeSheet(); };
+        S.sheetDirty = dirty; S.sheetExit = exit;
+        S.opResized = x => { if(x !== o) return; const w = widthOf(), same = D.width === saved.width; saved.width = w; if(same) D.width = w; paint(); };   // its ends dragged on the map
+      }
+      paint();
+    }
+    // a new width about the opening's middle along its own line, kept inside the wall it lies on (plan units)
+    function opSetWidth(o, w){
+      const p = plan(), L = opAB(o); if(!p || !L) return;
+      const {A, B} = L, len = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / len, uy = (B.y - A.y) / len, M = {x: (A.x + B.x) / 2, y: (A.y + B.y) / 2};
+      const wl = wallUnder(o), t = Q => (Q.x - M.x) * ux + (Q.y - M.y) * uy, lo = wl ? Math.min(t(wl.A), t(wl.B)) : -Infinity, hi = wl ? Math.max(t(wl.A), t(wl.B)) : Infinity;
+      w = Math.max(4, Math.min(w, hi - lo));
+      const c = Math.max(lo + w / 2, Math.min(0, hi - w / 2)), at = k => [+((M.x + ux * k) / p.w).toFixed(6), +((M.y + uy * k) / p.h).toFixed(6)];
+      o.a = at(c - w / 2); o.b = at(c + w / 2);
     }
     function startEdit(z, isNew){
       S.edit = {z, poly: z.poly.map(p => ({x: p.x, y: p.y})), walls: z.walls && z.walls.length === z.poly.length ? z.walls.slice() : null, hist: [], redo: [], sel: -1, msg: '', isNew: !!isNew};

@@ -168,6 +168,7 @@ const Home = {
   ago: sec => agoText(sec),                // how long ago, from an age in seconds: "5 min ago", "3 h ago", "4 days ago"
   toast: text => stToast(text),            // a short note at the bottom ("Saved")
   askText: (msg, initial, ph) => askText(msg, initial, ph),   // a text question as a small window; null when cancelled
+  askUnsaved: () => askUnsaved(),          // the house's question before unsaved edits go: 'save', 'drop' (Don't save) or 'cancel'
   icon: (name, size) => icon(name, size),  // an SVG icon by name: pen, trash, play, switch, sensor, button, climate, tv, lock, person, camera, ir
   devIcon: d => devIcon(d),                // the kind icon of a device
   // the one look of every edit and delete control: a pen or a trash icon, its title as the tooltip

@@ -40,7 +40,10 @@ of map.json.
 DOORS and WINDOWS: "Opening" in the map bar is a tool: a stroke drawn with the mouse or a finger near a wall (a zone edge marked as a wall,
 or a free wall; both ends within 30 screen pixels of it) lands on that wall, and its sheet asks Window or Door; a door opens Sliding, To the
 left or To the right, and "The other way" puts its leaf on the other side of the wall; a tap on a door or a window (in this tool or in Walls)
-opens the same sheet (change, flip, remove). A stroke away from walls says so in the bar; two fingers still pinch. A window is drawn as a
+opens the same sheet for it: kind, how it opens, side and Width (plan units, about its middle, never past its wall) are edited in place.
+The sheet's head is its name (Door, Window) with three icon buttons beside it, as in every window of the house: Apply (on only with
+changes; the sheet stays), Remove, Exit (changes not applied: the house's Save / Don't save / Cancel; Esc and a tap on the plan ask the
+same). Nothing changes on the map before Apply; a new one is kept at its first Apply. A stroke away from walls says so in the bar; two fingers still pinch. A window is drawn as a
 gap with a thin double line, a swing door as its leaf and a quarter circle, a sliding door as a leaf beside the gap with an arrow. They are
 `openings` ([{id, a, b: its ends on the wall's line, 0..1 of the frame; kind door|window; open left|right|slide; side}]) of map.json: "left"
 hangs the door at a, the end that lies left of (or above) b. An opening keeps its place whatever happens to the zones (an import renumbers
