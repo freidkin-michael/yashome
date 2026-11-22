@@ -14,8 +14,8 @@ android {
         applicationId = (project.findProperty("yashAppId") as String?) ?: "com.yash.home"
         minSdk = 26
         targetSdk = 34
-        versionCode = 82
-        versionName = "0.48.0"
+        versionCode = 83
+        versionName = "0.49.0"
     }
     androidResources { generateLocaleConfig = false }
 
@@ -53,6 +53,7 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     implementation(platform("com.google.firebase:firebase-bom:33.1.2"))
     implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.firebase:firebase-auth")

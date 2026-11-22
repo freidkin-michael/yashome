@@ -123,6 +123,10 @@ object HomeApi {
     fun me(ctx: Context): JSONObject? = try { JSONObject(call(req(ctx, "/api/family/me").build())) }
         catch (e: ApiError) { if (e.code == 404) null else throw e }
 
+    /** The house's problems (an administrator's phone only, else 403): {count, problems: [...], focus}; key = a notice's key. */
+    fun problems(ctx: Context, key: String) =
+        JSONObject(call(req(ctx, "/api/family/me/problems" + if (key.isEmpty()) "" else "?key=" + enc(key)).build()))
+
     fun putScreen(ctx: Context, items: JSONArray) {
         val body = JSONObject().put("items", items).toString().toRequestBody("application/json".toMediaType())
         call(req(ctx, "/api/family/me/screen").put(body).build())

@@ -90,6 +90,11 @@
                   android:launchMode="singleTop"
                   android:excludeFromRecents="true"
                   android:taskAffinity="" />
+        <!-- The house's problems (administrators): a notice's tap opens here at its problem (Notice.kt) -->
+        <activity android:name=".ProblemsActivity"
+                  android:exported="false"
+                  android:launchMode="singleTop"
+                  android:label="@string/problems_title" />
         <activity android:name=".AskActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".DeviceWidgetConfig" android:exported="true" android:theme="@style/Theme.Yash">
             <intent-filter>

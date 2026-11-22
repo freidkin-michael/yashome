@@ -12,4 +12,10 @@
     <color name="launcher_bg">#177A75</color>
     <color name="rm_key">#E2EBEB</color>
     <color name="ac_off_fill">#B5453F</color>
+    <!-- a problem's level: red, orange, yellow, grey; solved green -->
+    <color name="problem_alert">#C62828</color>
+    <color name="problem_retry">#EF6C00</color>
+    <color name="problem_warn">#F9A825</color>
+    <color name="problem_info">#90A4AE</color>
+    <color name="problem_ok">#2E7D32</color>
 </resources>

@@ -273,4 +273,15 @@
     <string name="film_prev">Предыдущая серия</string>
     <string name="film_next_season">Сезон \u23ED</string>
     <string name="film_ep_now">Сезон %1$d, серия %2$d</string>
+    <string name="problems_title">Проблемы</string>
+    <string name="problems_none">В доме нет проблем</string>
+    <string name="problems_resolved">Решено</string>
+    <string name="problems_gone">Уже не открыта</string>
+    <string name="problems_since">с %1$s</string>
+    <string name="problems_until">решено %1$s</string>
+    <string name="problems_hint">Что сделать</string>
+    <string name="problems_device">Карточка устройства</string>
+    <string name="problems_no_device">Этого устройства нет на экране телефона</string>
+    <string name="problems_count">Проблемы: %1$d</string>
+    <string name="problems_admins">Проблемы дома видит только телефон администратора</string>
 </resources>

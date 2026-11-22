@@ -50,5 +50,5 @@ PLUGIN = {"name": "Family phones", "version": "2.3.0", "icon": "people",
 # The rest of this plug-in is split for reading into parts/NN_<name>.py: core.run_parts runs them here, in PARTS
 # order, in this one namespace (as app.py runs core/*.py), so they share every name and the routes keep their order.
 # A part is not a module; tools/plugin_source.py joins them for lint. Tracebacks name the part file and its own line.
-PARTS = ('00_base', '01_members', '02_ring', '03_apk_build', '04_rights', '05_screen', '06_logs', '07_widget_loop', '08_apk_update', '09_home_net', '10_presence', '11_beacons', '12_prefs')
+PARTS = ('00_base', '01_members', '02_ring', '03_apk_build', '04_rights', '05_screen', '06_logs', '07_widget_loop', '08_apk_update', '09_home_net', '10_presence', '11_beacons', '12_prefs', '13_problems')
 core.run_parts(globals(), __file__, PARTS)

@@ -38,6 +38,10 @@ private const val KEEP_COLOUR = "keep-colour"
  *  Rooms (a grid of rooms, a room's tiles), Security, All (search) - each a grid of compact tiles; a tile's whole card opens on tap.
  *  Live from /ws, control via REST; the cloud /state box only while the house cannot be reached. The screen is set in the dashboard. */
 class DashboardActivity : AppCompatActivity() {
+    companion object {
+        const val EXTRA_DEVICE = "device"              // a device's whole card opens once the screen is in (from a problem)
+    }
+
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private lateinit var statusView: TextView
@@ -59,6 +63,9 @@ class DashboardActivity : AppCompatActivity() {
     private var binders = tileBinders                             // where the item views being drawn register
     private val touchedAt = mutableMapOf<String, Long>()
     private var query = ""
+    private var admin = false                                     // the house says so (/api/family/me): the problems icon
+    private var problemCount = 0
+    private var wantDevice: String? = null                        // EXTRA_DEVICE not opened yet
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,6 +92,7 @@ class DashboardActivity : AppCompatActivity() {
         val prefs = getPreferences(MODE_PRIVATE)
         section = savedInstanceState?.getString("section") ?: prefs.getString("section", "my")!!
         room = savedInstanceState?.getString("room") ?: prefs.getString("room", null)
+        if (savedInstanceState == null) wantDevice = intent.getStringExtra(EXTRA_DEVICE)
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
@@ -118,6 +126,9 @@ class DashboardActivity : AppCompatActivity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(0, 7, 0, getString(R.string.problems_count, problemCount)).apply {
+            icon = Header.problemsIcon(this@DashboardActivity, problemCount); isVisible = admin; setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        }
         menu.add(0, 5, 0, R.string.ask_title).setIcon(android.R.drawable.ic_btn_speak_now).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 4, 0, R.string.mouse_title).setIcon(R.drawable.ic_mouse).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 6, 0, R.string.media_title).setIcon(R.drawable.tm_playpause).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)   // beside Touchmouse, never in the menu
@@ -130,6 +141,7 @@ class DashboardActivity : AppCompatActivity() {
         4 -> { startActivity(Intent(this, MouseActivity::class.java)); true }
         6 -> { startActivity(Intent(this, MediaActivity::class.java)); true }
         5 -> { startActivity(Intent(this, AskActivity::class.java)); true }
+        7 -> { startActivity(Intent(this, ProblemsActivity::class.java)); true }
         else -> super.onOptionsItemSelected(item)
     }
 
@@ -146,9 +158,13 @@ class DashboardActivity : AppCompatActivity() {
                 val scr = HomeApi.ui(this, lang())
                 val me = try { HomeApi.me(this) } catch (_: Exception) { null }
                 PhonePrefs.fromMe(this, me)                                  // the app's settings from the dashboard; a log it asked for
+                val isAdmin = me?.optBoolean("admin") == true
+                val count = try { if (isAdmin) HomeApi.problems(this, "").optInt("count") else 0 } catch (_: Exception) { 0 }
                 main.post {
                     screen = scr
                     render()
+                    if (isAdmin != admin || count != problemCount) { admin = isAdmin; problemCount = count; invalidateOptionsMenu() }
+                    wantDevice?.let { openDevice(it) }
                     connectLive()
                     askBeacons()
                 }
@@ -275,6 +291,14 @@ class DashboardActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(Header.EXTRA_HOME, false) && ::scroll.isInitialized) home()
+        intent.getStringExtra(EXTRA_DEVICE)?.let { wantDevice = it; if (screen.has("tabs")) openDevice(it) }
+    }
+
+    /** A device's whole card (a problem's button): the first tile of it on this phone's screen; none - a word why not. */
+    private fun openDevice(dev: String) {
+        wantDevice = null
+        val c = tabList().asSequence().flatMap { cardsOf(it).asSequence() }.firstOrNull { it.optString("id") == dev }
+        if (c != null) openCard(c) else Toast.makeText(this, R.string.problems_no_device, Toast.LENGTH_LONG).show()
     }
 
     private fun openRoom(id: String?) { room = id; getPreferences(MODE_PRIVATE).edit().putString("room", room).apply(); render() }

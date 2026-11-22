@@ -232,7 +232,16 @@
   "On: every room it may see is a tab in the app. Off: only the ticked rooms.": "Вкл: каждая доступная комната — вкладка в приложении. Выкл: только отмеченные.",
   "Screen of a phone": "Экран телефона",
   "Not set here: the phone keeps its own.": "Здесь не задано: телефон оставляет своё.",
-  "As set on the phone": "Как задано на телефоне"
+  "As set on the phone": "Как задано на телефоне",
+  "Device offline": "Устройство не на связи",
+  "Radio down": "Радиосеть не работает",
+  "A rule did not hold": "Правило не удержалось",
+  "No report": "Нет данных",
+  "A command did not work": "Команда не сработала",
+  "Leftover data": "Остатки данных",
+  "Presence disagrees": "Присутствие не сходится",
+  "House problem": "Проблема в доме",
+  "administrators' phones only": "только для телефонов администраторов"
  },
  "he": {
   "Family phones": "טלפוני המשפחה",
@@ -467,6 +476,15 @@
   "On: every room it may see is a tab in the app. Off: only the ticked rooms.": "פועל: כל חדר שמותר לו לראות הוא לשונית באפליקציה. כבוי: רק החדרים המסומנים.",
   "Screen of a phone": "מסך של טלפון",
   "Not set here: the phone keeps its own.": "לא נקבע כאן: הטלפון שומר את שלו.",
-  "As set on the phone": "כמו שנקבע בטלפון"
+  "As set on the phone": "כמו שנקבע בטלפון",
+  "Device offline": "מכשיר מנותק",
+  "Radio down": "רשת הרדיו לא פועלת",
+  "A rule did not hold": "כלל לא החזיק",
+  "No report": "אין דיווח",
+  "A command did not work": "פקודה לא עבדה",
+  "Leftover data": "שאריות נתונים",
+  "Presence disagrees": "נוכחות לא תואמת",
+  "House problem": "בעיה בבית",
+  "administrators' phones only": "לטלפונים של מנהלים בלבד"
  }
 }

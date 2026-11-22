@@ -104,6 +104,18 @@ phone is woken by a high-priority, data-less Firebase message. Any other phone n
 notification opens a screen with the code, for how long (1, 2, 8 or 24 hours) and the rights (everything except locks and the
 gate, or look only), and Allow / Deny; the phone answers with its own token (`POST /api/guest/{id}/allow` or `/deny`).
 
+## The house's problems on the phone
+
+An administrator's phone also gets the house's notices (a device offline, a radio down, a rule that did not hold: the watchdog's
+issues, a Zigbee device or bridge, a Thread border router's radio), `{cmd: notice, key, title, text}`. Tapping one opens the app's
+Problems screen at the problem its key names, whether the app is closed, in the background or open; a problem the house no longer
+has open says so. The screen lists the open problems, worst and newest first, then those solved in the last day, each with a
+coloured dot for its level, since when and its room; a problem's card has the house's words, what to do and a button to its
+device's card. Pull down to refresh. The top bar of an administrator's phone has the problems icon, with a red count when any is
+open. The list is `GET /api/family/me/problems[?key=<notice key>]` (this phone's token; any other phone 403) ->
+`{count, problems: [{key, notice, check, level, resolved, since, until, title, name, text, hint, device, room}], focus}`, in the
+house's language; `focus` = `{notice, problem, device, open}` for a key. Without the watchdog plug-in the list is empty.
+
 ## Writing door cards from a phone
 
 An administrator's phone is the antenna for writing an NTAG 424 DNA door card (plugins/sources/nfc/README.md). The write

@@ -850,6 +850,27 @@ async def _loop():
         await asyncio.sleep(LOOP_S)
 
 
+SOLVED_SHOWN_S = 86400         # problems(): a problem solved by itself is listed this long
+
+
+def problems(now: float | None = None) -> dict:
+    """The house's problems for another plug-in (core.use("watchdog"): the family app's list), in English words: the open issues,
+    worst and newest first, and those solved by themselves within SOLVED_SHOWN_S (the newest of a key, none that is open again).
+    Each {key, notice (the key of its owner notice), check, level, since, device ("" none), parts, hint}; a solved one with until."""
+    now = now or time.time()
+    rank = {"alert": 0, "retry": 1, "warn": 2, "info": 3}
+    row = lambda i: {"key": i["key"], "notice": _notice_key(i["key"]), "check": i["check"], "since": i["since"],          # noqa: E731
+                     "device": _device_of(i["subject"]), "parts": [[t, list(a)] for t, a in i["parts"]], "hint": i.get("hint")}
+    with _lock:
+        live = sorted(_issues.values(), key=lambda i: (rank.get(i["level"], 4), -i["since"]))
+        shown, solved = {i["key"] for i in live}, []
+        for r in _resolved:                                                     # newest first
+            if r["key"] not in shown and now - r["until"] <= SOLVED_SHOWN_S:
+                shown.add(r["key"])
+                solved.append({**row(r), "until": r["until"]})
+        return {"open": [{**row(i), "level": i["level"]} for i in live], "resolved": solved}
+
+
 @core.app.get("/api/watchdog")
 def api_watchdog(request: Request):
     core.house_token_only(request)

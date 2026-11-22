@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hebrew: the house's problems only (the rest of the app falls back to English) -->
+<resources>
+    <string name="problems_title">בעיות</string>
+    <string name="problems_none">אין בעיות בבית</string>
+    <string name="problems_resolved">נפתרה</string>
+    <string name="problems_gone">כבר לא פתוחה</string>
+    <string name="problems_since">מאז %1$s</string>
+    <string name="problems_until">נפתרה %1$s</string>
+    <string name="problems_hint">מה לעשות</string>
+    <string name="problems_device">כרטיס המכשיר</string>
+    <string name="problems_no_device">המכשיר הזה לא מופיע במסך של הטלפון</string>
+    <string name="problems_count">בעיות: %1$d</string>
+    <string name="problems_admins">רק הטלפון של מנהל רואה את הבעיות של הבית</string>
+</resources>

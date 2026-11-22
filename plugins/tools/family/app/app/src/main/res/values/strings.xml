@@ -272,4 +272,15 @@
     <string name="film_prev">Previous episode</string>
     <string name="film_next_season">Season \u23ED</string>
     <string name="film_ep_now">Season %1$d, episode %2$d</string>
+    <string name="problems_title">Problems</string>
+    <string name="problems_none">No problems in the house</string>
+    <string name="problems_resolved">Solved</string>
+    <string name="problems_gone">No longer open</string>
+    <string name="problems_since">since %1$s</string>
+    <string name="problems_until">solved %1$s</string>
+    <string name="problems_hint">What to do</string>
+    <string name="problems_device">Device card</string>
+    <string name="problems_no_device">This device is not on this phone\'s screen</string>
+    <string name="problems_count">Problems: %1$d</string>
+    <string name="problems_admins">Only an administrator\'s phone sees the house\'s problems</string>
 </resources>

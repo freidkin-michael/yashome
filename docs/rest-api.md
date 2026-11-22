@@ -243,3 +243,6 @@ describes them.
 `PUT /api/panels/{name}/beacon` `{on}` is a panel's "Send the house's beacon" (400 for a board without Bluetooth);
 `GET /api/panels` shows it as `beacon: {able, on, minor, state, mac}`, and `GET /api/family/beacon` lists the panels
 that send it from a room (`panels: [{panel, room, major, minor, mac}]`); both READMEs describe them.
+`GET /api/family/me/problems[?key=<notice key>]` is the house's problems for an administrator's phone (its own token; any other
+caller 403): `{count, problems: [{key, notice, check, level, resolved, since, until, title, name, text, hint, device, room}], focus}`,
+the watchdog's open issues and those solved in the last day, in the house's language; the family README describes it.
