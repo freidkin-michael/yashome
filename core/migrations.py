@@ -204,7 +204,7 @@ _store("tab_order", "_tab_order", {}, migrate=_migrate_tab_order,
        refs=lambda v: [("tab-order", d, tab) for tab, order in v.items() for d in order])
 
 
-# Per-tab/room tile sizes: {scope: {device_id: {"w": cols, "h": min px, "col": pinned, "hn": min px on a narrow screen}}}.
+# Per-tab/room tile sizes: {scope: {device_id: {"w": cols, "h": min px, "col": pinned, "hn": min px, "cn": pinned on a narrow screen}}}.
 # scope = tab id ("switch") or "room:<rid>"; missing entry = auto size.
 _tile_sizes: dict = {}
 _tile_sizes_lock = _settings_lock         # one re-entrant config lock

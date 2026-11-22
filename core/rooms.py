@@ -481,6 +481,7 @@ def _rooms_edit(fn):
                 _serves.pop(d)                         # a deleted room: its devices serve where they stand again
             _tile_sizes.pop(f"room:{rid}", None)
             _tab_order.pop(f"room:{rid}", None)
+            _tab_order.pop(f"room:{rid}@narrow", None)      # a narrow screen's own order
             _room_sensors.pop(rid, None)
         _save_settings()
         return copy.deepcopy(work)
@@ -620,6 +621,7 @@ def delete_room(rid: str):
             _serves.pop(d)
         _tile_sizes.pop(f"room:{rid}", None)
         _tab_order.pop(f"room:{rid}", None)
+        _tab_order.pop(f"room:{rid}@narrow", None)          # a narrow screen's own order
         _room_sensors.pop(rid, None)
         _save_settings()
     return {"ok": True, "removed": removed}
@@ -652,6 +654,7 @@ class TileSizeBody(Body):
     h: int = 0
     col: int = -1
     hn: Optional[int] = None      # the min height on a narrow screen (<= 640 px); absent = kept as stored
+    cn: Optional[int] = None      # the pinned column on a narrow screen; absent = kept as stored
 
 
 @app.get("/api/tile_sizes")
@@ -662,7 +665,8 @@ def get_tile_sizes():
 
 @app.put("/api/tile_sizes/{scope}")
 def put_tile_size(scope: str, body: TileSizeBody):
-    """w = columns, h = min-height px, col = pinned column, hn = min-height px on a narrow screen; all 0 (col -1) = auto."""
+    """w = columns, h = min-height px, col = pinned column, hn / cn = min-height px / pinned column on a narrow screen;
+    all 0 (col, cn -1) = auto."""
     if body.device not in DEVICES:
         raise HTTPException(404, "unknown device")
     w = max(0, min(int(body.w), 8))
@@ -672,12 +676,14 @@ def put_tile_size(scope: str, body: TileSizeBody):
         sizes = _tile_sizes.setdefault(scope, {})
         hn = (max(0, min(int(body.hn), 2000)) if body.hn is not None
               else int((sizes.get(body.device) or {}).get("hn") or 0))
-        if not w and not h and not hn and col < 0:
+        cn = (max(-1, min(int(body.cn), 32)) if body.cn is not None
+              else int((sizes.get(body.device) or {}).get("cn", -1)))
+        if not w and not h and not hn and col < 0 and cn < 0:
             sizes.pop(body.device, None)
             if not sizes:
                 _tile_sizes.pop(scope, None)
         else:
-            sizes[body.device] = {"w": w, "h": h, "col": col, **({"hn": hn} if hn else {})}
+            sizes[body.device] = {"w": w, "h": h, "col": col, **({"hn": hn} if hn else {}), **({"cn": cn} if cn >= 0 else {})}
         _save_settings()
     return {"ok": True, "scope": scope, "device": body.device,
-            "w": w, "h": h, "col": col, "hn": hn}
+            "w": w, "h": h, "col": col, "hn": hn, "cn": cn}

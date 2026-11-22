@@ -599,3 +599,14 @@ class TileSizes(unittest.TestCase):
         self.assertEqual(self.stored()["hn"], 2000)
         self.put(w=0, h=0, col=-1, hn=0)
         self.assertNotIn("t", app._tile_sizes)
+
+    def test_wide_and_narrow_pinned_columns_are_independent(self):
+        self.put(w=1, col=4)
+        self.put(w=1, col=4, cn=0)
+        self.assertEqual(self.stored(), {"w": 1, "h": 0, "col": 4, "cn": 0})
+        r = self.put(w=1, col=2)                                      # a wide drop: the narrow pin stays
+        self.assertEqual((self.stored(), r["cn"]), ({"w": 1, "h": 0, "col": 2, "cn": 0}, 0))
+        self.put(w=0, col=-1)                                         # the wide reset: only cn is left, the entry stays
+        self.assertEqual(self.stored(), {"w": 0, "h": 0, "col": -1, "cn": 0})
+        self.put(w=0, col=-1, cn=-1)                                  # the narrow reset: nothing left
+        self.assertNotIn("t", app._tile_sizes)

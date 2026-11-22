@@ -13,7 +13,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 DEVS = ["relay_1", "lamp_1", "sweep_ac", "relay_2"]                   # A (tall), B (tall), wide, small; sensor_1 (small) is the one moved
-SIZES = {"relay_1": {"h": 220, "hn": 220, "col": 0}, "lamp_1": {"h": 220, "hn": 220, "col": 0}, "sweep_ac": {"w": 2}}
+SIZES = {"relay_1": {"h": 220, "hn": 220, "col": 0, "cn": 0}, "lamp_1": {"h": 220, "hn": 220, "col": 0, "cn": 0}, "sweep_ac": {"w": 2}}
 CASES = [(w, served) for w in (1280, 390) for served in (False, True)]
 POS = """JSON.stringify((() => { const g = document.querySelector('#app .grid.packed'); if(!g) return {};
   const gr = g.getBoundingClientRect(), out = {};

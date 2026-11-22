@@ -229,6 +229,9 @@
     color:var(--dim);font-size:12px;background:var(--card2);
     border:1px solid var(--line);border-radius:8px 0 8px 0;touch-action:none}
   .card .resizer:hover{color:var(--on);border-color:var(--on)}
+  [dir=rtl] .card .resizer{cursor:nesw-resize;border-radius:0 8px 0 8px}   /* bottom-left right to left: mirrored */
+  .card.offline .resizer{pointer-events:auto}   /* an offline device's tile is sized like any other */
+  [dir=rtl] .card .resizer svg{transform:scaleX(-1)}
   /* ghost of the future size while resizing: the grid is left alone until release */
   .rzghost{position:fixed;z-index:50;border:2px dashed var(--on);pointer-events:none;
     border-radius:var(--radius);background:rgba(240,180,41,.07);color:var(--on);

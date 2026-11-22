@@ -121,12 +121,13 @@ PUT    /api/rooms/{id}/sensors                  {kind: temperature|humidity, sou
 GET    /api/rooms/{id}/refs                     -> {named_by: [{kind: rule|panel|satellite, name}]}: what still names it, asked before a delete; changes nothing
 DELETE /api/rooms/{id}                          -> {ok, removed, named_by}: the room and its outline on the map; its tile sizes and tab order go with it
 GET    /api/tab_order
-POST   /api/tab_order/{tab}                     {order: [device ids]} -> {ok, tab, count}
+POST   /api/tab_order/{tab}                     {order: [device ids]} -> {ok, tab, count}; a narrow screen (<= 640 px)
+                                                keeps its own under {tab}@narrow (till then it draws {tab})
 GET    /api/tile_sizes
-PUT    /api/tile_sizes/{scope}                  {device, w?, h?, col?, hn?} -> {ok, scope, device, w, h, col, hn}: w columns
+PUT    /api/tile_sizes/{scope}                  {device, w?, h?, col?, hn?, cn?} -> {ok, scope, device, w, h, col, hn, cn}: w columns
                                                 (0-8), h min height px (0-2000), col pinned column (-1-32), hn min height
-                                                px on a narrow screen (<= 640 px; absent = kept as stored), clamped;
-                                                all 0 and col -1 = auto, the entry is dropped
+                                                px and cn pinned column on a narrow screen (<= 640 px; absent = kept as
+                                                stored; no cn = auto there), clamped; all 0 and col, cn -1 = auto, the entry is dropped
 GET    /api/house                               -> {lang, langs, backup_at?, demo_host?, rule_end_delay_s?}: the house language (Settings -> House language) and the ones there are
                                                 (English + every dictionary of i18n.json)
 PUT    /api/house                               {lang?, backup_at?, demo_host?, rule_end_delay_s?} -> the same as GET: the house token only; /i18n.js leads with it.

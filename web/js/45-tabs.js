@@ -42,7 +42,7 @@ let ROOM_ZONED = [];   // rooms that are zones of the map: hidden from the tabs 
 let ROOM_LOCKED = [];  // devices whose room comes from the map (read-only in the device window)
 let ROOMS = [];       // [{id, name, devices:[ids]}] -- living zones, tabs after TABS
 let TAB_ORDER = {};   // {tabId:[device ids]} -- manual tile order on a tab
-let TILE_SIZES = {};  // {scope:{dev:{w,h,col,hn}}} -- resized tiles; scope = tab/room:<id>; hn = the height on a narrow screen
+let TILE_SIZES = {};  // {scope:{dev:{w,h,col,hn,cn}}} -- resized tiles; scope = tab/room:<id>; hn, cn = the height, the pinned column on a narrow screen
 const NARROW = window.matchMedia ? matchMedia('(max-width:640px)') : {matches: false};
 
 
@@ -61,8 +61,11 @@ function devsForTab(tabId){
 }
 
 // Manual tab order: the listed ones first, the rest after them as they were
+// a narrow screen (NARROW) keeps its own order under tabId + '@narrow'; till it has one, it draws the wide one
+function orderKey(tabId, narrow){ return narrow ? tabId + '@narrow' : tabId; }
 function applyTabOrder(tabId, devs){
-  const ord = TAB_ORDER[tabId];
+  const own = TAB_ORDER[orderKey(tabId, NARROW.matches)];
+  const ord = Array.isArray(own) && own.length ? own : TAB_ORDER[tabId];
   if(!Array.isArray(ord) || !ord.length) return devs;
   const pos = new Map(ord.map((id, i) => [id, i]));
   return devs.slice().sort((a, b) =>
@@ -186,6 +189,7 @@ function render(){
     const n = document.getElementById(fid);
     if(n && n !== document.activeElement && n.tabIndex >= 0) n.focus({preventScroll: true});
   }
+  reloadHeld();                                   // a reload of the lists held by Order mode: now, after Done
 }
 let SEARCH_Q = '', _tabBeforeSearch = null;
 function renderSearch(app){

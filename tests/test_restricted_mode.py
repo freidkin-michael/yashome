@@ -248,7 +248,7 @@ console.log(JSON.stringify(localizeDevices(once)[0]));"""
         rename = modal[modal.index("async function renameChannel"):modal.index("async function renameDevice")]
         boot = (root / "web" / "js" / "90-boot.js").read_text(encoding="utf-8")
         reload = boot[boot.index("let _lastSoftReload"):boot.index("document.addEventListener('visibilitychange'")]
-        reload += "\nlet devicesGen=0,_initDone=true,RULES,activeTab='room:x',openModalId='x';const ST={},RULE_WATCH=new Set(),HomePlugins={reload(){}},"
+        reload += "\nlet devicesGen=0,_initDone=true,gridEditMode=false,resizing=false,RULES,activeTab='room:x',openModalId='x';const ST={},RULE_WATCH=new Set(),HomePlugins={reload(){}},"
         reload += "loadFavorites=async()=>{},allTabs=()=>[],CSS={escape:s=>s},document={querySelector:()=>null};let DEVICES=[],BY_ID={};\n"
         src = head + (root / "i18n.js").read_text(encoding="utf-8") + "\n" + rename + "\n" + reload + tail
         return json.loads(subprocess.run([NODE, "-"], input=src, capture_output=True, text=True, check=True, timeout=20).stdout)

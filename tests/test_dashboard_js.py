@@ -24,7 +24,7 @@ const BY_ID = {dim1: {controls: [{code: 'power', kind: 'switch', confirm: true},
 const HomePlugins = {holdMs: () => 0};
 const i18n = s => s, showName = s => s;
 let onCards = () => {};
-function expireWaitLater(){} function updateCards(){ onCards(); } function packGrids(){} function notifyFail(m){ fails.push(m); }
+function expireWaitLater(){} function updateCards(){ onCards(); } function packGrids(){} function reloadHeld(){} function notifyFail(m){ fails.push(m); }
 async function api(path, opts){
   const b = JSON.parse(opts.body); sent.push([b.code, b.value]);
   if (FAIL) throw new Error('409 the device is offline');

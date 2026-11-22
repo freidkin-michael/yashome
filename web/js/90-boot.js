@@ -25,9 +25,11 @@ init().catch(e=>{
 // (new favorite, freshly paired device), the running tab never re-fetches the
 // list. Re-pull it whenever the app regains visibility or focus, throttled so a
 // visibility+focus burst doesn't double-fetch, and skip re-render mid-modal.
-let _lastSoftReload = 0;
+let _lastSoftReload = 0, _reloadHeld = false;
 async function softReload(){
   if (!_initDone) return;   // init still retrying: its own load shows the stored tab
+  // Order mode or a drag: a redraw now would take the tile out of the hand; held till Done (reloadHeld)
+  if (gridEditMode || resizing) { _reloadHeld = true; return; }
   const now = Date.now();
   if (now - _lastSoftReload < 3000) return;
   _lastSoftReload = now;
@@ -51,6 +53,11 @@ async function softReload(){
       else { renderTabs(); render(); }
     }
   } catch(e){ /* offline / transient -- WS reconnect recovers live state */ }
+}
+function reloadHeld(){
+  if (!_reloadHeld || gridEditMode || resizing) return;
+  _reloadHeld = false; _lastSoftReload = 0;
+  softReload();
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') softReload();
