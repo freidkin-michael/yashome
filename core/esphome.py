@@ -526,22 +526,29 @@ def esphome_remove(body: MqttDeviceRemove):
     """Drop a generic-MQTT device from the registry. Add-without-remove would be a
     trap: a node onboarded with the wrong category or name could not be undone
     from the UI, only by hand-editing mqtt_devices.json."""
-    dev = DEVICES.get(body.id)
+    _mqtt_device_remove(body.id)
+    return {"ok": True, "id": body.id}
+
+
+def _mqtt_device_remove(dev_id: str) -> dict:
+    """A generic-MQTT device out of the registry and the house (DEVICE_REMOVED runs); the route above and the plug-ins
+    (pair: a board's older card merged into its new one) call it."""
+    dev = DEVICES.get(dev_id)
     if not dev or dev.get("transport") != "mqtt":
-        raise HTTPException(404, f"no generic-MQTT device '{body.id}'")
+        raise HTTPException(404, f"no generic-MQTT device '{dev_id}'")
     with _mqtt_devices_lock:
         cur = _mqtt_devices_read()
-        kept = [e for e in cur if not (isinstance(e, dict) and e.get("id") == body.id)]
+        kept = [e for e in cur if not (isinstance(e, dict) and e.get("id") == dev_id)]
         if len(kept) == len(cur):
-            raise HTTPException(409, f"'{body.id}' is not in mqtt_devices.json")
+            raise HTTPException(409, f"'{dev_id}' is not in mqtt_devices.json")
         _atomic_json_dump(MQTT_DEVICES_PATH, kept, ensure_ascii=False, indent=2)
-    DEVICES.pop(body.id, None)
-    BY_ID_NAME.pop(body.id, None)
+    DEVICES.pop(dev_id, None)
+    BY_ID_NAME.pop(dev_id, None)
     _device_removed(dev)
-    _cmd_forget(body.id)
+    _cmd_forget(dev_id)
     with _cache_lock:
-        _status_cache.pop(body.id, None)
+        _status_cache.pop(dev_id, None)
     # stale topics stay subscribed until the next reconnect; they simply stop
     # resolving in _MQTT_TOPIC_IDX, so nothing is routed to the dead device
     _mqtt_resubscribe_generic()
-    return {"ok": True, "id": body.id}
+    return dev

@@ -20,6 +20,7 @@ PLUGIN = {"name": "Device pairing", "version": "0.1.0", "icon": "link",
                           "when it is paired.")}
 
 NODE_RE = re.compile(r"[a-z][a-z0-9_-]{0,27}")          # "dev-" + node must fit the 32 characters of a broker user
+HW_RE = re.compile(r"-([0-9a-f]{6})$")                  # a yashGen node name ends with its chip's MAC tail: the board
 ACCOUNTS = core.plugin_state_file("pair", "mqtt_accounts.json")      # {user, password, topics, read}: what mkpasswd writes at a start
 MOVED = core.plugin_state_file("pair", "moved.json")                 # node -> when the person said it moved to another house
 PAIRINGS = core.plugin_state_file("pair", "pairings.json")           # node -> {user, ota_password, house_id, state, made}
@@ -313,7 +314,9 @@ def revoke(node: str, unpair: bool = True) -> bool:
 
 
 def on_removed(dev: dict) -> None:
-    """A generic-MQTT device was removed from the house: a paired one is revoked."""
+    """A generic-MQTT device was removed from the house: a paired one is revoked (one_card revokes a merged one itself)."""
+    if dev.get("id") in _merging:
+        return
     pairs = _load(PAIRINGS) or {}
     nodes = [dev.get("esphome_node")] + [t.split("/", 1)[0] for c in dev.get("controls", []) for t in (c.get("state_topic"),) if isinstance(t, str) and "/" in t]
     for node in dict.fromkeys(n for n in nodes if n):
@@ -632,6 +635,71 @@ def card_from_description(node: str, rec: dict) -> dict:
     return card
 
 
+def board_of(node) -> str:
+    """The board a node name stands for: its chip's MAC tail (yashGen names end with it), '' when the name has none."""
+    m = HW_RE.search(str(node or ""))
+    return m.group(1) if m else ""
+
+
+_merging: set = set()                  # old cards being merged into a board's new one: not "removed" for on_removed's bookkeeping
+
+
+def one_card(node: str) -> list:
+    """One board = one card: every other card of the same board (an older firmware's name: made by pairing, or kept as
+    the leftovers of a removed card - Settings -> All devices -> Forgotten) moves into this node's card - its name, room,
+    rules, favourites and history (migrate_device_key) - and an older live card goes (its old account with it).
+    -> [old ids moved]."""
+    hw = board_of(node)
+    if not hw or node not in core.DEVICES:
+        return []
+    live = [d["id"] for d in list(core.DEVICES.values())
+            if d.get("id") != node and d.get("transport") == "mqtt" and d.get("made_by") == "pair"
+            and board_of(d.get("esphome_node") or d.get("id")) == hw]
+    left = [x["id"] for x in core.forgotten() if x["id"] != node and board_of(x["id"]) == hw and not x.get("plugin_off")]
+    moved = []
+    for old in dict.fromkeys(live + left):
+        touched = core.migrate_device_key(old, node)
+        if old in core.DEVICES:
+            _merging.add(old)
+            try:
+                core.mqtt_device_remove(old)
+            except HTTPException as e:
+                core.log.warning(f"[pair] {old}: its card stays: {e.detail}")
+            finally:
+                _merging.discard(old)
+            revoke(old)                                      # the old firmware's account: that firmware is gone
+        core.log.info(f"[pair] one board, one card: {old} -> {node} ({touched})")
+        moved.append(old)
+    return moved
+
+
+def twins() -> dict:
+    """{board: [card ids]} of the boards that have more than one card now (the cards made by pairing)."""
+    out: dict = {}
+    for d in list(core.DEVICES.values()):
+        hw = board_of(d.get("esphome_node") or d.get("id")) if d.get("transport") == "mqtt" and d.get("made_by") == "pair" else ""
+        if hw:
+            out.setdefault(hw, []).append(d["id"])
+    return {k: sorted(v) for k, v in out.items() if len(v) > 1}
+
+
+def _newest(ids: list) -> str:
+    """Of a board's cards, the one paired last (the firmware on the board now)."""
+    pairs = _load(PAIRINGS) or {}
+    return max(ids, key=lambda i: (float((pairs.get(i) or {}).get("paired") or (pairs.get(i) or {}).get("made") or 0), i))
+
+
+@core.app.post("/api/pair/twins")
+def pair_twins(request: Request, dry: bool = False):
+    """The boards with more than one card: each one's older cards move into the one paired last (dry: only the list)."""
+    core.house_token_only(request)
+    plan = {hw: {"into": _newest(ids), "from": [i for i in ids if i != _newest(ids)]} for hw, ids in twins().items()}
+    if not dry:
+        for p in plan.values():
+            one_card(p["into"])
+    return {"boards": plan, "done": not dry}
+
+
 def make_card(node: str) -> dict:
     """Make the house's card of a paired device from its description (the person confirms nothing here: it is the device's own list)."""
     rec = _description(node)
@@ -655,6 +723,7 @@ def make_card(node: str) -> dict:
     core.register_mqtt_device(card)
     core.mqtt_resubscribe_generic()
     core.log.info(f"[pair] card {node}: {len(card['controls'])} channels" + (f", not shown yet: {', '.join(skipped)}" if skipped else ""))
+    one_card(node)                                           # the same board under an older name: its card comes here
     return card
 
 

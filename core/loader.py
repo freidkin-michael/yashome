@@ -214,6 +214,7 @@ PLUGIN_API = {
     "mqtt_resubscribe_generic": "_mqtt_resubscribe_generic",
     "mqtt_publish_state": "_mqtt_publish_state",
     "mqtt_devices_upsert": "_mqtt_devices_upsert",
+    "mqtt_device_remove": "_mqtt_device_remove",
     "load_failed": "_load_failed",
     "json_state": "_json_state",
     "find_room": "_find_room",

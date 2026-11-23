@@ -157,7 +157,7 @@ function renderEsphomeList(nodes){
     btn.onclick = async ()=>{
       const id = btn.dataset.id, node = btn.dataset.node, hit0 = nodes.find(x => x.node === node);
       if(!id){ alert(i18n('This device was set up by hand in the house files: whoever looks after the house removes it there.')); return; }
-      if(!confirm(i18n('Remove "{0}" from the dashboard? The device itself is not touched.', hit0 ? hit0.title : id))) return;
+      if(!confirm(i18n('Remove "{0}" from the dashboard? The device itself is not touched.', hit0 ? hit0.title : id) + ' ' + i18n('Its name, room and rules stay under Settings -> All devices -> Forgotten until you forget them there: the same board paired again gets them back.'))) return;
       const face = btn.innerHTML;
       btn.disabled = true; btn.textContent = '\u2026';
       try{

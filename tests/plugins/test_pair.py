@@ -409,3 +409,60 @@ def test_a_deleted_panel_loses_its_account_but_a_device_of_that_name_keeps_its_o
     assert me.revoke_panel("wall") is True
     assert [a["user"] for a in me._load(me.ACCOUNTS)] == ["dev-lamp"]
     assert {"command": "deleteClient", "username": "dev-wall"} in sent[0] and pub == []      # nothing told to a panel that is going
+
+
+def test_one_board_one_card_the_older_card_and_a_removed_ones_leftovers_move_into_the_new_one(monkeypatch, pr):
+    """The same board (its chip's MAC tail ends every yashGen node name) under a new firmware name: the older card - live,
+    or removed and still listed under Forgotten - moves into the new one (name, room, rules: migrate_device_key), the live
+    old card goes with its account; another board is never touched."""
+    sent, _ = pr
+    moved, removed = [], []
+    monkeypatch.setattr(core, "_mqtt_devices_upsert", lambda e: None)
+    monkeypatch.setattr(core, "_register_mqtt_device", lambda e: core.DEVICES.__setitem__(e["id"], {**e, "transport": "mqtt"}))
+    monkeypatch.setattr(core, "_mqtt_resubscribe_generic", lambda *a, **k: None)
+    monkeypatch.setattr(core, "migrate_device_key", lambda old, new: moved.append((old, new)) or {"rules": 1})
+
+    def remove(dev_id):
+        removed.append(dev_id)
+        dev = core.DEVICES.pop(dev_id)
+        me.on_removed(dev)                                   # what DEVICE_REMOVED runs
+        return dev
+    monkeypatch.setattr(core, "_mqtt_device_remove", remove)
+    monkeypatch.setattr(core, "forgotten", lambda: [{"id": "radar-3f2a1c", "plugin_off": False}, {"id": "lamp-777777", "plugin_off": False}])
+    monkeypatch.setattr(me, "_description", lambda node: {"description": DESC})
+    old = {"id": "thread-kitchen-3f2a1c", "esphome_node": "thread-kitchen-3f2a1c", "made_by": "pair", "transport": "mqtt", "controls": []}
+    other = {"id": "air-888888", "esphome_node": "air-888888", "made_by": "pair", "transport": "mqtt", "controls": []}
+    monkeypatch.setitem(core.DEVICES, old["id"], old)
+    monkeypatch.setitem(core.DEVICES, other["id"], other)
+    monkeypatch.delitem(core.DEVICES, "air-3f2a1c", raising=False)
+    me.prepare("thread-kitchen-3f2a1c")
+    me.prepare("air-3f2a1c")
+    assert me.twins() == {}                                  # one card per board so far (the new one is not made yet)
+    me.make_card("air-3f2a1c")
+    assert moved == [("thread-kitchen-3f2a1c", "air-3f2a1c"), ("radar-3f2a1c", "air-3f2a1c")]
+    assert removed == ["thread-kitchen-3f2a1c"] and "air-888888" in core.DEVICES
+    assert "thread-kitchen-3f2a1c" not in (me._load(me.PAIRINGS) or {}) and "air-3f2a1c" in me._load(me.PAIRINGS)
+    assert any({"command": "deleteClient", "username": "dev-thread-kitchen-3f2a1c"} in c for c in sent if isinstance(c, list))
+    core.DEVICES.pop("air-3f2a1c", None)
+    assert me.board_of("thread-kitchen-3f2a1c") == "3f2a1c" and me.board_of("radar-1") == ""
+
+
+def test_the_twins_already_in_the_house_merge_into_the_card_paired_last(monkeypatch, pr):
+    monkeypatch.setattr(core, "migrate_device_key", lambda old, new: {})
+    monkeypatch.setattr(core, "forgotten", lambda: [])
+    gone = []
+    monkeypatch.setattr(core, "_mqtt_device_remove", lambda i: gone.append(i) or core.DEVICES.pop(i))
+    for i in ("thread-kitchen-3f2a1c", "air-3f2a1c"):
+        monkeypatch.setitem(core.DEVICES, i, {"id": i, "esphome_node": i, "made_by": "pair", "transport": "mqtt", "controls": []})
+        me.prepare(i)
+    pairs = me._load(me.PAIRINGS)
+    pairs["thread-kitchen-3f2a1c"]["paired"], pairs["air-3f2a1c"]["paired"] = 100.0, 200.0
+    me._save(me.PAIRINGS, pairs)
+    c = core.app
+    from fastapi.testclient import TestClient
+    t = TestClient(c)
+    h = {"Authorization": "Bearer test-token-not-real"}
+    r = t.post("/api/pair/twins?dry=true", headers=h)
+    assert r.json() == {"boards": {"3f2a1c": {"into": "air-3f2a1c", "from": ["thread-kitchen-3f2a1c"]}}, "done": False} and not gone
+    assert t.post("/api/pair/twins", headers=h).json()["done"] and gone == ["thread-kitchen-3f2a1c"] and me.twins() == {}
+    core.DEVICES.pop("air-3f2a1c", None)

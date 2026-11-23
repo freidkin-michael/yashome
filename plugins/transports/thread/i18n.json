@@ -123,7 +123,8 @@
     "flashing its radio": "прошивается его радио",
     "the radio refused TX power {1} dBm at its start: it runs at its own": "радио при старте не приняло мощность {1} дБм: работает на своей",
     "Set its TX power empty (the radio's own) or to another number": "Оставьте мощность пустой (своя у радио) или задайте другое число",
-    "\"{0}\" is still pairing: its card comes in a moment": "«{0}» ещё подключается: карточка появится через минуту"
+    "\"{0}\" is still pairing: its card comes in a moment": "«{0}» ещё подключается: карточка появится через минуту",
+    "The house pairs it…": "Дом привязывает его…"
   },
   "he": {
     "Thread": "Thread",
@@ -249,6 +250,7 @@
     "flashing its radio": "צורב את הרדיו שלו",
     "the radio refused TX power {1} dBm at its start: it runs at its own": "הרדיו דחה עוצמת שידור {1} dBm בהפעלה שלו: הוא רץ בשלו",
     "Set its TX power empty (the radio's own) or to another number": "קבע את עוצמת השידור שלו לריק (של הרדיו עצמו) או למספר אחר",
-    "\"{0}\" is still pairing: its card comes in a moment": "\"{0}\" עדיין בצימוד: הכרטיס שלו יגיע עוד רגע"
+    "\"{0}\" is still pairing: its card comes in a moment": "\"{0}\" עדיין בצימוד: הכרטיס שלו יגיע עוד רגע",
+    "The house pairs it…": "הבית מצמיד אותו…"
   }
 }

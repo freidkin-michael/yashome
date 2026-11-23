@@ -184,7 +184,7 @@ migration waits, or while wiring.json is lost or broken: the plug-in reads its o
 **The rest of the plug-in API** is the list `core.PLUGIN_API`: names a plug-in may use besides the hooks
 and helpers above - device state (`status_copy`, `store_status`, `store_status_exact`, `status_cache`,
 `cache_lock`, `events`, `events_lock`), the device lists (`wait_registry`: every plug-in's list is in; `registry_known`: whether it is, now; `plugins`: the manifests of the loaded plug-ins), the broker (`mqtt_client`, `mqtt_pub`, `mqtt_auth`, `paho`,
-`retained_values`, `retained_topics`, `register_mqtt_device`, `mqtt_devices_upsert`, `mqtt_resubscribe_generic`,
+`retained_values`, `retained_topics`, `register_mqtt_device`, `mqtt_devices_upsert`, `mqtt_device_remove` (a generic-MQTT device out of the registry and the house), `mqtt_resubscribe_generic`,
 `mqtt_publish_state`), settings and rules (`cfg_section`, `save_settings`, `settings_lock`, `settings_bad`,
 `load_failed`, `bindings`, `bindings_lock`, `favorites`, `autos`, `find_room`, `safe_execute_binding`,
 `safe_rule_end` (run the "when it ended" part of the rule that starts on a gesture; `now=True` skips its delay), `rule_for_edge` (the rule a yes/no sensor's present state asks for: a start, or another rule's end, with its delay),

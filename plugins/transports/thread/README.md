@@ -215,7 +215,7 @@ node's OMR address (a node that forgot its network has a new SRP key; its old na
 gets an empty request; a Yash node waiting for the house answers 400 with its name, a silent one is asked again in
 8 s; a name that is not online and not a device the house has (its own kept card does not count) gets the pair request, through `ctl.sh pair <IPv6>` on the main
 router (the form on stdin) to the node's `/yash/pair` (plug-in pair: `pair_with`, `thread_form`; no code, no Wi-Fi: the
-request comes from inside the Thread network). The node keeps its own broker account and OTA password, reboots onto the
+request comes from inside the Thread network). The probes of a round go out at once (6 at a time): an old lease's dead address no longer holds a new node back by its whole timeout; the main router's device list is read fresh each round, so a node the SRP server refuses (paired again: a new SRP key, its old name held by the old one) is found by its OMR address within seconds. While the house pairs a node that joined, the pairing says so. A node paired again shows once in the node list: of two entries under one name, the one the router renewed last. The node keeps its own broker account and OTA password, reboots onto the
 broker, and the pair plug-in makes its card from its description. A node that never answers (an older or a foreign
 firmware) gets no account. The pairing's status lists the nodes paired.
 

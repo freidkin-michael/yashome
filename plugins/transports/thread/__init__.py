@@ -15,6 +15,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import HTTPException, Request
 from pydantic import Field
@@ -76,6 +77,7 @@ PSKD_RE = re.compile(r"^[0-9A-HJ-NPR-Y]{6,32}$")      # Thread PSKd: upper case,
 PUBLIC_PSKD = "YASH4THREAD"
 STALE_S = 900                      # a device the router has not renewed for this long has left the network
 AUTO_PAIR_AFTER_S = 120            # the pair requests go on this long after the pairing window closed (a slow join)
+PROBES = 6                         # pair probes at once: a dead address takes its whole timeout (25 s on the router)
 EUI_RE = re.compile(r"^[0-9a-f]{16}$")
 HEX_RE = re.compile(r"^[0-9a-f]{2,508}$")
 JSONAPI = "application/vnd.api+json"
@@ -745,6 +747,15 @@ def nodes_from(devices_doc, diags_doc, srp=None, brs=None) -> list:
             if child is not None and child is not me:
                 child.update(parent=me["ext"], role=child["role"] or "child")
                 child["lq"] = ch.get("linkQuality") if isinstance(ch.get("linkQuality"), int) else child["lq"]
+    # a node paired again (its button held) rejoins with a new extended address under the same name: the old entry
+    # stays in the router's list until it expires and would show the node twice; the one renewed last is the node
+    newest_of = {}
+    for e, d in devs.items():
+        if d["name"] and not d["border_router"]:
+            k = d["name"].lower()
+            if k not in newest_of or _epoch(stamps.get(e)) > _epoch(stamps.get(newest_of[k])):
+                newest_of[k] = e
+    devs = {e: d for e, d in devs.items() if not d["name"] or d["border_router"] or newest_of.get(d["name"].lower()) == e}
     name = {e: d["name"] or e for e, d in devs.items()}
     out = []
     for e, d in devs.items():
@@ -944,14 +955,22 @@ def _probe(main: dict, addr: str) -> tuple:
     return int(out.get("pair_status") or 0), str((out.get("pair_reply") or {}).get("node") or "").lower()
 
 
-def _candidates() -> dict:
+def _candidates(main: dict | None = None) -> dict:
     """{address: SRP name or ""}: every SRP host of the routers and every node's OMR address from the device collection
-    (a node that forgot its network registers with a new SRP key; its old name stays held by the old one)."""
+    (a node that forgot its network registers with a new SRP key; its old name stays held by the old one, so the SRP
+    server refuses it: then only its OMR address finds it). The main router's own device list is read fresh here: the
+    house's copy is up to a check (CHECK_S) old."""
     out = {a: n for n, a in _srp_hosts().items()}
     with _lock:
         for d in _nodes["list"]:
             if d.get("omr") and not d.get("border_router"):
                 out.setdefault(d["omr"], "")
+    doc = _json(main["slot"], "/api/devices", JSONAPI) if main else None
+    for x in (doc or {}).get("data") or []:
+        a = x.get("attributes") if isinstance(x, dict) else None
+        ip = _ip((a or {}).get("omrIpv6Address")) if isinstance(a, dict) and a.get("role") != "leader" else None
+        if ip:
+            out.setdefault(ip, "")
     return out
 
 
@@ -969,12 +988,14 @@ def _auto_pair(started: float) -> None:
         if p.get("started") != started or time.time() > p.get("until", 0) + AUTO_PAIR_AFTER_S:
             return
         main = _main()
-        for addr, srp_name in (_candidates().items() if main and main["rest"] else []):
-            if addr in tried or (srp_name and core.retained_values([f"{srp_name}/status"], timeout=2.0).get(f"{srp_name}/status") == "online"):
-                continue
-            # an empty request first: a Yash node waiting for the house answers 400 and its name (no record is touched);
-            # nothing answers yet (still joining, an old lease, an older firmware): asked again in the next round
-            st, name = _probe(main, addr)
+        todo = [a for a, srp_name in (_candidates(main).items() if main and main["rest"] else [])
+                if a not in tried and not (srp_name and core.retained_values([f"{srp_name}/status"], timeout=2.0).get(f"{srp_name}/status") == "online")]
+        # an empty request first: a Yash node waiting for the house answers 400 and its name (no record is touched);
+        # nothing answers yet (still joining, an old lease, an older firmware): asked again in the next round. All at
+        # once: one dead address (an old SRP lease) used to hold the new node back by its whole timeout, every round
+        with ThreadPoolExecutor(PROBES) as ex:
+            probes = list(zip(todo, ex.map(lambda a: _probe(main, a), todo)))
+        for addr, (st, name) in probes:
             if st == 0:
                 continue
             if name and pm.NODE_RE.fullmatch(name):
@@ -987,7 +1008,7 @@ def _auto_pair(started: float) -> None:
                 with _lock:
                     if _pair.get("started") == started:
                         _pair.setdefault("paired", []).append(res)
-        time.sleep(8)
+        time.sleep(4)
 
 
 def _pair_view() -> dict:

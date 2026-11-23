@@ -2579,3 +2579,65 @@ def test_install_does_not_pull_an_image_that_is_already_here(tmp_path):
     out = "%s  /app/etc/docker/test/docker_entrypoint.sh\n" % _ENTRY_SHA
     r = _entry_check(tmp_path, 1, out, have=True)       # a pull would fail: it must not be tried
     assert r.returncode == 0 and "accepted" in r.stdout and not (tmp_path / "pulls").exists()
+
+
+def test_a_reflashed_node_refused_by_srp_is_found_on_the_routers_fresh_list_and_dead_addresses_do_not_hold_it(net, monkeypatch):
+    """A node flashed again has a new SRP key: the SRP server refuses its old name (held by the old key), so only its OMR
+    address finds it - read fresh from the main router, not from the house's copy of a minute ago. The probes go out at
+    once: an old lease's dead address no longer holds the new node back by its whole timeout."""
+    import types
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    me.tick()
+    with me._lock:
+        me._nodes["list"] = []                                               # the house's copy: not there yet
+    net.otbrs[1].devices = [_dev("0011223344550007", omr="fd00:db8:1:1::7", role="child")]
+    srp = ["air-old fd00:db8:1:1::5"]                                          # its old name, the old key's address
+    made, probes, live, peak = [], [], [0], [0]
+    lock = me.threading.Lock()
+    real = core._helper
+
+    def helper(method, path, body=None, timeout=15):
+        if path == "/v1/hosts/thread" and body["cmd"] == "status":
+            out = real(method, path, body, timeout)
+            return {**out, "out": {**out["out"], "srp": srp if body["host"] == "192.0.2.10" else []}}
+        if path == "/v1/hosts/thread" and body["cmd"] == "pair" and not body["form"]:
+            with lock:
+                probes.append(body["addr"])
+                live[0] += 1
+                peak[0] = max(peak[0], live[0])
+            real_sleep(0.2)                                                     # a dead address takes its time
+            with lock:
+                live[0] -= 1
+            if body["addr"].endswith("::7"):
+                return {"rc": 0, "out": {"pair_status": 400, "pair_reply": {"node": "air-acba98"}}}
+            return {"rc": 0, "out": {"pair_status": 0}}
+        if path == "/v1/hosts/thread" and body["cmd"] == "pair":
+            return {"rc": 0, "out": {"pair_status": 200, "pair_reply": {"ok": True, "node": "air-acba98", "hash": "0123456789ab"}}}
+        return real(method, path, body, timeout)
+
+    def pair_with(node, deliver, house_id="yashome", reads=(), kind="device", via="wifi"):
+        made.append(node)
+        deliver({"house_id": house_id, "mqtt_user": f"dev-{node}", "mqtt_password": "pw not real", "ota_password": "ota not real"})
+        return {"ok": True, "node": node}
+    pm = types.SimpleNamespace(NODE_RE=re.compile(r"[a-z][a-z0-9_-]{0,27}"), _taken=lambda n: "",
+                               thread_form=lambda rec, host, port: {"mqtt_host": host}, pair_with=pair_with)
+    real_sleep = me.time.sleep
+    monkeypatch.setattr(core, "_helper", helper)
+    monkeypatch.setitem(core.PROVIDED, "pair", pm)
+    monkeypatch.setenv("BIND_ADDRESS", "192.0.2.10")
+    monkeypatch.setattr(core, "_retained_values", lambda topics, timeout=3.0: {})
+    assert net.post("/api/thread/pair", headers=HOUSE, json={}).status_code == 200
+    with me._lock:
+        me._pair["until"] = me.time.time() - me.AUTO_PAIR_AFTER_S + 0.3
+    monkeypatch.setattr(me.time, "sleep", lambda s: None)
+    net.auto_pair(me._pair["started"])
+    assert made == ["air-acba98"] and "fd00:db8:1:1::7" in probes and peak[0] >= 2      # found, and asked beside the dead one
+
+
+def test_a_node_paired_again_shows_once_under_its_name(net):
+    """Its button held, a node rejoins with a new extended address under the same name; the router keeps the old entry
+    until it expires: the list shows the one renewed last."""
+    old = _dev("0011223344550008", omr="fd00:db8:1:1::8", hostname="air-acba98", updated="2026-11-23T16:38:00+00:00")
+    new = _dev("0011223344550009", omr="fd00:db8:1:1::9", hostname="air-acba98", updated="2026-11-23T16:48:06+00:00")
+    out = me.nodes_from({"data": [old, new]}, {"data": []})
+    assert [(n["ext"], n["name"]) for n in out] == [("0011223344550009", "air-acba98")]

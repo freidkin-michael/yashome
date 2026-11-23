@@ -58,3 +58,13 @@ A paired node is skipped by the Add ESPHome discovery; unpair also empties its `
 Setup: turn `pair` on (it needs the `provision` plug-in's host relay, `sudo sh tools/host-sockets.sh`,
 and `HOUSE_WIFI_SSID` / `HOUSE_WIFI_PASSWORD` in `.env`). Then the header's Add -> Pair a device.
 There is no Settings page.
+
+## One board, one card
+
+A yashGen node name ends with its chip's MAC tail (`air-acba98`): that tail is the board. When a card is made for a
+paired node (`make_card`), every other card of the same board moves into it (`one_card`): an older firmware's card made
+by pairing (`thread-kitchen-acba98`) and the leftovers of a removed one (Settings -> All devices -> Forgotten). Its
+name, room, rules, favourites and history follow (`migrate_device_key`); a live older card goes with its broker
+account. A removed card's leftovers stay under Forgotten until Forget there: the same board paired again gets them back.
+`POST /api/pair/twins` (`?dry=true`: only the list) merges the boards that already have more than one card into the
+card paired last. Names without the tail (`radar-1`) are not matched.
