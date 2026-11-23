@@ -682,3 +682,121 @@ def test_ctl_and_the_helper_carry_a_series_place_and_the_menus_ask(media_ctl):
     lua = (HOST / "media-menu.lua").read_text()
     assert 'mp.set_property_native("user-data/media-ask", {n = ask_n, ask = kind})' in lua
     assert all(f'ask("{k}")' in lua for k in media_ctl.ASKS) and set(media_ctl.ASKS) == set(me.STEPS)
+
+
+def test_the_proxy_counts_what_the_site_gave_in_the_last_minute(monkeypatch):
+    monkeypatch.setattr(proxy.time, "sleep", lambda s: None)
+    playlist = "#EXTM3U\n" + "".join(f"#EXTINF:6,\nseg-{i}.ts\n" for i in range(1, 4))
+    bodies = {"m/v.m3u8": playlist.encode(), **{f"m/seg-{i}.ts": b"x" * 600 for i in range(1, 4)}}
+    up = proxy.Upstream()
+    fake = Up(bodies)
+    monkeypatch.setattr(up, "_get", fake._get)
+    p = proxy.Proxy(up)
+    h = proxy.encode_headers({})
+    assert p.stats() == {"rate": 0, "need": None, "host": "", "ok": 0, "fails": 0, "hosts": []}
+    body = p.get(f"/p/{h}/https/host.example.com/m/v.m3u8", ahead=False)[2].decode()
+    p.get(body.splitlines()[2], ahead=False)
+    st = p.stats()
+    assert st["need"] == 100 and st["ok"] == 2 and st["fails"] == 1      # 600 bytes a 6 s segment; one retry
+    assert st["rate"] > 0 and st["host"] == "edge.example.com" and st["hosts"] == ["edge.example.com", "host.example.com"]
+    up.got.appendleft((proxy.time.time() - 120, 10 ** 9, "old.example.com"))      # older than the minute: not counted
+    assert p.stats()["rate"] < 10 ** 6
+
+
+def test_ctl_says_what_the_proxy_saw_while_waiting_and_shows_a_note(media_ctl, monkeypatch):
+    class R:
+        def __init__(self, b):
+            self.b = b
+
+        def read(self, n):
+            return self.b
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    asked = []
+    monkeypatch.setattr(media_ctl.urllib.request, "urlopen",
+                        lambda u, timeout: asked.append(u) or R(b'{"rate": 7000, "need": 300000, "host": "nova", "ok": 1, "fails": 9, "hosts": ["nova"], "x": 1}'))
+    mpv = Mpv()
+    mpv.props.update({"idle-active": False, "time-pos": 2.6, "paused-for-cache": False})
+    assert "net" not in media_ctl.state(mpv) and not asked                       # playing on: the proxy is not asked
+    mpv.props["paused-for-cache"] = True
+    assert media_ctl.state(mpv)["net"] == {"rate": 7000, "need": 300000, "host": "nova", "ok": 1, "fails": 9, "hosts": ["nova"]}
+    assert asked == ["http://127.0.0.1:8767/stats"]
+    media_ctl.run({"cmd": "note", "text": "The server is slow.\nLooking...", "secs": 7}, mpv)
+    assert mpv.log[-1] == ["show-text", "The server is slow.\nLooking...", 7000]
+    for bad in ("", "x" * 401, "a\x1bb"):
+        with pytest.raises(media_ctl.Error):
+            media_ctl.run({"cmd": "note", "text": bad}, mpv)
+    hp = load(REPO / "helper/helper.py", "helper_note")
+    assert hp.player_cmd({"cmd": "note", "text": "slow\nlooking", "secs": 8, "url": "x"}) == {"cmd": "note", "text": "slow\nlooking", "secs": 8}
+    with pytest.raises(hp.HttpError):
+        hp.player_cmd({"cmd": "note", "text": "a\x07b"})
+
+
+OTHER = '''NAME = "Other films"
+
+
+def search(query):
+    return [{"id": "https://other.example.com/9", "title": "Film 12"}, {"id": "https://other.example.com/1", "title": "Film  1"}]
+
+
+def info(id, translation=None):
+    return {"title": "Film 1", "translations": [{"id": "o1", "name": "Original"}, {"id": "o2", "name": "Dub (studio)"}],
+            "qualities": ["480"]}
+
+
+def stream(id, translation=None, season=None, episode=None, quality=None):
+    return {"url": "https://cdn.other.example.com/%s.m3u8" % translation, "proxy": True,
+            "menu": {"voice": 1, "quality": "480", "voices": [{"title": "Dub", "urls": {"480": "https://cdn.other.example.com/x.m3u8"}}]}}
+'''
+
+
+def sent(c, cmd):
+    return [b for p, b in c.calls if p == "/v1/hosts/player" and b.get("cmd") == cmd]
+
+
+def test_a_film_that_waits_for_its_site_says_why_tries_a_lower_quality_then_another_site(handler):
+    import asyncio
+    handler.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/1", "screen": "living-pc"})
+    handler.status.update(idle=False, pos=2.6, duration=5400.0, buffering=True,
+                          film={"quality": "720", "qualities": ["480", "720"], "voices": ["Dub"]},
+                          net={"rate": 7 * 1024, "need": 300 * 1024, "host": "nova.example.com", "ok": 2, "fails": 30,
+                               "hosts": ["consul.example.com", "nova.example.com"]})
+    assert me._poll_once() == [] and me._st["now"]["living-pc"]["stall"]["pos"] == 2.6     # a wait starts: not yet a problem
+    me._st["now"]["living-pc"]["stall"]["at"] = 0                                          # STALL_S later
+    todo = me._poll_once()
+    assert [(sid, step) for sid, step, f in todo] == [("living-pc", "fix")]
+    asyncio.run(me.fix_stall(*[todo[0][0], todo[0][2]]))
+    p = me._st["now"]["living-pc"]["problem"]
+    assert p["why"] == "The film's server nova.example.com gives 7 KB/s, the film needs 300 KB/s (2 servers tried)"
+    assert p["doing"] == "Trying a lower quality: 480p"
+    assert sent(handler, "pick")[-1]["quality"] == "480" and me._st["now"]["living-pc"]["quality"] == "480"
+    assert sent(handler, "note")[-1]["text"] == p["why"] + ".\n" + p["doing"]
+    todo = me._poll_once()                                                   # still waiting: the line stays on the screen
+    assert [step for sid, step, f in todo] == ["note"]
+    me._st["now"]["living-pc"]["stall"]["at"] = 0                            # STEP_S later: no other site in the house
+    todo = me._poll_once()
+    asyncio.run(me.fix_stall(todo[-1][0], todo[-1][2]))
+    assert me._st["now"]["living-pc"]["problem"]["doing"] == "No other source of the house has it (1 asked). Try later or another link."
+    handler.status.update(buffering=False, pos=40.0)                         # it plays again: the problem is gone
+    me._poll_once()
+    assert "problem" not in me._st["now"]["living-pc"] and "stall" not in me._st["now"]["living-pc"]
+
+
+def test_the_same_film_on_another_site_goes_on_from_the_same_second_with_the_voice_kept(handler):
+    import asyncio
+    (me.sources_mod().USER_DIR / "other.py").write_text(OTHER)
+    me.sources_mod()._user.clear()
+    handler.post("/api/media/open", headers=HOUSE, json={"url": "https://films.example.com/f/1", "screen": "living-pc"})
+    f = dict(me._st["now"]["living-pc"], pos=1234.0, _net={}, _film={"quality": "480", "qualities": ["480"]})
+    asyncio.run(me.fix_stall("living-pc", f))
+    play = sent(handler, "play")[-1]
+    assert play["url"] == "https://cdn.other.example.com/o2.m3u8" and play["start"] == 1234.0    # Dub (studio) kept by name
+    now = me._st["now"]["living-pc"]
+    assert (now["source"], now["id"], now["translation_name"]) == ("other", "https://other.example.com/1", "Dub (studio)")
+    assert sent(handler, "note")[-1]["text"] == "Found on Other films: going on from 20:34"
+    assert me.why_text({}) == "The film does not load"
+    assert me.why_text({"ok": 0, "fails": 5, "host": "nova:443", "hosts": ["nova"]}) == "The film's server nova does not answer"

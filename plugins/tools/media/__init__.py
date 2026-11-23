@@ -13,6 +13,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 import threading
@@ -41,7 +42,7 @@ FILES = ("media-menu.lua", "media-proxy.py", "yashome-media.service", "yashome-m
 PROXY_PORT = 8767
 # the menu's words (media-menu.lua keys) in English; labels.json carries them in the house's language
 LABELS = {"voice": "Voice", "sound": "Sound", "quality": "Quality", "subs": "Subtitles", "off": "off", "subs_off": "Off",
-          "auto": "Auto", "pause": "Pause", "resume": "Resume", "close": "Close", "player": "Player",
+          "auto": "Auto", "pause": "Pause", "resume": "Resume", "stop": "Stop", "close": "Close", "player": "Player",
           "prev_ep": "Previous episode", "next_ep": "Next episode", "next_season": "Next season", "starting": "Starting..."}
 
 
@@ -53,6 +54,15 @@ def labels(lang: str | None = None) -> dict:
     except (OSError, ValueError):
         words = {}
     return {k: words.get(v) or v for k, v in LABELS.items()}
+
+
+def say(key: str, *args) -> str:
+    """A line for the screen and the card in the house's language (assets/menu.i18n.json; English where it has none)."""
+    try:
+        words = json.loads(open(os.path.join(_HERE, "assets", "menu.i18n.json"), encoding="utf-8").read()).get(core.house_lang()) or {}
+    except (OSError, ValueError):
+        words = {}
+    return (words.get(key) or key).format(*args)
 
 
 def host_files():
@@ -83,6 +93,8 @@ RECENT_MAX = 30
 TV_WAKE_S = 40
 POLL_S = 5                         # the films sent are asked this often (an episode asked on the TV starts within it)
 SETTLE_S = 120                     # a film sent that never played by then: not watched any more
+STALL_S = 25                       # a film waiting for its site this long: the screen says why and the house acts
+STEP_S = 45                        # ... and gives each step (a lower quality, another site) this long before the next
 STATE_TTL = 2.0                    # a screen's state is asked again after this
 _cache: dict = {}                  # screen id -> (ts, state | None, error | None)
 _lock = threading.Lock()
@@ -546,6 +558,7 @@ def _poll_once() -> list:
             if ask and isinstance(ask.get("n"), int) and ask["n"] > int(f.get("ask_n") or 0) and ask.get("ask") in STEPS:
                 f["ask_n"] = ask["n"]
                 todo.append((sid, ask["ask"], dict(f)))
+            stall_check(sid, f, st, todo)
             if not st.get("idle") and st.get("pos") is not None:
                 first = not f.get("playing")
                 f["playing"] = True
@@ -563,6 +576,144 @@ def _poll_once() -> list:
     return todo
 
 
+def stall_check(sid: str, f: dict, st: dict, todo: list) -> None:
+    """(under _lock) A film that waits for its site (mpv paused for its cache) and does not move on for STALL_S: a fix
+    is due (todo "fix"); every STEP_S after that the next one. Moving again (or played on) clears it all."""
+    now, pos = time.time(), float(st.get("pos") or 0)
+    if st.get("idle") or not st.get("buffering"):
+        if f.pop("stall", None) and f.pop("problem", None):
+            core.log.info(f"[media] {sid}: plays again")
+        return
+    sl = f.get("stall")
+    if not sl or pos > float(sl.get("pos") or 0) + 3:        # a new wait (or it moved on: that one is over)
+        f.pop("problem", None)
+        f["stall"] = {"since": now, "pos": pos, "at": now + STALL_S, "steps": []}
+        return
+    if f.get("problem"):
+        todo.append((sid, "note", dict(f)))                  # the line stays on the screen while it waits
+    if now >= float(sl["at"]):
+        sl["at"] = now + STEP_S
+        todo.append((sid, "fix", dict(f, _net=st.get("net") or {}, _film=st.get("film") or {})))
+
+
+def why_text(net: dict) -> str:
+    """Why the film waits, from what the proxy saw in the last minute (ctl.py status "net")."""
+    host = str(net.get("host") or "").split(":")[0]
+    rate, need, n = int(net.get("rate") or 0), net.get("need"), len(net.get("hosts") or [])
+    tried = say(" ({0} servers tried)", n) if n > 1 else ""
+    if not net:
+        return say("The film does not load")
+    if not net.get("ok") and net.get("fails"):
+        return say("The film's server {0} does not answer", host) + tried
+    if need:
+        return say("The film's server {0} gives {1} KB/s, the film needs {2} KB/s", host, rate // 1024, int(need) // 1024) + tried
+    return say("The film's server {0} gives {1} KB/s", host, rate // 1024) + tried
+
+
+def _norm(t) -> str:
+    return re.sub(r"[^0-9a-z\u0400-\u04ff\u0590-\u05ff]+", "", re.sub(r"\(.*?\)|\[.*?\]", "", str(t or "").lower()))
+
+
+def elsewhere(f: dict) -> tuple:
+    """The same film on another source of the house (search by its title; the same name, the year when both know it):
+    (film to launch, the source's name) or (None, how many sources were asked)."""
+    src, asked = sources_mod(), 0
+    want = _norm(f.get("title"))
+    year = (re.search(r"\b(19|20)\d\d\b", str(f.get("title") or "")) or [None])[0]
+    for name, mod in src.sources().items():
+        if name == f.get("source") or not callable(getattr(mod, "search", None)):
+            continue
+        asked += 1
+        try:
+            found = src.call(name, "search", re.sub(r"\(.*?\)", "", str(f.get("title") or "")).strip()) or []
+        except src.SourceError as e:
+            core.log.info(f"[media] other site {name}: {e}")
+            continue
+        for r in found[:10]:
+            if not isinstance(r, dict) or _norm(r.get("title")) != want or r.get("id") is None:
+                continue
+            if year and r.get("year") and str(r["year"]) != str(year):
+                continue
+            try:
+                info = src.call(name, "info", r["id"]) or {}
+            except src.SourceError:
+                continue
+            tid, tname = _translation(info, None, f.get("translation_name") or "")
+            g = {"source": name, "id": r["id"], "translation": tid, "translation_name": tname or None,
+                 "season": f.get("season"), "episode": f.get("episode"), "quality": _quality(info, None, f.get("quality") or ""),
+                 "title": str(info.get("title") or f.get("title") or "")[:200], "poster": str(info.get("poster") or "")[:2000]}
+            return g, str(getattr(mod, "NAME", name))
+    return None, asked
+
+
+def _lower(film: dict):
+    """The quality one step below the one playing (numbers only), None when there is none."""
+    qs = sorted({int(q) for q in film.get("qualities") or [] if str(q).isdigit()})
+    cur = str(film.get("quality") or "")
+    below = [q for q in qs if cur.isdigit() and q < int(cur)]
+    return str(below[-1]) if below else None
+
+
+async def fix_stall(sid: str, f: dict) -> None:
+    """One step for a film that waits for its site: say why on the screen and the card, then a lower quality (once, when
+    the site gives anything at all), then the same film on another site of the house from the same second; else say that
+    nothing else has it. Each step is kept in the film's stall so the next call goes on with the next one."""
+    s = await asyncio.to_thread(_screen, sid)
+    net, film = f.get("_net") or {}, f.get("_film") or {}
+    steps = list((f.get("stall") or {}).get("steps") or [])
+    why = why_text(net)
+    low = _lower(film) if "quality" not in steps and int(net.get("rate") or 0) > 0 else None
+    if low:
+        steps.append("quality")
+        doing = say("Trying a lower quality: {0}p", low)
+        await _problem(s, why, doing, steps)
+        try:
+            await asyncio.to_thread(_send, s, {"cmd": "pick", "quality": low})
+            with _lock:
+                if s["id"] in _st["now"]:
+                    _st["now"][s["id"]]["quality"] = low
+        except HTTPException as e:
+            core.log.info(f"[media] {sid}: lower quality: {e.detail}")
+        return
+    if "sites" not in steps:
+        steps.append("sites")
+        await _problem(s, why, say("Looking for the film on the house's other sources..."), steps)
+        g, who = await asyncio.to_thread(elsewhere, f)
+        if g:
+            pos = float(f.get("pos") or (f.get("stall") or {}).get("pos") or 0)
+            try:
+                await launch(s, g, pos or None)
+                core.log.info(f"[media] {sid}: {f.get('source')} waits, goes on on {g['source']}")
+                await asyncio.to_thread(_send, s, {"cmd": "note", "text": say("Found on {0}: going on from {1}", who, _hms(pos)), "secs": 10})
+                return
+            except HTTPException as e:
+                core.log.info(f"[media] {sid}: {g['source']}: {e.detail}")
+                who = 1
+        done = say("No other source of the house has it ({0} asked). Try later or another link.", who if isinstance(who, int) else 1)
+        await _problem(s, why, done, steps + ["none"])
+        return
+    await _problem(s, why, say("No other source of the house has it. Try later or another link."), steps)
+
+
+def _hms(s) -> str:
+    s = int(s or 0)
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+async def _problem(s: dict, why: str, doing: str, steps: list) -> None:
+    """The film's problem: kept on what the screen plays (the card shows it) and said on the screen at once."""
+    with _lock:
+        f = _st["now"].get(s["id"])
+        if f is not None:
+            f["problem"] = {"why": why, "doing": doing}
+            f.setdefault("stall", {"since": time.time(), "pos": 0, "at": time.time() + STEP_S, "steps": []})["steps"] = steps
+    core.log.info(f"[media] {s['name']}: {why}. {doing}")
+    try:
+        await asyncio.to_thread(_send, s, {"cmd": "note", "text": f"{why}.\n{doing}", "secs": 8})
+    except HTTPException as e:           # an older ctl.py there (no note): the card still says it
+        core.log.info(f"[media] {s['name']}: note: {e.detail}")
+
+
 async def _loop():
     while True:
         await asyncio.sleep(POLL_S)
@@ -572,6 +723,17 @@ async def _loop():
             core.log.warning(f"[media] {getattr(e, 'detail', e)}")
             continue
         for sid, step, f in todo:
+            if step in ("fix", "note"):
+                try:
+                    if step == "fix":
+                        await fix_stall(sid, f)
+                    else:
+                        p = f.get("problem") or {}
+                        s = await asyncio.to_thread(_screen, sid)
+                        await asyncio.to_thread(_send, s, {"cmd": "note", "text": f"{p.get('why')}.\n{p.get('doing')}", "secs": 7})
+                except Exception as e:  # noqa: BLE001 - a screen away: next time
+                    core.log.info(f"[media] {sid}: {step}: {getattr(e, 'detail', e)}")
+                continue
             try:
                 out = await episode_step(sid, step, f)
                 core.log.info(f"[media] {sid}: {step} -> {out.get('title')}")

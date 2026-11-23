@@ -49,6 +49,7 @@ function screenHtml(s, many){
     <span class="rval bindcaption">${s.error ? `<span style="color:var(--bad)">${esc(i18n(s.error))}</span>` : on ? '' : esc(i18n('nothing plays'))}</span></div>`;
   const now = on ? `
     <div class="bindcaption" style="margin-top:6px"><b>${esc(st.title || st.url || '')}</b>${what ? ' \u00b7 ' + esc(what) : ''}${st.buffering ? ' \u00b7 ' + esc(i18n('loading\u2026')) : ''}</div>
+    ${f.problem ? `<div class="bindcaption md-problem" style="margin-top:4px;color:var(--bad)">${esc(f.problem.why)}.<br>${esc(f.problem.doing)}</div>` : ''}
     <input type="range" data-seek min="0" max="${Math.max(1, Math.floor(st.duration || 0))}" value="${Math.floor(st.pos || 0)}" style="width:100%"${st.duration ? '' : ' disabled'}>
     <div class="bindcaption" style="display:flex;justify-content:space-between"><span>${time(st.pos)}</span><span>${time(st.duration)}</span></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">

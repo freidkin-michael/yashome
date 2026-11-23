@@ -7,7 +7,8 @@ so the addresses relative to a playlist go through here too; absolute addresses 
 here as well. Why: some streaming sites' servers drop a connection or hang now and then and redirect each request to
 another server; mpv (ffmpeg) does not retry, this does (short timeouts, a new redirect each try), remembers the server
 that answered and fetches the next segments of a playlist ahead. With curl_cffi (installed beside it in its venv) it
-looks like a browser; without it, plain urllib. Listens on 127.0.0.1 only; nothing is kept on disk."""
+looks like a browser; without it, plain urllib. Listens on 127.0.0.1 only; nothing is kept on disk.
+    GET /stats   -> what the site gave in the last minute: {rate, need, host, ok, fails, hosts} (ctl.py status)"""
 import base64
 import json
 import queue
@@ -15,7 +16,7 @@ import re
 import sys
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urljoin, urlsplit
@@ -33,6 +34,8 @@ UA = "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0"
 HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,40}$")
 SEG_LINE = re.compile(r"^[^#\s].*$", re.M)
 URI_ATTR = re.compile(r'URI="([^"]+)"')
+EXTINF = re.compile(r"^#EXTINF:([0-9.]+)", re.M)
+WINDOW_S = 60                       # /stats counts this last minute
 
 
 def encode_headers(headers: dict) -> str:
@@ -76,6 +79,8 @@ def rewrite_playlist(text: str, base: str, prefix: str) -> tuple:
         order.append(p)
         return p
     out = SEG_LINE.sub(lambda m: one(m.group(0)), text)
+    durs = [float(x) for x in EXTINF.findall(text)]
+    rewrite_playlist.seg_s = sum(durs) / len(durs) if durs else getattr(rewrite_playlist, "seg_s", None)
     out = URI_ATTR.sub(lambda m: 'URI="%s"' % to_proxy(prefix, urljoin(base, m.group(1))), out)
     return out, order
 
@@ -102,6 +107,8 @@ class Upstream:
 
     def __init__(self, sessions=SESSIONS):
         self.edge = {}
+        self.got = deque(maxlen=2000)          # (time, bytes, host) of every good answer
+        self.bad = deque(maxlen=2000)          # (time, host) of every failed try
         self.pool = queue.Queue()
         for _ in range(sessions):
             self.pool.put(None)                # made on first use
@@ -176,6 +183,7 @@ class Upstream:
                     fin = urlsplit(final).netloc
                     if fin and fin != host:
                         self.edge[host] = fin
+                    self.got.append((time.time(), len(body), fin or host))
                     return 200, ctype, body, final
                 if code in (401, 403, 404, 410):
                     return code, ctype, b"", final
@@ -184,6 +192,7 @@ class Upstream:
                 err = type(ex).__name__
                 if u != url:
                     self.edge.pop(host, None)
+            self.bad.append((time.time(), urlsplit(u).netloc))
             print(f"retry {i + 1} {urlsplit(u).netloc}: {err}", flush=True)
             time.sleep(0.3)
         raise OSError(err)
@@ -196,6 +205,21 @@ class Proxy:
         self.size = 0
         self.lock = threading.Lock()
         self.pool = ThreadPoolExecutor(WORKERS)
+        self.segs = deque(maxlen=10)           # sizes of the last segments: the film's bytes per second
+
+    def stats(self) -> dict:
+        """The last minute: rate = bytes/s the site gave, need = bytes/s the film plays (None: not known yet), host =
+        the server asked last, ok / fails = good answers / failed tries, hosts = the servers asked."""
+        now = time.time()
+        got = [g for g in list(self.up.got) if now - g[0] <= WINDOW_S]
+        bad = [b for b in list(self.up.bad) if now - b[0] <= WINDOW_S]
+        first = min([g[0] for g in got] + [b[0] for b in bad] + [now - 1])
+        seg_s = getattr(rewrite_playlist, "seg_s", None)
+        segs = list(self.segs)
+        last = max(got)[2] if got else (bad[-1][1] if bad else "")
+        return {"rate": round(sum(g[1] for g in got) / max(1.0, min(WINDOW_S, now - first))),
+                "need": round(sum(segs) / len(segs) / seg_s) if segs and seg_s else None,
+                "host": last, "ok": len(got), "fails": len(bad), "hosts": sorted({g[2] for g in got} | {b[1] for b in bad})[:10]}
 
     def get(self, path, ahead=True):
         """(status, content type, body) of /p/... ; playlists rewritten, segments cached and fetched ahead. Only mpv's
@@ -235,6 +259,7 @@ class Proxy:
             res = (code, ctype or "application/octet-stream", body)
             if code == 200:
                 with self.lock:
+                    self.segs.append(len(body))
                     if path not in self.cache:
                         self.cache[path] = res
                         self.size += len(body)
@@ -278,7 +303,10 @@ def serve(port: int):
 
         def do_GET(self):
             try:
-                code, ctype, body = proxy.get(self.path)
+                if self.path == "/stats":
+                    code, ctype, body = 200, "application/json", json.dumps(proxy.stats()).encode()
+                else:
+                    code, ctype, body = proxy.get(self.path)
             except OSError as e:
                 print(f"failed {self.path[-60:]}: {e}", flush=True)
                 code, ctype, body = 502, "text/plain", b"the stream's server does not answer"

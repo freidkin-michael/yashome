@@ -1251,7 +1251,8 @@ PLAYER_CTL = {"player": "python3 /opt/yashome-player/ctl.py",      # kind: the p
 PLAYER_TIMEOUT = 15
 PLAYER_FIELDS = {"status": (), "play": ("url", "title", "start", "headers", "subs", "proxy", "menu"), "pause": ("on",), "mute": ("on",), "seek": ("by", "to"),
                  "volume": ("level", "by"), "audio": ("id",), "sub": ("id",), "stop": (),
-                 "pick": ("voice", "quality")}                     # the Media player's film: another voice / quality
+                 "pick": ("voice", "quality"),                     # the Media player's film: another voice / quality
+                 "note": ("text", "secs")}                         # a line on its screen: why a film waits, what is done
 PLAYER_URL_RE = re.compile(r"^https?://[^\s\x00-\x1f]{1,2000}$")
 MENU_VOICES, MENU_QUALITIES, MENU_SUBS = 12, 8, 10
 
@@ -1301,6 +1302,9 @@ def player_cmd(body):
                 raise HttpError(400, "url: an http(s) address")
         elif k == "title":
             v = str(v)[:200]
+        elif k == "text":
+            if not isinstance(v, str) or not 0 < len(v) <= 400 or re.search(r"[\x00-\x09\x0b-\x1f]", v):
+                raise HttpError(400, "text: at most 400 characters")
         elif k == "headers":
             if not isinstance(v, dict) or len(v) > 10 or not all(
                     re.match(r"^[A-Za-z0-9-]{1,40}$", str(n)) and isinstance(x, str) and len(x) <= 4000 and not re.search(r"[\x00-\x1f]", x)

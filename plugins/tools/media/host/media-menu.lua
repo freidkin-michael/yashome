@@ -10,7 +10,7 @@ local utils = require "mp.utils"
 
 local SCRIPT = debug.getinfo(1, "S").source:gsub("^@", "")
 local L = {voice = "Voice", sound = "Sound", quality = "Quality", subs = "Subtitles", off = "off", subs_off = "Off",
-           auto = "Auto", pause = "Pause", resume = "Resume", close = "Close", player = "Player",
+           auto = "Auto", pause = "Pause", resume = "Resume", stop = "Stop", close = "Close", player = "Player",
            prev_ep = "Previous episode", next_ep = "Next episode", next_season = "Next season", starting = "Starting..."}
 do
     local f = io.open((SCRIPT:match("^(.*)/[^/]*$") or ".") .. "/labels.json", "r")
@@ -212,6 +212,7 @@ build_top = function()
     end
     items[#items + 1] = {text = mp.get_property_bool("pause") and ("\226\150\182 " .. L.resume) or ("\226\157\154\226\157\154 " .. L.pause), act = function()
         mp.commandv("cycle", "pause"); close_menu() end}
+    items[#items + 1] = {text = "\226\150\160 " .. L.stop, act = function() close_menu(); mp.commandv("stop") end}   -- off the screen
     items[#items + 1] = {text = L.close, act = function() close_menu() end}
     show("top", film and film.title ~= "" and film.title or (mp.get_property("media-title") or L.player), items, 1)
 end

@@ -26,7 +26,8 @@ The TV's card shows what plays. Settings -> Devices -> TVs -> Players lists ever
 ## API
 
 - `GET /api/player` - `{players: [{id, name, tv, tv_name, input, state, error}]}`; `state` is ctl.py's: `{idle, volume, mute,
-  title, url, pause, pos, duration, buffering, tracks: [{id, type: audio|sub, lang, title, selected}]}` (asked at most every 2 s).
+  title, url, pause, pos, duration, buffering, tracks: [{id, type: audio|sub, lang, title, selected}]}` (asked at most every 2 s;
+  a Media player waiting for its cache adds `net`, its proxy's last minute, and takes `note {text, secs?}`: a line on its screen).
 - `POST /api/player/{id}/play {url, title?, start?}` - its TV on and on its input, then the address; `tv_note` says why the TV
   could not be switched (the film plays anyway).
 - `POST /api/player/{id}/cmd {cmd, ...}` - `pause` / `mute` `{on?}` (without it: the other way), `seek {by | to}` seconds,

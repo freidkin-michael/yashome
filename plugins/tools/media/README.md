@@ -57,12 +57,20 @@ a series from its first episode. Kept in `plugin-state/media/state.json`.
 - `POST /api/media/{screen}/cmd {cmd, ...}` - `pause` / `mute` `{on?}`, `seek {by | to}`, `volume {by | level}`, `stop`,
   `status`
 
+**A film that waits for its site.** The house asks each playing screen every 5 s. When mpv waits for its cache and the
+place does not move on for 25 s, the TV's screen (ctl.py `note`, renewed every poll while it waits) and the TV's window
+(`now.problem {why, doing}` in `GET /api/media`) say why, from what the proxy saw in the last minute: the server, its
+KB/s against the KB/s the film needs, how many servers the proxy tried, or that it does not answer. Then, one step every
+45 s: a quality one step lower (once, when the site gives anything at all); the same film on another source of the house
+(each source's search by the title, the same name, the year when both know it; the voice kept by name) from the same
+second; else "no other source of the house has it". Moving on again clears it. The words are in `assets/menu.i18n.json`.
+
 ## The menu (media-menu.lua)
 
 Made for the touchmouse (its keys reach the screen as keys and clicks): **Enter**, **Menu** or a **right click** (two
 fingers) opens it; up / down, the wheel or the pointer move (the line under the pointer lights up); Enter, right or a
 click picks; Back, Esc, left, a right click or a click beside it closes; it closes by itself after 25 s. Top: Voice and
-Quality (a film sent with its menu), Subtitles (when the file has any), Pause / Play, Close. Another voice or quality
+Quality (a film sent with its menu), Subtitles (when the file has any), Pause / Play, Stop (the film off the screen: also while it waits for its site), Close. Another voice or quality
 opens the stream again at the same second, pause kept; subtitles change at once. A file without a menu: its own sound
 tracks and subtitles. While the menu is closed the arrows seek as mpv's own keys do; Enter and a right click open it
 instead of mpv's next file and pause.
@@ -75,7 +83,10 @@ sites' servers drop connections or hang and redirect each request to another one
 (each try a fresh redirect; connect + TLS given 2 s: a film CDN leaves about half its new connections hanging 15-20 s),
 hedges (a fetch with no answer in 6 s gets a second one beside it, the first good answer wins), remembers the server that
 answered and fetches a playlist's next 30 segments ahead (3 min of film, 6 at a time, cache 600 MB); mpv itself reads
-600 s / 1500 MiB ahead (ctl.py READAHEAD) and goes on after a stall only with 5 s ready. ctl.py
+600 s / 1500 MiB ahead (ctl.py READAHEAD) and goes on after a stall only with 5 s ready. `GET /stats`: the last minute -
+`{rate, need, host, ok, fails, hosts}` (bytes/s the site gave, bytes/s the film plays from its segments' sizes and
+lengths, the server asked last, good answers, failed tries, the servers asked); ctl.py's status carries it as `net` while
+mpv waits for its cache. ctl.py
 `play {proxy: true}` sends the address and the subtitle files through it (a source says so with `"proxy": true`, plug-in
 player README: such a film plays only on a Media player).
 

@@ -14,7 +14,18 @@
     "Previous episode": "Предыдущая серия",
     "Next episode": "Следующая серия",
     "Next season": "Следующий сезон",
-    "Starting...": "Запускаю..."
+    "Starting...": "Запускаю...",
+    "The film does not load": "Фильм не грузится",
+    "The film's server {0} does not answer": "Сервер фильма {0} не отвечает",
+    "The film's server {0} gives {1} KB/s, the film needs {2} KB/s": "Сервер фильма {0} отдаёт {1} КБ/с, фильму нужно {2} КБ/с",
+    "The film's server {0} gives {1} KB/s": "Сервер фильма {0} отдаёт {1} КБ/с",
+    " ({0} servers tried)": " (пробовали {0} сервера)",
+    "Trying a lower quality: {0}p": "Пробую качество ниже: {0}p",
+    "Looking for the film on the house's other sources...": "Ищу фильм в других источниках дома...",
+    "Found on {0}: going on from {1}": "Нашёл на {0}: продолжаю с {1}",
+    "No other source of the house has it ({0} asked). Try later or another link.": "В других источниках дома его нет (спросил {0}). Попробуй позже или другую ссылку.",
+    "No other source of the house has it. Try later or another link.": "В других источниках дома его нет. Попробуй позже или другую ссылку.",
+    "Stop": "Стоп"
   },
   "he": {
     "Voice": "קול",
@@ -31,6 +42,17 @@
     "Previous episode": "הפרק הקודם",
     "Next episode": "הפרק הבא",
     "Next season": "העונה הבאה",
-    "Starting...": "מתחיל..."
+    "Starting...": "מתחיל...",
+    "The film does not load": "הסרט לא נטען",
+    "The film's server {0} does not answer": "שרת הסרט {0} לא עונה",
+    "The film's server {0} gives {1} KB/s, the film needs {2} KB/s": "שרת הסרט {0} נותן {1} KB/s, הסרט צריך {2} KB/s",
+    "The film's server {0} gives {1} KB/s": "שרת הסרט {0} נותן {1} KB/s",
+    " ({0} servers tried)": " (נוסו {0} שרתים)",
+    "Trying a lower quality: {0}p": "מנסה איכות נמוכה יותר: {0}p",
+    "Looking for the film on the house's other sources...": "מחפש את הסרט במקורות אחרים של הבית...",
+    "Found on {0}: going on from {1}": "נמצא ב-{0}: ממשיך מ-{1}",
+    "No other source of the house has it ({0} asked). Try later or another link.": "אין אותו במקורות אחרים של הבית (נשאלו {0}). נסה מאוחר יותר או קישור אחר.",
+    "No other source of the house has it. Try later or another link.": "אין אותו במקורות אחרים של הבית. נסה מאוחר יותר או קישור אחר.",
+    "Stop": "עצור"
   }
 }

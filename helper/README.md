@@ -51,7 +51,7 @@ things and nothing else.
   (plug-in zigbee), at most every 10 minutes; `GET /v1/containers` names each one's health
 - `POST /v1/hosts/player {"host", "user", "kind"?, "cmd", ...}` - one command to the player of a computer (plug-in player): only the
   command's own fields, each of its type (an http(s) address for play; `proxy` true or false and a checked `menu` of
-  voices and qualities, every address http(s), for the Media player), go on the stdin of the fixed
+  voices and qualities, every address http(s), for the Media player; `note` a text of at most 400 characters), go on the stdin of the fixed
   `python3 /opt/yashome-player/ctl.py` there (`kind` media: `/opt/yashome-media/ctl.py`); its answer `{ok, state | error}` comes back. One ssh connection per computer
   (`-M -N -f`, ControlPersist 5 min, on /dev/null) carries the commands; not in a WSL
 - `POST /v1/hosts/thread {"host", "user", "cmd", ...}` - a Thread border router (plug-in thread): only the fixed

@@ -12,6 +12,7 @@ on a command line): {"cmd": "status" | "play" | "pause" | "seek" | "volume" | "m
 - volume {level} 0-130, or {by}: the computer's own volume (PipeWire's default output, wpctl - the same one the
   touchmouse's keys and the desktop set), mpv's when wpctl is not there; mute the same;
 - audio {id}, sub {id}: a track of the playing file (the status lists them), 0 = none.
+- note {text, secs?}: a line on the screen (the house says why a film waits and what it does about it).
 Out: {"ok": true, "state": {...}} or {"ok": false, "error": "..."}; exit code 0 either way (1: not JSON in).
 
 The same file serves the role Media player (plug-in media, installed in /opt/yashome-media): the socket follows the
@@ -30,6 +31,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.request
 from urllib.parse import quote
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -200,6 +202,15 @@ def state(mpv) -> dict:
     out.update({"title": mpv.get("media-title") or "", "url": mpv.get("path") or "", "pause": mpv.get("pause"),
                 "pos": mpv.get("time-pos"), "duration": mpv.get("duration"), "tracks": tracks,
                 "buffering": mpv.get("paused-for-cache") or False})
+    port = proxy_port() if out["buffering"] and ROLE_DIR == "yashome-media" else None
+    if port:                          # waiting for the film: what its site gave the proxy in the last minute
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/stats", timeout=1) as r:
+                net = json.loads(r.read(4096))
+            if isinstance(net, dict):
+                out["net"] = {k: net.get(k) for k in ("rate", "need", "host", "ok", "fails", "hosts")}
+        except (OSError, ValueError):
+            pass
     return out
 
 
@@ -213,8 +224,8 @@ def num(v, name, lo=None, hi=None) -> float:
 
 def run(req: dict, mpv=None) -> dict:
     cmd = req.get("cmd")
-    if cmd not in ("status", "play", "pause", "seek", "volume", "mute", "audio", "sub", "stop", "pick"):
-        raise Error("cmd: status, play, pause, seek, volume, mute, audio, sub, stop or pick")
+    if cmd not in ("status", "play", "pause", "seek", "volume", "mute", "audio", "sub", "stop", "pick", "note"):
+        raise Error("cmd: status, play, pause, seek, volume, mute, audio, sub, stop, pick or note")
     mpv = mpv or Mpv()
     if cmd == "play":
         url = str(req.get("url") or "")
@@ -288,6 +299,11 @@ def run(req: dict, mpv=None) -> dict:
         mpv("set_property", "aid" if cmd == "audio" else "sid", tid or "no")
     elif cmd == "stop":
         mpv("stop")
+    elif cmd == "note":
+        text = str(req.get("text") or "")
+        if not text or len(text) > 400 or re.search(r"[\x00-\x09\x0b-\x1f]", text):
+            raise Error("note: a text of at most 400 characters")
+        mpv("show-text", text, int(num(req.get("secs", 8), "secs", 1, 60) * 1000))
     elif cmd == "pick":                   # the film's menu (media-menu.lua) opens another voice / quality at this second
         if ROLE_DIR != "yashome-media":
             raise Error("pick: only a Media player has a film's voices and qualities")
