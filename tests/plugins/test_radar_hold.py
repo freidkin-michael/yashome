@@ -198,8 +198,8 @@ def test_turning_it_on_while_someone_is_there_holds_from_now(h):
 def test_the_settings_are_kept_within_their_ranges(h):
     def put(**kw):
         return h.patch(f"/api/radar/{DEV}/hold", headers=HOUSE, json=kw)
-    c = put(empty_s=1, max_s=10, silent_s=1, exit_from=9, exit_to=-1).json()["config"]
-    assert (c["empty_s"], c["max_s"], c["silent_s"], c["exit_from"], c["exit_to"]) == (3, 300, 10, 0, 8)   # from > to: swapped
+    c = put(empty_s=1, max_s=10, silent_s=0, exit_from=9, exit_to=-1).json()["config"]
+    assert (c["empty_s"], c["max_s"], c["silent_s"], c["exit_from"], c["exit_to"]) == (3, 300, 1, 0, 8)   # from > to: swapped
     assert c["exit_on"] is False and put(exit_on=True).json()["config"]["exit_on"] is True
     c = put(empty_s=9999, max_s=99999, silent_s=99999).json()["config"]
     assert (c["empty_s"], c["max_s"], c["silent_s"]) == (600, 43200, 3600)
@@ -207,7 +207,7 @@ def test_the_settings_are_kept_within_their_ranges(h):
     assert put(still_topic="radar-9/binary_sensor/other/state").json()["config"]["still_topic"] == "radar-9/binary_sensor/other/state"
     assert h.patch("/api/radar/nobody/hold", headers=HOUSE, json={"on": True}).status_code == 404
     assert h.get(f"/api/radar/{DEV}/hold").status_code in (401, 403)
-    assert h.get("/api/radar/devices", headers=HOUSE).json()["devices"][DEV] == {"calibrate": False, "hide": [], "zones": False, "hold": True}
+    assert h.get("/api/radar/devices", headers=HOUSE).json()["devices"][DEV] == {"calibrate": False, "module_calibrate": False, "hide": [], "zones": False, "hold": True}
 
 
 def test_without_the_option_the_radar_s_value_passes(h):

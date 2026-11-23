@@ -19,10 +19,13 @@ PLUGIN = {"name": "Presence radar", "version": "0.4.0", "icon": "chart", "title"
           "description": "Zones and calibration of a yashGen presence radar (LD2410): thresholds per gate, from the empty room."}
 
 GATE_M = 0.75                   # one LD2410 gate is 0.75 m of distance
-GATES = range(0, 9)
+GATE_M_LD2420 = 0.7             # an LD2420 has 16 gates of ~0.7 m (it is the one whose description has radar_apply)
+GATES = range(0, 16)
 GATE_ROLES = {"radar_move_threshold": ("threshold", "move"), "radar_still_threshold": ("threshold", "still"),
               "radar_move_energy": ("energy", "move"), "radar_still_energy": ("energy", "still")}
-ONE_ROLES = ("radar_max_move_gate", "radar_max_still_gate", "radar_timeout")
+ONE_ROLES = ("radar_max_move_gate", "radar_max_still_gate", "radar_timeout", "radar_min_gate", "radar_max_gate")
+MODULE_CAL_S = (30, 300)        # the module's own calibration (LD2420 Calibrate mode): seconds of the empty room
+OLD_FW = "the radar module firmware is older than 1.5.4: it has Simple mode only, no calibration of its own"
 # the energies come at most every 2 s: 10 s is the shortest measure worth having; gap: seconds between two writes
 # (an LD2410 drops writes sent back to back, 3 s was enough on radar-1); readback: how long the states may take after
 # radar_query_params; tries: how often a value is written at most (once, then again while it does not take)
@@ -49,7 +52,8 @@ _jobs = {}                      # job id -> Writer
 def spec_of(desc: dict) -> dict:
     """The radar entities of a description (topics already expanded): {threshold: {move: {gate: e}, still}, energy: {...},
     one: {role: e}, engineering, query: e | None, presence: [e]}; e = {state, command, min, max, step, unit, name, on, off, press}."""
-    out = {"threshold": {"move": {}, "still": {}}, "energy": {"move": {}, "still": {}}, "one": {}, "engineering": None, "query": None, "presence": []}
+    out = {"threshold": {"move": {}, "still": {}}, "energy": {"move": {}, "still": {}}, "one": {}, "engineering": None, "query": None, "presence": [],
+           "apply": None, "mode": None, "firmware": None}
     for e in (desc or {}).get("entities") or []:
         if not isinstance(e, dict):
             continue
@@ -70,8 +74,17 @@ def spec_of(desc: dict) -> dict:
             out["engineering"] = x
         elif role == "radar_query_params" and x["command"]:
             out["query"] = x                                # the device publishes its settings again
+        elif role == "radar_apply" and x["command"]:
+            out["apply"] = x                                # LD2420: the numbers only stage, this writes them into the module
+        elif role == "radar_mode" and x["command"] and "Calibrate" in (e.get("options") or []):
+            out["mode"] = x                                 # LD2420: Calibrate samples the empty room in the module
+        elif role == "radar_firmware" and x["state"]:
+            out["firmware"] = x
         elif e.get("domain") == "binary_sensor" and x["state"]:
             out["presence"].append(x)
+    for kind in ("threshold", "energy"):                   # an LD2410 has gates 0..8: a gate beyond is no gate of it
+        for way in ("move", "still"):
+            out[kind][way] = {g: x for g, x in out[kind][way].items() if g < n_gates(out)}
     return out
 
 
@@ -82,6 +95,20 @@ def can_edit(spec: dict) -> bool:
 def can_calibrate(spec: dict) -> bool:
     return bool(spec["engineering"] and (spec["energy"]["move"] or spec["energy"]["still"])
                 and (spec["threshold"]["move"] or spec["threshold"]["still"]))
+
+
+def n_gates(spec: dict) -> int:
+    """16 gates on an LD2420 (radar_apply in its description), 9 on an LD2410."""
+    return 16 if spec["apply"] else 9
+
+
+def can_module_calibrate(spec: dict) -> bool:
+    """The module calibrates itself (LD2420: Calibrate mode, then Apply keeps what it found)."""
+    return bool(spec["mode"] and spec["apply"])
+
+
+def gate_m(spec: dict) -> float:
+    return GATE_M_LD2420 if spec["apply"] else GATE_M
 
 
 def _num(v, default):
@@ -160,9 +187,9 @@ def radar_devices() -> dict:
         topics = {x["state"] for k in ("threshold", "energy") for w in ("move", "still") for x in spec[k][w].values()}
         topics |= {x["state"] for x in spec["one"].values()} | ({spec["engineering"]["state"]} if spec["engineering"] else set())
         hide = [c["code"] for c in dev.get("controls") or [] if c.get("state_topic") in topics]
-        out[dev["id"]] = {"calibrate": can_calibrate(spec), "hide": hide, "zones": True}
+        out[dev["id"]] = {"calibrate": can_calibrate(spec), "module_calibrate": can_module_calibrate(spec), "hide": hide, "zones": True}
     for dev_id in _hold.candidates():                       # "Keep presence while still": any radar with a presence
-        out.setdefault(dev_id, {"calibrate": False, "hide": [], "zones": False})["hold"] = True
+        out.setdefault(dev_id, {"calibrate": False, "module_calibrate": False, "hide": [], "zones": False})["hold"] = True
     return out
 
 
@@ -299,8 +326,8 @@ class Writer:
     in all). state: reading -> writing -> checking -> done | stopped | error. bus None: an own connection, whose retained
     states are the current values; else the session's, and `current(item)` says what the device said last."""
 
-    def __init__(self, dev_id: str, items: list, query, st: dict, bus=None, current=None, on_end=None):
-        self.id, self.dev, self.items, self.query = uuid.uuid4().hex[:12], dev_id, items, query
+    def __init__(self, dev_id: str, items: list, query, st: dict, bus=None, current=None, on_end=None, apply=None):
+        self.id, self.dev, self.items, self.query, self.apply = uuid.uuid4().hex[:12], dev_id, items, query, apply
         self.gap, self.readback, self.tries = st["gap"], st["readback"], st["tries"]
         self.bus, self._own, self.current, self.on_end = bus, bus is None, current, on_end
         self.said = {}                                      # state topic -> value (the own connection)
@@ -368,6 +395,8 @@ class Writer:
                     with _lock:
                         x["tries"] += 1
                         self.sent += 1
+                if self.apply:                              # LD2420: the numbers only staged them; Apply writes the module
+                    self._publish(self.apply["command"], self.apply["press"])
                 self._set(state="checking")
                 if self.query:
                     self._publish(self.query["command"], self.query["press"])
@@ -597,17 +626,17 @@ def _loop() -> None:
 
 
 # ---- routes (the house token: the owner's dashboard only) ----
-def _gate_list(v, name: str) -> dict:
+def _gate_list(v, name: str, n: int = 9) -> dict:
     if v is None:
         return {}
-    if not isinstance(v, list) or len(v) > len(GATES):
-        raise HTTPException(400, f"{name}: a list of at most 9 numbers")
+    if not isinstance(v, list) or len(v) > n:
+        raise HTTPException(400, f"{name}: a list of at most {n} numbers")
     out = {}
     for g, x in enumerate(v):
         if x is None:
             continue
         if not isinstance(x, (int, float)) or isinstance(x, bool):
-            raise HTTPException(400, f"{name}: a list of at most 9 numbers")
+            raise HTTPException(400, f"{name}: a list of at most {n} numbers")
         out[g] = x
     return out
 
@@ -624,6 +653,12 @@ class ConfigBody(core.Body):
     max_move_gate: float | None = None
     max_still_gate: float | None = None
     timeout: float | None = None
+    min_gate: float | None = None                         # LD2420
+    max_gate: float | None = None
+
+
+class ModuleBody(core.Body):
+    seconds: int | None = None
 
 
 class SettingsBody(core.Body):
@@ -705,7 +740,7 @@ def live_of(dev_id: str, now: float = None) -> dict:
 
         def col(kind, way):
             return [vals.get(code.get(spec[kind][way][g]["state"])) if g in spec[kind][way] else None for g in gates]
-        out["energy"] = {"gates": gates, "gate_m": GATE_M, "move": col("energy", "move"), "still": col("energy", "still"),
+        out["energy"] = {"gates": gates, "gate_m": gate_m(spec), "move": col("energy", "move"), "still": col("energy", "still"),
                          "move_threshold": col("threshold", "move"), "still_threshold": col("threshold", "still")}
     return out
 
@@ -736,7 +771,9 @@ def api_config(dev_id: str, request: Request):
         except (KeyError, TypeError, ValueError):
             return None
     first = next((x for w in ("move", "still") for x in spec["threshold"][w].values()), {"min": 0, "max": 100, "step": 1, "unit": "%"})
-    return {"device": dev_id, "node": node, "gates": gates, "gate_m": GATE_M, "calibrate": can_calibrate(spec),
+    fw_v = core.retained_values([spec["firmware"]["state"]], timeout=2.0).get(spec["firmware"]["state"]) if spec["firmware"] else None
+    return {"device": dev_id, "node": node, "gates": gates, "gate_m": gate_m(spec), "calibrate": can_calibrate(spec),
+            "module_calibrate": can_module_calibrate(spec), "firmware": fw_v,
             "move": [val(spec["threshold"]["move"][g]) if g in spec["threshold"]["move"] else None for g in gates],
             "still": [val(spec["threshold"]["still"][g]) if g in spec["threshold"]["still"] else None for g in gates],
             "limits": {k: first[k] for k in ("min", "max", "step", "unit")},
@@ -752,19 +789,113 @@ def api_config_set(dev_id: str, body: ConfigBody, request: Request):
     core.house_token_only(request)
     dev, node, spec = _of_device(dev_id)
     items = []
-    for way, vals in (("move", _gate_list(body.move, "move")), ("still", _gate_list(body.still, "still"))):
+    for way, vals in (("move", _gate_list(body.move, "move", n_gates(spec))), ("still", _gate_list(body.still, "still", n_gates(spec)))):
         for g, v in vals.items():
             x = spec["threshold"][way].get(g)
             if x is not None:
                 items.append({"key": "threshold", "way": way, "gate": g, "value": _in_range(x, v, f"{way} {g}"),
                               "state": x["state"], "command": x["command"]})
-    for key in ("max_move_gate", "max_still_gate", "timeout"):
+    for key in ("max_move_gate", "max_still_gate", "timeout", "min_gate", "max_gate"):
         v = getattr(body, key)
         x = spec["one"].get("radar_" + key)
         if v is not None and x is not None:
             items.append({"key": key, "way": None, "gate": None, "value": _in_range(_capped(key, x), v, key),
                           "state": x["state"], "command": x["command"]})
-    return _start_writer(Writer(dev_id, items, spec["query"], settings())).view()
+    return _start_writer(Writer(dev_id, items, spec["query"], settings(), apply=spec["apply"])).view()
+
+
+class ModuleCal:
+    """The module's own calibration (LD2420): Calibrate mode for `seconds` of the empty room, then Apply keeps the
+    thresholds it found (and puts the module back to Normal). The mode must say Calibrate within a few seconds, else the
+    module firmware is older than 1.5.4 (Simple mode only). A stop before the end sets Normal: nothing is kept.
+    state: starting -> listening -> applying -> done | stopped | error; a job like a Writer (GET /api/radar/jobs/{id})."""
+
+    def __init__(self, dev_id: str, spec: dict, seconds: int):
+        self.id, self.dev, self.spec, self.seconds = uuid.uuid4().hex[:12], dev_id, spec, seconds
+        self.state, self.error, self.left, self.ended, self.mode = "starting", "", seconds, 0.0, None
+        self.stop, self.bus = threading.Event(), None
+
+    def running(self) -> bool:
+        return self.state in ("starting", "listening", "applying")
+
+    def _said(self, topic: str, payload: str, retained: bool) -> None:
+        if topic == self.spec["mode"]["state"]:
+            with _lock:
+                self.mode = payload
+
+    def _set(self, **kw) -> None:
+        with _lock:
+            for k, v in kw.items():
+                setattr(self, k, v)
+
+    def run(self) -> None:
+        mode, apply = self.spec["mode"], self.spec["apply"]
+        try:
+            self.bus = BUS(self._said)
+            self.bus.open([mode["state"]] if mode["state"] else [])
+            self.bus.publish(mode["command"], "Calibrate")
+            start = _clock()
+            while self.mode != "Calibrate" and _clock() < start + 6:
+                if _wait(self.stop, 0.25):
+                    raise _Stopped
+            if self.mode != "Calibrate":
+                raise RuntimeError(OLD_FW)
+            self._set(state="listening")
+            end = _clock() + self.seconds
+            while _clock() < end:
+                self._set(left=max(0, round(end - _clock())))
+                if _wait(self.stop, 0.5):
+                    raise _Stopped
+            self._set(state="applying", left=0)
+            self.bus.publish(apply["command"], apply["press"])
+            _wait(self.stop, 3)
+            self._set(state="done")
+        except _Stopped:
+            self._normal()
+            self._set(state="stopped")
+        except Exception as e:                              # noqa: BLE001 - the window shows it
+            self._normal()
+            core.log.warning(f"[radar] {self.dev}: module calibration: {e}")
+            self._set(state="error", error=str(e))
+        finally:
+            if self.bus is not None:
+                self.bus.close()
+            self._set(ended=time.time())
+
+    def _normal(self) -> None:
+        try:
+            if self.bus is not None:
+                self.bus.publish(self.spec["mode"]["command"], "Normal")
+        except Exception:                                   # noqa: BLE001 - the module goes back to Normal at its next start
+            pass
+
+    def view(self) -> dict:
+        with _lock:
+            return {"id": self.id, "device": self.dev, "state": self.state, "error": self.error, "left": self.left,
+                    "seconds": self.seconds, "mode": self.mode}
+
+
+@core.app.post("/api/radar/{dev_id}/module-calibrate")
+def api_module_calibrate(dev_id: str, body: ModuleBody, request: Request):
+    """The module calibrates itself on the empty room for `seconds` (30-300, default 60), then Apply keeps it; the job
+    at once (GET /api/radar/jobs/{id}, DELETE it to stop: nothing is kept then)."""
+    core.house_token_only(request)
+    dev, node, spec = _of_device(dev_id)
+    if not can_module_calibrate(spec):
+        raise HTTPException(409, "this radar has no calibration of its own (no Calibrate mode or Apply in its description)")
+    lo, hi = MODULE_CAL_S
+    return _start_writer(ModuleCal(dev_id, spec, max(lo, min(hi, body.seconds or 60)))).view()
+
+
+@core.app.delete("/api/radar/jobs/{jid}")
+def api_job_stop(jid: str, request: Request):
+    core.house_token_only(request)
+    with _lock:
+        w = _jobs.get(jid)
+    if w is None:
+        raise HTTPException(404, "no such job")
+    w.stop.set()
+    return {"ok": True}
 
 
 @core.app.get("/api/radar/jobs/{jid}")

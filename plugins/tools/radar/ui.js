@@ -17,7 +17,8 @@
   const NA_WHY = 'The device never said this value, so it is not written (some radars ignore it at near gates).';
 
   // ---- a write in the background (the server paces it, reads it back and writes again what did not take) ----
-  const ONE = [['max_move_gate', 'Farthest gate, moving'], ['max_still_gate', 'Farthest gate, still'], ['timeout', 'Hold time after the last presence']];
+  const ONE = [['max_move_gate', 'Farthest gate, moving'], ['max_still_gate', 'Farthest gate, still'], ['min_gate', 'Nearest gate'],
+    ['max_gate', 'Farthest gate'], ['timeout', 'Hold time after the last presence']];
   const running = j => !!j && ['reading', 'writing', 'checking'].includes(j.state);
   const what = x => x.key === 'threshold' ? i18n(x.way === 'move' ? 'gate {0}, moving' : 'gate {0}, still', x.gate)
     : i18n((ONE.find(([k]) => k === x.key) || [x.key, x.key])[1]);
@@ -51,9 +52,10 @@
     const one = ONE.filter(([k]) => c.one[k]).map(([k, label]) => { const x = c.one[k];
       return `<div class="row"><span class="rlabel">${esc(i18n(label))}</span><span class="rval"><input type="number" data-fix="${k}" min="${x.min}" max="${x.max}" step="${x.step}"
         value="${num(x.value)}" style="width:72px"> <span class="unit">${esc(i18n(x.unit || ''))}</span></span></div>`; }).join('');
-    box.innerHTML = `<div class="bindcaption">${esc(i18n('A gate is 0.75 m of distance. A lower threshold sees less movement; n/a: the device did not say.'))}</div>
+    box.innerHTML = `<div class="bindcaption">${esc(i18n('A gate is {0} m of distance. A lower threshold sees less movement; n/a: the device did not say.', String(c.gate_m)))}${
+        c.firmware ? ' ' + esc(i18n('Radar firmware: {0}', c.firmware)) : ''}</div>
       <table class="rzt" style="width:100%;border-collapse:collapse;margin:6px 0"><tr class="bindcaption"><td>${esc(i18n('Gate'))}</td><td>${esc(i18n('From'))}</td>
-      <td>${esc(i18n('Moving, %'))}</td><td>${esc(i18n('Still, %'))}</td></tr>${rows}</table>${one}
+      <td>${esc(i18n(L.unit === '%' ? 'Moving, %' : 'Moving'))}</td><td>${esc(i18n(L.unit === '%' ? 'Still, %' : 'Still'))}</td></tr>${rows}</table>${one}
       <div class="row"><button class="dlg-btn primary" data-zsave>${esc(i18n('Send to the device'))}</button></div>
       <div class="bindcaption" data-zjob>${esc(note || '')}</div>
       ${Home.advanced(`<div class="row"><span class="rlabel">${esc(i18n('Longest hold time offered, s'))}<br><span class="bindcaption">${
@@ -385,11 +387,31 @@
     modalSections: [{match: d => !!radar[d.id], order: 6, hideCodes: d => (radar[d.id] || {}).hide || [],
       html: d => `<h3>${esc(i18n('Presence radar'))}</h3>${radar[d.id].calibrate ? `<div class="row"><span class="rlabel">${esc(i18n('Thresholds from the empty room'))}</span>
           <span class="rval"><button class="dlg-btn" data-rcal>${Home.icon('chart', 14)} ${esc(i18n('Calibrate presence'))}</button></span></div>` : ''}
+        ${radar[d.id].module_calibrate ? `<div class="row"><span class="rlabel">${esc(i18n('Thresholds from the empty room'))}<br><span class="bindcaption">${
+          esc(i18n('The radar listens to the empty room itself, then keeps what it found. Leave the room for the whole time.'))}</span></span>
+          <span class="rval"><input type="number" data-mcs min="30" max="300" step="10" value="60" style="width:64px" title="${esc(i18n('seconds'))}">
+          <button class="dlg-btn" data-mcal>${Home.icon('chart', 14)} ${esc(i18n('Calibrate presence'))}</button></span></div><div class="bindcaption" data-mcout></div>` : ''}
         ${radar[d.id].hold ? '<div data-rhold class="bindcaption">\u2026</div>' : ''}
         ${radar[d.id].zones ? `<details data-rzones><summary>${esc(i18n('Zones'))}</summary><div data-rzbox class="bindcaption">\u2026</div></details>` : ''}`,
       wire(box, d){
         const b = box.querySelector('[data-rcal]');
         if(b) b.onclick = () => wizard(d.id);
+        const mb = box.querySelector('[data-mcal]');
+        if(mb) mb.onclick = async () => {                   // the module's own calibration (LD2420): a job, followed here
+          const out = box.querySelector('[data-mcout]');
+          let j;
+          mb.disabled = true;
+          try { j = await send('POST', `/api/radar/${enc(d.id)}/module-calibrate`, {seconds: Number(box.querySelector('[data-mcs]').value) || 60}); }
+          catch(e){ mb.disabled = false; out.textContent = i18n(e.message || String(e)); return; }
+          while(['starting', 'listening', 'applying'].includes(j.state)){
+            out.textContent = j.state === 'listening' ? i18n('Listening to the empty room: {0} s left', j.left) : i18n(j.state === 'applying' ? 'Keeping the thresholds\u2026' : 'Starting\u2026');
+            await sleep(1000);
+            if(!box.isConnected) return;
+            try { j = await api(`/api/radar/jobs/${enc(j.id)}`); } catch(e){ out.textContent = i18n(e.message || String(e)); mb.disabled = false; return; }
+          }
+          mb.disabled = false;
+          out.textContent = j.state === 'done' ? i18n('Done: the radar keeps the new thresholds.') : i18n(j.error || 'Stopped: nothing was kept.');
+        };
         const hb = box.querySelector('[data-rhold]');
         if(hb) hold(hb, d);
         const det = box.querySelector('[data-rzones]');

@@ -158,7 +158,7 @@ def test_the_description_s_radar_roles_are_read_with_the_node_s_prefix(rd):
     assert me.can_calibrate(spec)
     got = rd.get("/api/radar/devices", headers=HOUSE).json()["devices"]
     # the per-gate channels are drawn by the radar section; the presence stays in Readings
-    assert got["radar_t"] == {"calibrate": True, "hide": ["g0_move_threshold", "g0_move_energy"], "zones": True}
+    assert got["radar_t"] == {"calibrate": True, "module_calibrate": False, "hide": ["g0_move_threshold", "g0_move_energy"], "zones": True}
 
 
 def test_a_description_without_engineering_mode_edits_zones_but_does_not_calibrate():
@@ -530,3 +530,86 @@ def test_the_live_card_with_the_hold_off_says_nothing_of_the_targets(rd, monkeyp
     assert (v["raw"], v["moving"], v["still"], v["gate"]) == (None, None, None, None)
     assert v["release"] is None and v["last_motion_s"] is None
     assert rd.get("/api/radar/radar_t/live", headers=HOUSE).json()["moving"] is None
+
+
+# ---- an LD2420 (fwgen 0.8): 16 gates of ~0.7 m, raw thresholds, Apply after the writes, its own calibration ----
+NODE20 = "air-acba98"
+
+
+def T20(rest):
+    return f"{NODE20}/{rest}"
+
+
+def ld2420_entities():
+    out = [{"domain": "binary_sensor", "name": "Presence", "role": "presence", "state_topic": "~/binary_sensor/presence/state"},
+           {"domain": "select", "name": "Operating Mode", "role": "radar_mode", "options": ["Normal", "Calibrate", "Simple"],
+            "state_topic": "~/select/operating_mode/state", "command_topic": "~/select/operating_mode/command"},
+           {"domain": "button", "name": "Apply Config", "role": "radar_apply", "payload_press": "PRESS",
+            "state_topic": "~/button/apply_config/state", "command_topic": "~/button/apply_config/command"},
+           {"domain": "text_sensor", "name": "Radar Firmware", "role": "radar_firmware", "state_topic": "~/sensor/radar_firmware/state"},
+           {"domain": "number", "name": "Timeout", "role": "radar_timeout", "unit": "s", "min": 0, "max": 255, "step": 5,
+            "state_topic": "~/number/timeout/state", "command_topic": "~/number/timeout/command"},
+           {"domain": "number", "name": "Min Gate", "role": "radar_min_gate", "min": 0, "max": 15, "step": 1,
+            "state_topic": "~/number/min_gate/state", "command_topic": "~/number/min_gate/command"}]
+    for g in range(16):
+        for way in ("move", "still"):
+            out.append({"domain": "number", "role": f"radar_{way}_threshold", "gate": g, "min": 0, "max": 65535, "step": 25,
+                        "name": f"G{g} {way} threshold", "state_topic": f"~/number/g{g}_{way}_threshold/state",
+                        "command_topic": f"~/number/g{g}_{way}_threshold/command"})
+    return out
+
+
+class ModeBus(FakeBus):
+    """The module: a mode asked is said back, unless it is an older firmware (stays Simple)."""
+    old = False
+
+    def publish(self, topic, payload):
+        super().publish(topic, payload)
+        if topic == T20("select/operating_mode/command"):
+            self.on(T20("select/operating_mode/state"), "Simple" if ModeBus.old else payload, False)
+
+
+@pytest.fixture
+def kit(rd, monkeypatch):
+    desc = {"schema": 1, "device": {"name": "air", "mac_suffix": True}, "entities": ld2420_entities()}
+    fw._save("devices", NODE20, {"node": NODE20, "hash": "0123456789ab", "description": desc, "received": 0})
+    monkeypatch.setitem(core.DEVICES, "kitchen", {"id": "kitchen", "transport": "mqtt", "esphome_node": NODE20, "controls": []})
+    monkeypatch.setattr(me, "BUS", ModeBus)
+    ModeBus.old = False
+    return rd
+
+
+def test_an_ld2420_has_16_gates_of_0_7_m_raw_thresholds_and_its_own_calibration(kit):
+    spec = me.spec_of(fw.description_of(core.DEVICES["kitchen"])[1])
+    assert sorted(spec["threshold"]["move"]) == list(range(16)) and me.n_gates(spec) == 16 and me.gate_m(spec) == 0.7
+    assert me.can_module_calibrate(spec) and not me.can_calibrate(spec) and "radar_min_gate" in spec["one"]
+    got = kit.get("/api/radar/devices", headers=HOUSE).json()["devices"]["kitchen"]
+    assert (got["module_calibrate"], got["calibrate"], got["zones"]) == (True, False, True)
+    c = kit.get("/api/radar/kitchen", headers=HOUSE).json()
+    assert c["gates"] == list(range(16)) and c["gate_m"] == 0.7 and c["limits"]["max"] == 65535 and c["module_calibrate"]
+
+
+def test_the_zones_of_an_ld2420_are_applied_after_the_writes(kit):
+    body = {"move": [None] * 15 + [4000], "min_gate": 2}
+    r = kit.post("/api/radar/kitchen", headers=HOUSE, json=body).json()
+    pub = me._jobs[r["id"]].bus.pub if me._jobs[r["id"]].bus else []
+    cmds = [p[0] for p in pub]
+    assert T20("number/g15_move_threshold/command") in cmds and T20("number/min_gate/command") in cmds
+    assert cmds.index(T20("button/apply_config/command")) > cmds.index(T20("number/g15_move_threshold/command"))
+    assert kit.post("/api/radar/kitchen", headers=HOUSE, json={"move": [1] * 17}).status_code == 400   # 16 gates
+
+
+def test_the_module_calibrates_itself_then_apply_keeps_it(kit):
+    j = kit.post("/api/radar/kitchen/module-calibrate", headers=HOUSE, json={"seconds": 45}).json()
+    assert j["state"] == "done" and j["seconds"] == 45 and j["mode"] == "Calibrate"
+    pub = ModeBus.made[-1].pub
+    assert pub == [(T20("select/operating_mode/command"), "Calibrate"), (T20("button/apply_config/command"), "PRESS")]
+    assert kit.post("/api/radar/kitchen/module-calibrate", headers=HOUSE, json={"seconds": 5}).json()["seconds"] == 30   # at least 30 s
+
+
+def test_an_older_module_firmware_is_said_and_left_in_normal(kit):
+    ModeBus.old = True
+    j = kit.post("/api/radar/kitchen/module-calibrate", headers=HOUSE, json={}).json()
+    assert j["state"] == "error" and "1.5.4" in j["error"]
+    assert ModeBus.made[-1].pub[-1] == (T20("select/operating_mode/command"), "Normal")        # nothing is kept
+    assert kit.post("/api/radar/radar_t/module-calibrate", headers=HOUSE, json={}).status_code == 409   # an LD2410

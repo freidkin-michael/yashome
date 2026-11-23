@@ -1,4 +1,4 @@
-# radar - zones and calibration of a yashGen presence radar (LD2410)
+# radar - zones and calibration of a yashGen presence radar (LD2410, LD2420)
 
 A yashGen device with an LD2410 module names its radar settings in its description by role (`radar_move_threshold`,
 `radar_still_threshold`, `radar_move_energy`, `radar_still_energy` with a `gate` 0-8, `radar_max_move_gate`,
@@ -52,7 +52,7 @@ first frame of someone coming in: the radar's presence going ON, or a live movin
 before the presence one turns the presence ON itself; also when the radar's own presence never went OFF). While held,
 the radar's OFF is not passed on. Motion and stillness count apart. The hold is released when:
 - the radar saw nobody (no moving, no still target, its presence OFF) for the **leave delay** (on the card next to the
-  option: 300 s, 10-3600); a target seen again stops that clock, also one that comes as a retained frame after a
+  option: 300 s, 1-3600); a target seen again stops that clock, also one that comes as a retained frame after a
   broker gap;
 - the door gates are on (Advanced: "Release fast after a move at the door gates", off by default; gates from - to,
   0-8, by default the farthest moving gate), the last movement was there and then the room was empty for 20 s (3-600);
@@ -63,7 +63,7 @@ the radar's OFF is not passed on. Motion and stillness count apart. The hold is 
   Only a still target with the moving one OFF counts; a moving target still ON, or a radar with no target topics (a
   presence alone), is never released this way. The cost: a person who really sits with no movement the radar can see
   (asleep on the sofa) for longer than this is released too; raise it (Advanced, up to 12 h) for a room like that;
-- the radar was offline for the leave delay (its availability topic, or no state for long: the core's liveness):
+- the radar was offline for the leave delay, at least 10 s: a broker reconnect is no leave (its availability topic, or no state for long: the core's liveness):
   its last still=ON does not keep the hold, and the presence becomes OFF ("radar offline");
 - the option is turned off (the hold ends at once, the presence becomes the radar's own value).
 The card says "Held since hh:mm" or "Released at hh:mm: <why>", and what the radar says now (moving at gate n, a still
@@ -121,3 +121,15 @@ Routes (all with the house token):
 | `requires` | `fwdesc` |
 
 Setup: turn `radar` on in Settings -> Maintenance -> Plug-ins and update (it brings `fwdesc`). There is no Settings page.
+
+## LD2420
+
+A description with `radar_apply` is an LD2420 (fwgen 0.8): 16 gates of ~0.7 m, thresholds as raw energies (0-65535,
+the ranges come from the description), `radar_min_gate` / `radar_max_gate` and `radar_timeout`. Its numbers only stage
+a new config: every write of the zones ends with Apply (`radar_apply`), which writes them into the module. It has no
+per-gate energies, so the house wizard does not run on it; the module calibrates itself instead
+(`POST /api/radar/{id}/module-calibrate {seconds}`, 30-300 s, 60 by default; a job like a write, `DELETE
+/api/radar/jobs/{id}` stops it): Calibrate mode for the empty room, then Apply keeps the thresholds it found and puts
+the module back to Normal. The mode must say Calibrate within 6 s; a module firmware older than 1.5.4 stays in Simple
+mode, the job says so and sets Normal (nothing is kept). Stopped or failed: Normal, nothing kept. The zones show the
+module firmware (`radar_firmware`).

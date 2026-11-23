@@ -18,7 +18,8 @@ GATE_CM = 75                    # an LD2410 gate is 0.75 m; its moving distance 
 # there before a still person the radar cannot see used to release the hold within seconds
 DEFAULTS = {"on": False, "exit_on": False, "exit_from": None, "exit_to": None, "empty_s": 20, "max_s": 3600,
             "silent_s": 300, "moving_topic": "", "still_topic": "", "distance_topic": ""}
-LIMITS = {"exit_from": (0, 8), "exit_to": (0, 8), "empty_s": (3, 600), "max_s": (300, 43200), "silent_s": (10, 3600)}
+LIMITS = {"exit_from": (0, 8), "exit_to": (0, 8), "empty_s": (3, 600), "max_s": (300, 43200), "silent_s": (1, 3600)}
+OFFLINE_MIN_S = 10                 # a radar gone from the broker lets go after the leave delay, never under this: a reconnect is no leave
 TOPICS = ("moving_topic", "still_topic", "distance_topic")
 SIG = {"radar_moving": "moving", "radar_still": "still", "radar_moving_distance": "mdist"}
 SAVE_S = 10                     # the timers of a hold are written at most this often (a change of `held` at once)
@@ -210,7 +211,7 @@ def why_release(dev_id: str, now: float):
         if cfg["still_topic"] and sig.get("still") and not sig.get("moving") \
                 and now - (s["last_motion"] or s["since"] or now) >= cfg["max_s"]:
             return "max"
-        if s["offline_since"] is not None and now - s["offline_since"] >= cfg["silent_s"]:
+        if s["offline_since"] is not None and now - s["offline_since"] >= max(cfg["silent_s"], OFFLINE_MIN_S):
             return "offline"
     return None
 
@@ -232,7 +233,7 @@ def expected_release(dev_id: str, now: float):
         if cfg["still_topic"] and sig.get("still") and not sig.get("moving"):
             due.append(((s["last_motion"] or s["since"] or now) + cfg["max_s"], "max"))
         if s["offline_since"] is not None:
-            due.append((s["offline_since"] + cfg["silent_s"], "offline"))
+            due.append((s["offline_since"] + max(cfg["silent_s"], OFFLINE_MIN_S), "offline"))
     if not due:
         return None
     at, why = min(due)
