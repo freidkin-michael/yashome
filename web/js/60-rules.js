@@ -343,8 +343,7 @@ function ruleCard(r){
     const btn = e.currentTarget;
     btn.disabled = true; const prev = btn.innerHTML; btn.textContent = '\u2026';
     try{
-      await api('/api/rules/run', {method:'POST',
-        headers:{'Content-Type':'application/json'}, body: JSON.stringify({id:r.id})});
+      await runRuleNow(r.id);
       btn.innerHTML = icon('check', 18);
       setTimeout(()=>{ btn.innerHTML = prev; btn.disabled = false; }, 900);
     }catch(err){
@@ -381,7 +380,9 @@ async function rulesChanged(){
   try { RULES = await api('/api/rules'); } catch(e){}
   renderTabs(); rulesRedraw();
 }
-const runRuleNow = id => api('/api/rules/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})});
+// a rule with an end: the house says when the end follows (nobody holds the start), the toast tells it
+const runRuleNow = id => api('/api/rules/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})})
+  .then(r => { if(r && r.end_in) notifyFail(i18n('Test: started, the end follows in {0} s').replace('{0}', r.end_in)); return r; });
 const devGestureNo = g => { const m = String(g || '').match(/^(\d+)_/); return m ? +m[1] : 0; };
 const devSingle = v => v === 'single' || /_single$/.test(v);
 // the rules of one device as rows: trigger rows, then target rows, then condition-only ones; a button

@@ -540,11 +540,28 @@ def _nothing_sent_why(b: dict) -> str:
     return f"{name} {code} is not a dimmer"
 
 
+TEST_END_S = 5     # a test run of a rule with an end: its end follows this soon when nothing holds the start
+
+
+def _test_end_after(src: str, scode: str, g: str, b: dict):
+    """A test run of a rule with an end whose source is not in the start state now (nobody there): its end
+    follows in TEST_END_S s, so the test leaves nothing on. A real start cancels it. -> the seconds, or None."""
+    e = b.get("end")
+    if g not in ("true", "false") or not isinstance(e, dict) or e.get("action") not in ("on", "off"):
+        return None
+    v = (_status_copy(src, {}).get("values") or {}).get(scode)
+    if isinstance(v, bool) and v == (g == "true"):
+        return None                                  # the start state holds: the real edge ends it
+    _schedule_deferred(f"end|b|{src}|{scode}|{g}", TEST_END_S, b.get("target"), b.get("code"), e["action"] == "on", "end")
+    return TEST_END_S
+
+
 @use_route
 @app.post("/api/rules/run")
 async def rule_run(body: RuleIdBody, request: Request):
     """Manually fire a rule's action(s) to test the wiring -- ignores the rule's
-    enabled flag, time window and conditions. A rule with an end runs its start only."""
+    enabled flag, time window and conditions. A rule with an end runs its start; its end follows in
+    TEST_END_S s when the source is not in the start state now (end_in in the answer)."""
     rid = body.id
     parts = rid.split("|")
     if parts[0] == "b" and len(parts) == 4:
@@ -572,7 +589,8 @@ async def rule_run(body: RuleIdBody, request: Request):
             if res["error"] == "offline":
                 raise HTTPException(409, f"{who} is {res.get('why') or 'offline'}: nothing was sent")
             raise HTTPException(502, f"{who}: {res['error']}")
-        return {"ok": True, **(res if isinstance(res, dict) else {})}
+        end_in = _test_end_after(src, scode, g, b)
+        return {"ok": True, **(res if isinstance(res, dict) else {}), **({"end_in": end_in} if end_in else {})}
     if parts[0] == "a" and len(parts) >= 3:
         _need_broker()
         rule = next((r for r in _project_rules() if r["id"] == rid), None)

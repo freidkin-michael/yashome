@@ -92,10 +92,26 @@ class BothEdges(Base):
         app._safe_rule_edge(SRC, "presence", "true")
         self.assertEqual(self.sent, [(LAMP, "state", True)])
 
-    def test_run_sends_the_start_only(self):
+    def test_run_sends_the_start_only_while_someone_is_there(self):
         self.put(end={"action": "off", "delay_s": 0})
-        asyncio.run(app.rule_run(app.RuleIdBody(id=f"b|{SRC}|presence|true"), HOUSE_REQ))
+        app._status_cache[SRC] = {"values": {"presence": True}}
+        self.addCleanup(app._status_cache.pop, SRC, None)
+        res = asyncio.run(app.rule_run(app.RuleIdBody(id=f"b|{SRC}|presence|true"), HOUSE_REQ))
         self.assertEqual(self.sent, [(LAMP, "state", True)])
+        self.assertNotIn("end_in", res)
+        self.assertNotIn(TOK, app._pending)
+
+    def test_run_with_nobody_there_ends_in_5_s(self):
+        self.put(end={"action": "off", "delay_s": 0})
+        app._status_cache[SRC] = {"values": {"presence": False}}
+        self.addCleanup(app._status_cache.pop, SRC, None)
+        res = asyncio.run(app.rule_run(app.RuleIdBody(id=f"b|{SRC}|presence|true"), HOUSE_REQ))
+        self.assertEqual(self.sent, [(LAMP, "state", True)])
+        self.assertEqual(res["end_in"], 5)
+        self.assertIs(app._pending[TOK]["value"], False)
+        self.assertAlmostEqual(app._pending[TOK]["run_at"], time.time() + 5, delta=2)
+        app._fire_deferred(TOK)
+        self.assertEqual(self.timer_sent, [(LAMP, "state", False)])
 
 
 class Delay(Base):
