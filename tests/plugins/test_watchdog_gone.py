@@ -4,7 +4,6 @@ notice for all its devices; the zigbee and thread plug-ins' own notices are neve
 import json
 import os
 import sys
-import time
 import types
 
 import pytest

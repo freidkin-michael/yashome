@@ -22,3 +22,5 @@ ignore = ["E402", "E501", "E731", "E702", "E741"]
 "plugins/tools/family/__init__.py" = ["F401"]
 "plugins/devices/panels/__init__.py" = ["F401"]
 "plugins/tools/map/__init__.py" = ["F401"]
+# the ESP side fixture imported from test_panels_esp: the tests name it as their parameter
+"tests/plugins/test_panels_beacon.py" = ["F811"]
