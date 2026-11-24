@@ -225,3 +225,32 @@ def test_a_device_card_takes_its_automations_from_the_core_and_esc_goes_to_a_win
     assert "esc over a window: sheet block window null" in log, log          # the window closes alone, the card stays
     assert "after refresh: sheet block refreshed" in log, log
     assert "esc without a window: sheet none" in log, log                    # as before
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here")
+def test_show_and_find_on_the_map_zoom_to_the_device_and_offer_move():
+    with tempfile.TemporaryDirectory() as d:
+        shutil.copy(HERE / "map_ui" / "harness.html", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
+        page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
+                               f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html?find=1"], capture_output=True, text=True, timeout=90).stdout
+    log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
+    assert "DONE" in log and "ERROR" not in log and "REJECTED" not in log and "FAIL" not in log, log
+    assert "focus: true 6" in log, log                       # Show on the map: Move offered, the icon over its neighbours
+    assert "move: Tap the new spot" in log, log
+    assert "moved: true 1" in log, log                       # one tap puts it there, saved once
+    assert "find lists: true" in log and "picked: true" in log, log   # the magnifier lists what is on the plan; a pick offers Move
+    assert "a tap elsewhere: false" in log, log              # a tap elsewhere drops the offer
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here")
+def test_a_dimmer_window_has_its_level_and_folds_its_rules():
+    with tempfile.TemporaryDirectory() as d:
+        shutil.copy(HERE / "map_ui" / "harness.html", d)
+        _map_ui(d); shutil.copy(HERE.parent.parent / "display.js", d)
+        page = subprocess.run([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=60000",
+                               f"--user-data-dir={d}/chrome", "--dump-dom", f"file://{d}/harness.html?dimmer=1"], capture_output=True, text=True, timeout=90).stdout
+    log = page.split('<pre id="out">', 1)[-1].split("</pre>", 1)[0]
+    assert "DONE" in log and "ERROR" not in log and "REJECTED" not in log and "FAIL" not in log, log
+    assert "slider: 50 rules: folded Automations (2)" in log, log     # 127 of 0-254; a device with controls folds its rules, with their count
+    assert 'sent: [["dim1","brightness",80]] 80%' in log, log           # the level goes out on release, 0-100 like its card

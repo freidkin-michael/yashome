@@ -1,5 +1,7 @@
     // ---- toolbar ----
     q('fit').onclick = fit;
+    q('find').onclick = () => thingList(esc(i18n('Find on the map')), '', id => { closeSheet(); focusDevice(id, true); }, '',
+      () => cands.filter(c => placedDev().has(c.id)));                    // what is on the plan; a pick zooms to it, pulses it, offers Move
     q('left').onclick = () => thingList(esc(i18n('Left to place')) + ': ' + unplaced().length, '', id => { S.mode = 'place'; S.pending = {id}; closeSheet(); draw(); });       // a pick, then a tap on the plan
     q('live').onchange = () => { S.live = q('live').checked; localStorage.setItem('map.live', S.live ? '1' : '0'); draw(); };
     q('legend').onclick = () => {

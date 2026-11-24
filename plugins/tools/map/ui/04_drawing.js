@@ -88,6 +88,11 @@
       hint.style.pointerEvents = S.mode === 'path' || S.mode === 'edit' ? 'auto' : 'none';
       hint.textContent = S.mode === 'move' ? i18n('Tap the new spot') : S.mode === 'place' ? i18n('Tap the spot for') + ' ' + showName((cands.find(c => c.id === (S.pending || {}).id) || {}).name || '') :
         S.mode === 'seg' ? i18n('Tap the first and the last point of the part') : S.mode === 'linkpick' ? i18n('Tap the lamp this switch turns on') : '';
+      if(S.mode === 'focus'){                                         // "Show on the map": its name and Move, until a tap elsewhere
+        hint.style.pointerEvents = 'auto'; hint.textContent = (S.focusName || '') + ' ';
+        const mv = document.createElement('button'); mv.className = 'dlg-btn'; mv.dataset.m = 'focusmove'; mv.textContent = i18n('Move');
+        mv.onclick = ev => { ev.stopPropagation(); S.mode = 'move'; draw(); }; hint.append(mv);
+      }
       if(S.mode === 'wall'){
         hint.style.pointerEvents = 'auto';
         hint.innerHTML = `${esc(i18n('Tap, tap: a new wall. A tap on a wall: remove it.'))}

@@ -36,6 +36,7 @@
         }
         draw(); return;
       }
+      if(S.mode === 'focus'){ S.mode = ''; S.pending = null; draw(); }      // a tap elsewhere: the Move offer goes, the tap acts as usual
       if(S.mode === 'place'){ data.items.push({id: uid(), kind: 'device', dev: S.pending.id, name: '', type: '', x: at.x, y: at.y, room: ''}); S.mode = ''; S.pending = null; changed(); return; }
       if(S.mode === 'move'){ const it = data.items.find(i => i.id === S.pending.id); if(it){ it.x = at.x; it.y = at.y; } S.mode = ''; S.pending = null; changed(); return; }
       if(icon && !EDIT()){                                                  // a watcher: a thing opens its device (a load: the one that switches it)

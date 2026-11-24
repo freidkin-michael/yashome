@@ -39,7 +39,7 @@
       fit();
       draw();
       const want = sessionStorage.getItem('map.focus');                  // "Show on the map" in a device window
-      if(want){ sessionStorage.removeItem('map.focus'); focusDevice(want); }
+      if(want){ sessionStorage.removeItem('map.focus'); focusDevice(want, true); }
       return true;
     }
     // the underlay: its own picture, placed (x, y, w, h in frame units), turned around its middle, see-through; a house of before has its scheme
@@ -340,7 +340,7 @@
         delete e.dataset.fan;
       });
     }
-    function focusDevice(id){                                                  // zoom to a device's icon(s) and make them pulse a while
+    function focusDevice(id, offer){                                           // zoom to a device's icon(s) and make them pulse a while
       const own = new Set([id, ...cands.filter(c => (c.members || []).includes(id)).map(c => c.id)]);     // a member of a merged icon: the icon that stands for it
       let ids = data.items.filter(i => i.kind === 'device' && own.has(i.dev)).map(i => i.id);
       if(!ids.length) ids = data.items.filter(i => i.kind === 'load' && data.links.some(l => l.load === i.id && l.dev === id)).map(i => i.id);   // a lamp it drives
@@ -348,8 +348,12 @@
       zoomTo(ids, 3);                                                          // close enough to find it, the room still around it
       setTimeout(() => ids.forEach(x => {
         const el = q('icons').querySelector(`[data-id="${CSS.escape(x)}"]`);
-        if(el){ el.dataset.focus = '1'; el.style.animation = 'mpulse 1.4s 4'; setTimeout(() => { el.style.animation = ''; }, 6000); }
+        if(el){ el.dataset.focus = '1'; el.style.animation = 'mpulse 1.4s 4'; el.style.zIndex = '6'; setTimeout(() => { el.style.animation = ''; el.style.zIndex = ''; }, 6000); }
       }), 60);
+      if(offer && ids.length === 1 && EDIT()){                               // one icon: the hint names it, with Move
+        const it = data.items.find(i => i.id === ids[0]);
+        S.mode = 'focus'; S.pending = it; S.focusName = dispName(cands.find(c => c.id === it.dev) || {id: it.dev, name: it.dev}); draw();
+      }
     }
     function zoomTo(ids, most = 8){                                            // fit the plan to these icons, at most `most` times in
       const p = plan(), its = data.items.filter(i => ids.includes(i.id));

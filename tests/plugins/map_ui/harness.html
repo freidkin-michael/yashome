@@ -82,6 +82,19 @@ if(DEVRULES){
   Home.deviceRules = (box, id, opts) => { window.__drCalls.push({id, back: typeof opts.back, compact: !!opts.compact, gone: typeof opts.gone}); box.innerHTML = '<div data-dr="1">Button 1: Lamp</div>'; };
   Home.modalId = () => window.__modal || null;
 }
+const FIND = location.search.includes('find');                  // Show on the map / Find on the map: zoom to it, the hint offers Move
+if(FIND){
+  mapData.items = [{id: 's1', kind: 'device', dev: 'sw1', name: '', type: '', x: 0.3, y: 0.6, room: ''}];
+  sessionStorage.setItem('map.focus', 'sw1');
+}
+const DIMMER = location.search.includes('dimmer');              // a dimmer's window: its level as a slider, its rules folded with their count
+if(DIMMER){
+  mapData.items = [{id: 'd1', kind: 'device', dev: 'dim1', name: '', type: '', x: 0.3, y: 0.6, room: ''}];
+  window.STATE.dim1 = {online: true, values: {state: true, brightness: 127}};
+  Home.devices = () => [{id: 'dim1', name: 'Dimmer 1', category: 'dimmer', controls: [{code: 'state', kind: 'switch'}, {code: 'brightness', kind: 'bright', min: 0, max: 254}]}];
+  window.__sent = []; Home.sendControl = (dev, code, v) => { window.__sent.push([dev, code, v]); return Promise.resolve(); };
+  Home.deviceRules = box => { box.innerHTML = '<div class="devrule"><button class="devrule-run"></button></div><div class="devrule"><button class="devrule-run"></button></div>'; };
+}
 const NOSCHEME = location.search.includes('noscheme');            // a new house: no drawing, zones on a grid
 if(NOSCHEME) mapData.scheme_img = false;
 const UL = location.search.includes('underlay');                  // the plan of the flat is an SVG underlay, shown, half see-through
@@ -161,6 +174,32 @@ function press(el){
     const on = badges(), live = $(box, 'input[data-m="live"]');
     live.checked = false; live.dispatchEvent(new Event('change')); await sleep(50);
     log('phones: ' + JSON.stringify([on, badges()]));
+    log('DONE'); document.getElementById('out').textContent = out.join('\n'); return;
+  }
+  if(FIND){
+    await sleep(200);
+    const hint = $(box, '[data-m="hint"]'), mv = () => $(box, '[data-m="focusmove"]'), view = $(box, '[data-m="view"]');
+    log('focus: ' + !!mv() + ' ' + (box.querySelector('[data-id="s1"]').style.zIndex || '-'));
+    mv().click(); await sleep(50);
+    log('move: ' + hint.textContent);
+    const r = view.getBoundingClientRect(); ptr(view, r.left + r.width * 0.7, r.top + r.height * 0.3); await sleep(900);
+    log('moved: ' + (mapData.items[0].x !== 0.3 && mapData.items[0].y !== 0.6) + ' ' + puts.length);
+    press($(box, '[data-m="find"]')); await sleep(80);
+    const row = document.querySelector('[data-pick="sw1"]');
+    log('find lists: ' + !!row);
+    if(row) row.click(); await sleep(150);
+    log('picked: ' + !!mv());
+    ptr(view, r.left + r.width * 0.1, r.top + r.height * 0.1); await sleep(50);
+    log('a tap elsewhere: ' + !!mv());
+    log('DONE'); document.getElementById('out').textContent = out.join('\n'); return;
+  }
+  if(DIMMER){
+    const view = $(box, '[data-m="view"]'), sheet = $(box, '[data-m="sheet"]'), ic = box.querySelector('[data-id="d1"]').getBoundingClientRect();
+    ptr(view, ic.left + ic.width / 2, ic.top + ic.height / 2); await sleep(150);
+    const r = sheet.querySelector('[data-br]'), det = sheet.querySelector('[data-s="rules"]');
+    log('slider: ' + (r ? r.value : '-') + ' rules: ' + (det ? (det.open ? 'open' : 'folded') + ' ' + det.querySelector('summary').textContent : '-'));
+    if(r){ r.value = '80'; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); }
+    log('sent: ' + JSON.stringify(window.__sent) + ' ' + sheet.querySelector('[data-brpc="0"]').textContent);
     log('DONE'); document.getElementById('out').textContent = out.join('\n'); return;
   }
   if(DEVRULES){

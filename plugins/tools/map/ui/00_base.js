@@ -39,6 +39,7 @@
     boiler: '<rect x="6" y="3" width="12" height="18" rx="4"/><path d="M12 8v3M10 15h4"/>',
     other: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
     fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+    search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
     stack: '<rect x="8" y="3" width="12" height="12" rx="2"/><path d="M5 8v10a2 2 0 0 0 2 2h10"/>',
     menu: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',                     // a sheet's Apply, Remove and Exit

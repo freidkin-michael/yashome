@@ -1,9 +1,9 @@
     // ---- the sheets: a spot, a new load, what a switch drives, a thing, a link ----
     // the list of what is not on the plan yet: by room, inside a room by kind; a pick goes to onPick(id)
-    function thingList(head, foot, onPick, top = ''){                   // top: buttons right under the search, above the list (always in sight)
+    function thingList(head, foot, onPick, top = '', from = unplaced){   // top: buttons right under the search, above the list (always in sight); from: what it lists
       const list = () => {
         const f = (sheet.querySelector('[data-s="find"]') || {value: ''}).value.trim().toLowerCase();
-        return unplaced().filter(c => !f || [dispName(c), realName(c), showName(roomOfC(c)), roomOfC(c), c.detail, kindName(c.category)].join(' ').toLowerCase().includes(f));
+        return from().filter(c => !f || [dispName(c), realName(c), showName(roomOfC(c)), roomOfC(c), c.detail, kindName(c.category)].join(' ').toLowerCase().includes(f));
       };
       const thingRow = c => `<div data-pick="${esc(c.id)}" style="padding:8px 4px;border-bottom:1px solid var(--line);cursor:pointer;font-size:16px;display:flex;gap:10px;align-items:center">
         <span style="width:24px;display:inline-block;color:#cfd8e3">${ico(c.category, 22)}</span><span>${esc(dispName(c))}<br><span class="bindcaption">${esc([kind1(c.category), c.online === false ? i18n('offline') : ''].filter(Boolean).join(' \u00b7 '))}</span></span></div>`;
@@ -88,6 +88,12 @@
         for(const k of ((d && d.controls) || [])) if((c.code ? k.code === c.code : /^state/.test(k.code)) && (k.kind === 'switch' || /^state/.test(k.code)) && typeof (st.values || {})[k.code] === 'boolean')
           switches.push({dev: c.dev, code: k.code, on: st.values[k.code], label: k.label || k.code});
       }
+      const brights = [];                                               // a dimmer's level: a slider per brightness channel, 0-100 like its card
+      for(const c of chans){
+        const d = ((Home.devices && Home.devices()) || []).find(x => x.id === c.dev), vals = (Home.state(c.dev) || {}).values || {};
+        for(const k of ((d && d.controls) || [])) if(k.kind === 'bright' && (!c.code || k.code === c.code.replace(/^state/, 'brightness')) && typeof vals[k.code] === 'number')
+          brights.push({dev: c.dev, code: k.code, pct: Math.max(0, Math.min(100, Math.round((vals[k.code] - (k.min || 0)) / (((k.max == null ? 100 : k.max) - (k.min || 0)) || 1) * 100)))});
+      }
       const chanLabel = w => { const m = /^state_(left|center|right|l(\d+))$/.exec(w.code); return !m ? w.label : m[2] ? i18n('Channel') + ' ' + m[2] : i18n({left: 'Left key', center: 'Middle key', right: 'Right key'}[m[1]]); };
       const stateTxt = V.bad ? V.tip.split(' - ')[1] || i18n('no contact') : switches.length ? '' : [V.badge, V.glow ? i18n('on') : ''].filter(Boolean).join(' \u00b7 ');
       openSheet(`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="display:flex;gap:10px;align-items:center"><span style="color:#cfd8e3">${iconOf(it)}</span>
@@ -96,7 +102,9 @@
         ${switches.length ? `<div style="margin:10px 0">${switches.map((w, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0"><span>${esc(switches.length > 1 ? chanLabel(w) : nameOf(it))}</span>
           <div class="toggle${w.on ? ' on' : ''}" data-ctl="${i}"></div></div>`).join('')}</div>` : ''}
         ${it.kind === 'device' && data.links.some(l => l.dev === it.dev) ? `<div class="bindcaption" style="margin:6px 0">${esc(i18n('Turns on'))}: ${data.links.filter(l => l.dev === it.dev).map(l => esc(showName((data.items.find(i => i.id === l.load) || {}).name || ''))).filter(Boolean).join(', ')}</div>` : ''}
-        ${it.kind === 'device' ? '<div data-s="does"></div>' : ''}
+        ${brights.map((b, i) => `<div style="display:flex;align-items:center;gap:8px;padding:4px 0"><span class="bindcaption">${esc(i18n('Brightness'))}</span>
+          <input type="range" min="1" max="100" value="${b.pct}" data-br="${i}" style="flex:1"><span data-brpc="${i}" style="min-width:3em;text-align:right">${b.pct}%</span></div>`).join('')}
+        ${it.kind === 'device' ? `<details data-s="rules"${switches.length || brights.length ? '' : ' open'}><summary class="bindcaption" style="margin-top:8px;cursor:pointer">${esc(i18n('Automations'))}</summary><div data-s="does"></div></details>` : ''}
         ${links.map((l, i) => `<div class="bindcaption" style="margin:6px 0">${esc(i18n('Controlled by'))}: ${esc(dispName(cands.find(c => c.id === l.dev) || {id: l.dev, name: l.dev}))}${l.code ? ' / ' + esc(chanName(l.dev, l.code)) : ''}${l.seg && l.seg.length ? ' (' + (l.seg[0] + 1) + '-' + (l.seg[1] + 1) + ')' : ''}
           <button class="dlg-btn" data-unlink="${i}" style="padding:2px 8px">&times;</button></div>`).join('')}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${it.kind === 'load' ? `<button class="dlg-btn primary" data-s="link">${esc(i18n('Link'))}</button>` : (['switch', 'dimmer', 'socket'].includes(cand.category) ? `<button class="dlg-btn primary" data-s="drives">${esc(i18n('What it turns on'))}</button>` : '')}
@@ -106,6 +114,17 @@
       reveal(it.x, it.y);
       if(it.kind === 'device' && Home.deviceRules)      // its automations, editable in place (the core's rule editor opens over the map)
         Home.deviceRules(sheet.querySelector('[data-s="does"]'), it.dev, {compact: true, gone: () => !sheet.isConnected || sheet.style.display === 'none'});
+      sheet.querySelectorAll('[data-br]').forEach(r => {                // the level shows while dragged, goes out on release
+        const b = brights[+r.dataset.br], pc = sheet.querySelector(`[data-brpc="${r.dataset.br}"]`);
+        ['pointerdown', 'pointermove', 'pointerup'].forEach(t => r.addEventListener(t, e => e.stopPropagation()));
+        r.oninput = () => { pc.textContent = r.value + '%'; };
+        r.onchange = () => Home.sendControl(b.dev, b.code, +r.value);
+      });
+      const rulesBox = sheet.querySelector('[data-s="does"]'), rulesSum = sheet.querySelector('[data-s="rules"] summary');
+      if(rulesBox && rulesSum){                                          // the folded line says how many rules it has
+        const count = () => { const n = rulesBox.querySelectorAll('.devrule-run').length; rulesSum.textContent = i18n('Automations') + (n ? ` (${n})` : ''); };
+        new MutationObserver(count).observe(rulesBox, {childList: true, subtree: true}); count();
+      }
       sheet.querySelectorAll('[data-ctl]').forEach(b => { b.onclick = () => { const w = switches[+b.dataset.ctl]; b.classList.toggle('on', !w.on); Home.sendControl(w.dev, w.code, !w.on); setTimeout(() => { if(sheet.style.display !== 'none' && sheet.querySelector('[data-ctl]')) itemSheet(it); }, 900); }; });
       sheet.querySelector('[data-s="close"]').onclick = closeSheet;
       sheet.querySelectorAll('[data-unlink]').forEach(b => { b.onclick = () => { data.links.splice(+b.dataset.unlink, 1); closeSheet(); changed(); }; });

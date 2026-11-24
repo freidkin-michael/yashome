@@ -30,6 +30,7 @@
     // the help sheet and the header's dragged "?" (README "Help")
     help: [
       {id: 'map.fit', screen: 'tab:p:map', sel: '[data-m="fit"]', title: 'Fit the plan', text: 'Fits the whole plan into the window.'},
+      {id: 'map.find', screen: 'settings:rooms', sel: '[data-m="find"]', title: 'Find on the map', text: 'A thing on the plan: the map zooms to it, makes it pulse and offers Move.'},
       {id: 'map.left', screen: 'settings:rooms', sel: '[data-m="left"]', title: 'Left to place', text: 'The things not on the plan yet: pick one, then tap its spot.'},
       {id: 'map.more', screen: 'tab:p:map', sel: '[data-m="more"]', title: 'More', text: 'On a narrow screen: the rest of the bar\'s buttons.'},
       {id: 'map.newroom', screen: 'settings:rooms', sel: '[data-m="newroom"]', title: 'New room',
