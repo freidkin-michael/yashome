@@ -79,13 +79,31 @@ def candidates() -> dict:
     return {d["id"]: c["code"] for d in list(core.DEVICES.values()) if (c := presence_of(d))}
 
 
-def derived(topic: str) -> dict:
-    """ESPHome's ld2410 names beside the presence: <x>_moving, <x>_still (binary_sensor), <x>_moving_distance (sensor)."""
+def derived(topic: str, own=None) -> dict:
+    """The target topics beside the presence: yashGen's moving_target / still_target, a house YAML's moving / still
+    (binary_sensor), moving_distance (sensor). own: the topics a described device has (its yashGen description);
+    then only those count (an LD2420 has no target topics), else the house YAML names."""
     if not topic.endswith("presence/state"):
         return {k: "" for k in TOPICS}
     base = topic[:-len("presence/state")]
-    return {"moving_topic": base + "moving/state", "still_topic": base + "still/state",
-            "distance_topic": base.replace("/binary_sensor/", "/sensor/") + "moving_distance/state"}
+    opts = {"moving_topic": [base + "moving_target/state", base + "moving/state"],
+            "still_topic": [base + "still_target/state", base + "still/state"],
+            "distance_topic": [base.replace("/binary_sensor/", "/sensor/") + "moving_distance/state"]}
+    if own is None:
+        return {k: v[-1] for k, v in opts.items()}
+    return {k: next((t for t in v if t in own), "") for k, v in opts.items()}
+
+
+def _own_topics(dev: dict):
+    """The state topics of a device that has a yashGen description (its own channels, not this part's), else None."""
+    fw = core.use("fwdesc")
+    try:
+        desc = fw.description_of(dev)[1] if fw is not None and dev else None
+    except Exception:                                       # noqa: BLE001 - no description: the house YAML names
+        desc = None
+    if not desc:
+        return None
+    return {str(c.get("state_topic")) for c in dev.get("controls") or [] if not str(c.get("code") or "").startswith("radar_")}
 
 
 def config(dev_id: str) -> dict:
@@ -94,7 +112,7 @@ def config(dev_id: str) -> dict:
     dev = core.DEVICES.get(dev_id) or {}
     c = presence_of(dev)
     out = {**DEFAULTS, **(_cfg.get(dev_id) or {})}
-    top = derived(str((c or {}).get("state_topic") or ""))
+    top = derived(str((c or {}).get("state_topic") or ""), _own_topics(dev))
     for k in TOPICS:
         out[k] = out[k] or top[k]
     last = _last_gate(dev_id, dev)

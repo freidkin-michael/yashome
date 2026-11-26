@@ -71,8 +71,10 @@ target, nobody): walk out of the room and read the gate to set the door gates. T
 generic-MQTT report (`core.VALUE_FILTERS`), so the status cache, the rules and bindings (a light bound to the presence), the history
 and the dashboard all see the held value, with no edit of a rule. The radar's own value stays visible as the channel
 `presence_raw`, beside `radar_moving`, `radar_still` and `radar_moving_distance` (cm; gate = distance / 75 cm): a part
-of the device (`radar-hold`) the plug-in adds while the option is on. Their topics default to ESPHome's ld2410 names
-beside the presence (`<x>_moving`, `<x>_still`, `sensor/<x>_moving_distance`) and can be set in Advanced. The settings
+of the device (`radar-hold`) the plug-in adds while the option is on. Their topics are the ones the device has beside
+the presence: a yashGen node (it has a description) `moving_target`, `still_target`, `sensor/moving_distance`, and none
+it does not have (an LD2420 has no target topics: its presence alone keeps the hold); a device without a description
+gets the house YAML names (`<x>_moving`, `<x>_still`, `sensor/<x>_moving_distance`). They can be set in Advanced. The settings
 are kept in `plugin-data/radar/hold.json`, the holds and their timers in `plugin-state/radar/hold-state.json`: a restart
 keeps a hold. Nothing is sent to the device. A release is a report of the device's presence (the radar's own value then).
 
@@ -130,6 +132,8 @@ a new config: every write of the zones ends with Apply (`radar_apply`), which wr
 per-gate energies, so the house wizard does not run on it; the module calibrates itself instead
 (`POST /api/radar/{id}/module-calibrate {seconds}`, 30-300 s, 60 by default; a job like a write, `DELETE
 /api/radar/jobs/{id}` stops it): Calibrate mode for the empty room, then Apply keeps the thresholds it found and puts
-the module back to Normal. The mode must say Calibrate within 6 s; a module firmware older than 1.5.4 stays in Simple
+the module back to Normal. Once per LD2420, when it is first seen online, its presence timeout (`radar_timeout`, 30 s from
+the factory) is set to 10 s and applied, so a light goes off soon after the room empties; a value set later in Zones
+stays (`plugin-data/radar/module-defaults.json` lists the done ones). The mode must say Calibrate within 6 s; a module firmware older than 1.5.4 stays in Simple
 mode, the job says so and sets Normal (nothing is kept). Stopped or failed: Normal, nothing kept. The zones show the
 module firmware (`radar_firmware`).

@@ -350,6 +350,19 @@ def test_a_dead_session_connection_switches_engineering_off_through_the_house_s_
     assert rd.sent == [(T("switch/engineering/command"), "OFF")]
 
 
+def test_a_nan_or_inf_energy_is_no_reading_and_the_session_view_stays_json(rd):
+    """26.11: the bath LD2410 said "nan" for a gate while someone walked in; float() took it, the session's view
+    answered 500 (JSON has no nan) and the walk was lost. Such a value is dropped wherever a radar number is read."""
+    assert [me.reading(v) for v in ("12", "nan", "-inf", "inf", "x", None, 3)] == [12.0, None, None, None, None, None, 3.0]
+    sid, bus = _start(rd)
+    bus.on(T("sensor/g0_move_energy/state"), "18", False)
+    bus.on(T("sensor/g0_move_energy/state"), "nan", False)
+    bus.on(T("sensor/g1_move_energy/state"), "inf", False)
+    r = rd.get(f"/api/radar/sessions/{sid}", headers=HOUSE)
+    assert r.status_code == 200, r.text
+    assert r.json()["live"]["move"][:2] == [18.0, None]
+
+
 def test_engineering_mode_refused_at_the_start_is_switched_off_and_leaves_no_session(rd, monkeypatch):
     class Refusing(FakeBus):
         def __init__(self, on_message):
@@ -613,3 +626,14 @@ def test_an_older_module_firmware_is_said_and_left_in_normal(kit):
     assert j["state"] == "error" and "1.5.4" in j["error"]
     assert ModeBus.made[-1].pub[-1] == (T20("select/operating_mode/command"), "Normal")        # nothing is kept
     assert kit.post("/api/radar/radar_t/module-calibrate", headers=HOUSE, json={}).status_code == 409   # an LD2410
+
+
+def test_an_ld2420_gets_a_10_s_presence_timeout_once(kit, monkeypatch, tmp_path):
+    monkeypatch.setattr(me, "_defaults_path", lambda: tmp_path / "module-defaults.json")
+    monkeypatch.setattr(core, "_is_offline", lambda dev: False)
+    assert me.module_defaults() == ["kitchen"]
+    job = [j for j in me._jobs.values() if j.dev == "kitchen"][-1]
+    cmds = [p for p in (job.bus.pub if job.bus else [])]
+    assert (T20("number/timeout/command"), "10") in cmds or (T20("number/timeout/command"), 10) in cmds, cmds
+    assert [c[0] for c in cmds][-1] == T20("button/apply_config/command")       # applied after the write
+    assert me.module_defaults() == []                                           # once: a value set later stays

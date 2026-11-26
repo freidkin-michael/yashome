@@ -115,6 +115,16 @@ def _num(v, default):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else default
 
 
+def reading(v):
+    """A radar number as a finite float, else None: a module may say "nan" or "inf" (a gate it could not measure), which
+    float() takes but JSON cannot carry (a session or live view would answer 500)."""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
 def _gates(spec: dict) -> list:
     g = set()
     for kind in ("threshold", "energy"):
@@ -340,9 +350,8 @@ class Writer:
         return self.state in ("reading", "writing", "checking")
 
     def on_message(self, topic: str, payload: str, retained: bool) -> None:
-        try:
-            v = float(payload)
-        except ValueError:
+        v = reading(payload)
+        if v is None:
             return
         with _lock:
             self.said[topic] = v
@@ -475,9 +484,8 @@ class Session:
         if kind == "presence":
             self.presence[way] = payload.strip().upper() in ("ON", "TRUE", "1")
             return
-        try:
-            v = float(payload)
-        except ValueError:
+        v = reading(payload)
+        if v is None:
             return
         with _lock:
             if kind == "threshold":
@@ -615,11 +623,55 @@ def reap(now: float = None) -> None:
             _mark_open(sid, "", False)
 
 
+MODULE_TIMEOUT_S = 10           # an LD2420 keeps presence 30 s after the last movement, then the house's leave delay
+
+
+def _defaults_path():
+    return core.plugin_data("radar") / "module-defaults.json"
+
+
+def module_defaults() -> list:
+    """Once per radar with its own calibration (LD2420), online: its presence timeout set to MODULE_TIMEOUT_S and
+    applied, so a light goes off soon after the room empties. Done once: a value set later on the card stays.
+    -> the devices it started on."""
+    fw = core.use("fwdesc")
+    try:
+        done = set(json.loads(_defaults_path().read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        done = set()
+    started = []
+    for dev in list(core.DEVICES.values()) if fw is not None else []:
+        if dev.get("transport") != "mqtt" or dev["id"] in done or core.is_offline(dev["id"]):
+            continue
+        try:
+            spec = spec_of(fw.description_of(dev)[1] or {})
+        except Exception:                                   # noqa: BLE001 - one bad record must not stop the others
+            continue
+        x = spec["one"].get("radar_timeout")
+        if not can_module_calibrate(spec) or x is None or not spec["apply"]:
+            continue
+        item = {"key": "timeout", "way": None, "gate": None, "value": _in_range(_capped("timeout", x), MODULE_TIMEOUT_S, "timeout"),
+                "state": x["state"], "command": x["command"]}
+        _start_writer(Writer(dev["id"], [item], spec["query"], settings(), apply=spec["apply"]))
+        core.log.info(f"[radar] {dev['id']}: module presence timeout set to {MODULE_TIMEOUT_S} s (once)")
+        done.add(dev["id"])
+        started.append(dev["id"])
+    if started:
+        p = _defaults_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        core.atomic_json_dump(p, sorted(done), indent=1)
+    return started
+
+
 def _loop() -> None:
+    n = 0
     while True:
         try:
             reap()
             _hold.tick()
+            n += 1
+            if n % 30 == 1:                                 # about a minute: a radar paired meanwhile
+                module_defaults()
         except Exception as e:                              # noqa: BLE001
             core.log.warning(f"[radar] reap: {e}")
         time.sleep(2)
@@ -739,7 +791,7 @@ def live_of(dev_id: str, now: float = None) -> dict:
         gates = _gates(spec)
 
         def col(kind, way):
-            return [vals.get(code.get(spec[kind][way][g]["state"])) if g in spec[kind][way] else None for g in gates]
+            return [reading(vals.get(code.get(spec[kind][way][g]["state"]))) if g in spec[kind][way] else None for g in gates]
         out["energy"] = {"gates": gates, "gate_m": gate_m(spec), "move": col("energy", "move"), "still": col("energy", "still"),
                          "move_threshold": col("threshold", "move"), "still_threshold": col("threshold", "still")}
     return out
@@ -766,10 +818,7 @@ def api_config(dev_id: str, request: Request):
     got = core.retained_values(topics, timeout=3.0) if topics else {}
 
     def val(x):
-        try:
-            return float(got[x["state"]])
-        except (KeyError, TypeError, ValueError):
-            return None
+        return reading(got.get(x["state"]))
     first = next((x for w in ("move", "still") for x in spec["threshold"][w].values()), {"min": 0, "max": 100, "step": 1, "unit": "%"})
     fw_v = core.retained_values([spec["firmware"]["state"]], timeout=2.0).get(spec["firmware"]["state"]) if spec["firmware"] else None
     return {"device": dev_id, "node": node, "gates": gates, "gate_m": gate_m(spec), "calibrate": can_calibrate(spec),

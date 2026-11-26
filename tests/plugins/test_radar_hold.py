@@ -406,3 +406,14 @@ def test_a_target_known_at_the_tick_stops_a_running_clock(h):
     assert hold.view(DEV)["empty_since"] is None
     later(400)
     assert presence() is True
+
+
+def test_the_target_topics_are_the_ones_the_device_has():
+    b = "air-1/binary_sensor/"
+    yash = {b + "presence/state", b + "moving_target/state", b + "still_target/state", "air-1/sensor/moving_distance/state"}
+    assert hold.derived(b + "presence/state", yash) == {"moving_topic": b + "moving_target/state", "still_topic": b + "still_target/state",
+                                                        "distance_topic": "air-1/sensor/moving_distance/state"}   # a yashGen LD2410
+    ld2420 = {b + "presence/state", "air-1/sensor/moving_distance/state"}
+    assert hold.derived(b + "presence/state", ld2420) == {"moving_topic": "", "still_topic": "",
+                                                          "distance_topic": "air-1/sensor/moving_distance/state"}   # no targets: the presence alone
+    assert hold.derived(b + "presence/state")["moving_topic"] == b + "moving/state"   # no description: the house YAML names
