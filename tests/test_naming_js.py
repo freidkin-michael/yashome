@@ -27,19 +27,19 @@ def _take(start: str) -> str:
 CODE = re.search(r"const ST_CODE_NAME = [^\n]*\n", PAGE).group(0) + _take("function stNamingIssues(")
 RUN = r"""
 const devs = [
-  {id: 'bath_dev', name: 'Датчик салон'},
-  {id: 'lamp_a', name: 'Лампа'}, {id: 'lamp_b', name: 'лампа '},
+  {id: 'bath_dev', name: 'Датчик салон'}, // i18n
+  {id: 'lamp_a', name: 'Лампа'}, {id: 'lamp_b', name: 'лампа '}, // i18n
   {id: 'ce9379fca707ff43', name: 'ce9379fca707ff43'},
   {id: 'esp_node', name: 'esp_node_1'},
   {id: 'tv', name: 'Samsung TV'},
-  {id: 'ok', name: 'Свет салон'},
-  {id: 'yard_sw', name: 'Выключатель двор'}, {id: 'yard_x', name: 'Лампа двор'},
-  {id: 'who', name: 'Лампа', virtual: 'person'}, {id: 'yard_light', name: 'Фонарь'}];
-const rooms = {bath_dev: 'Ванная', lamp_a: 'Салон', lamp_b: 'Салон',
-  ce9379fca707ff43: '', esp_node: '', tv: '', ok: 'Салон', yard_sw: 'Салон', yard_x: 'Салон', yard_light: 'Двор'};
+  {id: 'ok', name: 'Свет салон'}, // i18n
+  {id: 'yard_sw', name: 'Выключатель двор'}, {id: 'yard_x', name: 'Лампа двор'}, // i18n
+  {id: 'who', name: 'Лампа', virtual: 'person'}, {id: 'yard_light', name: 'Фонарь'}]; // i18n
+const rooms = {bath_dev: 'Ванная', lamp_a: 'Салон', lamp_b: 'Салон', // i18n
+  ce9379fca707ff43: '', esp_node: '', tv: '', ok: 'Салон', yard_sw: 'Салон', yard_x: 'Салон', yard_light: 'Двор'}; // i18n
 const roomOf = id => rooms[id] || '';
 const before = JSON.stringify(devs);
-const r = stNamingIssues(devs, roomOf, 'ru', id => id === 'yard_sw' ? 'Двор' : '');
+const r = stNamingIssues(devs, roomOf, 'ru', id => id === 'yard_sw' ? 'Двор' : ''); // i18n
 console.log(JSON.stringify({r, same: before === JSON.stringify(devs), en: stNamingIssues(devs, roomOf, 'en').filter(x => x.id === 'tv').length,
   he: stNamingIssues(devs, roomOf, 'he').filter(x => x.id === 'tv').length}));
 """
@@ -104,7 +104,7 @@ class EntityLabels(unittest.TestCase):
         o = _node("const ENTITY_LABELS = " + body + "console.log(JSON.stringify(ENTITY_LABELS));")
         self.assertGreater(len(o), 20)
         for key, (en, ru, he) in o.items():
-            self.assertTrue(re.search("[а-яё]", ru, re.I), key)    # Russian letters, not the English text
+            self.assertTrue(re.search("[а-яё]", ru, re.I), key)    # i18n: Russian letters, not the English text
             self.assertTrue(re.search("[\u05d0-\u05ea]", he), key)  # Hebrew letters
             self.assertNotEqual(en, ru, key)
         for must in ("engineering mode", "bluetooth", "state", "response time"):
@@ -117,7 +117,7 @@ class EntityLabels(unittest.TestCase):
         code = "const I18N = {ru: {}}; let LANG = 'ru'; const ENTITY_LABELS = " + tbl + fn
         out = _node(code + "const a = i18nLabel('Engineering Mode'), b = i18nLabel('Zzz Unknown');"
                     "LANG = 'en'; console.log(JSON.stringify({a, b, c: i18nLabel('state')}));")
-        self.assertEqual(out["a"], "Инженерный режим")
+        self.assertEqual(out["a"], "Инженерный режим")  # i18n
         self.assertEqual(out["b"], "Zzz Unknown")
         self.assertEqual(out["c"], "State")
 

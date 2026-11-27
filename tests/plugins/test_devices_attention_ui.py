@@ -18,7 +18,7 @@ PROBE = """(async () => {
   const DATA = {items: [
     {id: 'gone', name: 'Thread bedroom', room: 'Bedroom', transport: 'thread', level: 'bad', why: ['offline'], args: {}, since: now - 12 * 86400 - 60, actions: []},
     {id: 'mute', name: 'Porch plug', room: 'Porch', transport: 'z2m', level: 'bad', why: ['no_reply', 'battery'], args: {battery: [10]}, since: now - 3600, actions: ['pair']},
-    {id: '0x00124b0029aabbcc', name: '0x00124b0029aabbcc', room: 'Hall', transport: 'z2m', level: 'warn', why: ['no_name', 'signal'], args: {signal: [20]}, since: null, actions: ['names']},
+    {id: '0x0000000029aabbcc', name: '0x0000000029aabbcc', room: 'Hall', transport: 'z2m', level: 'warn', why: ['no_name', 'signal'], args: {signal: [20]}, since: null, actions: ['names']},
     {id: 'lost', name: 'Spare lamp', room: '', transport: 'z2m', level: 'warn', why: ['no_room'], args: {}, since: null, actions: ['card']}],
     infra: [{id: 'thread:dell', state: 'warn', title: 'Thread border router {0}', detail: '', fix: '', args: ['Dell'], link: '', cmd: ''}]};
   let answer = DATA;
@@ -59,7 +59,7 @@ PROBE = """(async () => {
   const pair = q('.stx-attn-row[data-id="mute"] [data-act="pair"]'); if(pair) pair.click(); await sleep(400);
   const card = q('.stx-attn-row[data-id="lost"] [data-act="card"]'); if(card) card.click(); await sleep(200);
   out.opened = opened.slice(); out.sent = sent; out.toasts = toasts.slice();
-  const names = q('.stx-attn-row[data-id="0x00124b0029aabbcc"] [data-act="names"]'); if(names) names.click(); await sleep(1000);
+  const names = q('.stx-attn-row[data-id="0x0000000029aabbcc"] [data-act="names"]'); if(names) names.click(); await sleep(1000);
   out.hashAfterNames = location.hash;
   answer = {items: [], infra: []};
   openSettings('devices', 'attention'); await sleep(1200);
@@ -119,19 +119,19 @@ def test_the_attention_tab_its_count_rows_colours_and_actions(pages, run):
     assert r["countOnList"][0] == "5" and "5" in r["countOnList"][1] and r["countOnList"][2] == r["red"], r["countOnList"]
     assert r["countOnTab"] == "5" and r["help"]
     ids = [x["id"] for x in r["rows"]]
-    assert ids == ["thread:dell", "gone", "mute", "0x00124b0029aabbcc", "lost"], ids          # the radios on top
+    assert ids == ["thread:dell", "gone", "mute", "0x0000000029aabbcc", "lost"], ids          # the radios on top
     assert [x["infra"] for x in r["rows"]] == [True, False, False, False, False]
     assert r["groups"] == [w["radios"], w["devices"]]
     rows = {x["id"]: x for x in r["rows"]}
     assert [rows[i]["dot"] for i in ids] == [r["amber"], r["red"], r["red"], r["amber"], r["amber"]]
     assert "Dell" in rows["thread:dell"]["text"]
-    g, m, a, lost = rows["gone"]["text"], rows["mute"]["text"], rows["0x00124b0029aabbcc"]["text"], rows["lost"]["text"]
+    g, m, a, lost = rows["gone"]["text"], rows["mute"]["text"], rows["0x0000000029aabbcc"]["text"], rows["lost"]["text"]
     assert "Thread bedroom" in g and "Bedroom" in g and w["offline"] in g and w["days"] in g, g
     assert w["noreply"] in m and w["battery"] in m and w["since"] in m and "Porch" in m, m
     assert w["noname"] in a and w["signal"] in a and "Hall" in a, a
     assert w["noroom"] in lost, lost
     assert rows["gone"]["acts"] == []
-    for rid, act, title in (("mute", "pair", w["pair"]), ("0x00124b0029aabbcc", "names", w["names"]), ("lost", "card", w["card"])):
+    for rid, act, title in (("mute", "pair", w["pair"]), ("0x0000000029aabbcc", "names", w["names"]), ("lost", "card", w["card"])):
         assert rows[rid]["acts"] == [[act, True, "", title]], rows[rid]["acts"]       # an icon, no words: the title says it
     assert r["opened"] == ["gone", "lost"], r["opened"]
     assert r["sent"] == [["/api/zigbee/reach/pair", "POST", {"id": "mute"}]] and len(r["toasts"]) == 1, r

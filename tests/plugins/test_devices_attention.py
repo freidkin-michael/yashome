@@ -13,7 +13,7 @@ import app as core
 HOUSE = {"Authorization": "Bearer " + os.environ["DASHBOARD_TOKEN"]}
 zig = sys.modules["yashome_plugins.zigbee"]
 NOW = time.time()
-IEEE = "0x00124b0029aabbcc"
+IEEE = "0x0000000029aabbcc"
 
 
 def _dev(did, name, transport="z2m", **kw):
@@ -31,7 +31,7 @@ DEVICES = {
     IEEE: _dev(IEEE, IEEE, ieee=IEEE),
     "blank": _dev("blank", "  "),
     "lost": _dev("lost", "Spare lamp"),
-    "many": _dev("many", "many", ieee="0x00124b00ffffffff"),
+    "many": _dev("many", "many", ieee="0x00000000ffffffff"),
     "fine": _dev("fine", "Kitchen lamp"),
     "who": _dev("who", "Michael", "presence", virtual="person"),
 }

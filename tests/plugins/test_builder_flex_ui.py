@@ -298,7 +298,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
                  "T40.W('b').cmd_topic = 'home/cmd/lamp_y/state'; render(); selectWidget('a'); T40.key('c', {ctrlKey: true, altKey: true, code: 'KeyC'}); return '{}'; })()")
         cs["pasteOn"] = await ev(J("({dis: document.getElementById('pasteStyle').disabled, clip: styleClip && Object.keys(styleClip.keys).sort()})"))
         await ev("(() => { window.__before = JSON.stringify(['b', 'c'].map(i => { const w = Object.assign({}, T40.W(i)); for(const k of ['bg', 'fg', 'accent', 'font', 'size', 'fit', 'pad', 'align']) delete w[k]; return w; })); "
-                 "selectMany(['b', 'c'], 'c'); resetHistory(); T40.key('\\u043c', {ctrlKey: true, altKey: true, code: 'KeyV'}); return '{}'; })()")
+                 "selectMany(['b', 'c'], 'c'); resetHistory(); T40.key('\\u043c', {ctrlKey: true, altKey: true, code: 'KeyV'}); return '{}'; })()")  # i18n: a Russian key
         cs["pasted"] = await ev(J("({same: ['b', 'c'].map(i => ['bg', 'fg', 'accent', 'font', 'size', 'fit', 'pad', 'align'].every(k => T40.W(i)[k] === T40.W('a')[k])), "
                                   "keep: JSON.stringify(['b', 'c'].map(i => { const w = Object.assign({}, T40.W(i)); for(const k of ['bg', 'fg', 'accent', 'font', 'size', 'fit', 'pad', 'align']) delete w[k]; return w; })) === window.__before, "
                                   "depth: undoStack.length, bcmd: T40.W('b').cmd_topic})"))

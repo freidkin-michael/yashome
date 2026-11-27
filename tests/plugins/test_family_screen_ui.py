@@ -149,8 +149,8 @@ def test_the_screen_window_applies_and_asks(got):
     r = got["screen"]
     assert "js_error" not in r, r
     assert r["id"] == "__family__screen" and r["cls"] == "a" and r["open"] == "off" and r["empty"].startswith("Nothing chosen"), r
-    assert r["added"] == "on" and r["rows1"] == ["Relay 1 · whole card"] and r["disabled"] is True and r["reverted"] == "off", r
-    assert len(r["moved"]) == 3 and r["moved"][1] == "Relay 1 · whole card" and r["moved"][2].startswith("Lamp"), r
+    assert r["added"] == "on" and r["rows1"] == ["Relay 1 \u00b7 whole card"] and r["disabled"] is True and r["reverted"] == "off", r
+    assert len(r["moved"]) == 3 and r["moved"][1] == "Relay 1 \u00b7 whole card" and r["moved"][2].startswith("Lamp"), r
     assert r["found"] and all("lamp" in x.lower() for x in r["found"]), r
     assert r["ask"] == 1, r                                                                       # Esc with changes asks
     (put,) = r["put"]

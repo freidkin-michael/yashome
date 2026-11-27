@@ -51,7 +51,7 @@ def no_leak(text, pw=PW, where=""):
     for t in _leaves(text):
         found = [f for f in leaks(pw) if f in t]
         assert not found, (where, found)
-HOST = "192.168.1.50"
+HOST = "192.168.4.1"
 USER = "fraddy"
 PUB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHouseKeyForTestsOnly0000000000000000000000"
 HOUSE = {"Authorization": "Bearer test-token-not-real"}
@@ -353,18 +353,18 @@ def test_bad_input_is_refused_before_any_login(box):
         assert e.value.status == 400
         no_leak(e.value.message)
     assert not box["log"].exists()
-    for ok in ("10.1.2.3", "172.20.0.5", "169.254.10.1"):
+    for ok in ("10.0.0.0", "172.16.0.0", "192.168.4.1", "169.254.10.1"):
         assert helper.lan_arg(ok) == ok
 
 
 def test_five_tries_per_address_in_ten_minutes(box):
     for _ in range(5):
-        helper.enroll_try("192.168.1.77", now=1000.0)
+        helper.enroll_try("192.0.2.77", now=1000.0)
     with pytest.raises(helper.HttpError) as e:
-        helper.enroll_try("192.168.1.77", now=1100.0)
+        helper.enroll_try("192.0.2.77", now=1100.0)
     assert e.value.status == 429 and "too many tries" in e.value.message
-    helper.enroll_try("192.168.1.78", now=1100.0)                       # another address: its own count
-    helper.enroll_try("192.168.1.77", now=1000.0 + helper.ENROLL_WINDOW_S + 1)
+    helper.enroll_try("192.0.2.78", now=1100.0)                       # another address: its own count
+    helper.enroll_try("192.0.2.77", now=1000.0 + helper.ENROLL_WINDOW_S + 1)
 
 
 def test_the_password_reaches_ssh_only_through_the_askpass_pipe(box, monkeypatch):
@@ -523,7 +523,7 @@ def test_an_existing_card_is_checked_again_and_nothing_is_installed(house):
 
 
 def test_a_reinstalled_computer_at_a_new_address_moves_its_card(house):
-    me._computers["bedroom"] = {"name": "Bedroom", "host": "192.168.1.20", "user": USER, "hostname": "bedroom"}
+    me._computers["bedroom"] = {"name": "Bedroom", "host": "192.168.4.0", "user": USER, "hostname": "bedroom"}
     r = post(house).json()
     assert [c["host"] for c in r["computers"]] == [HOST] and r["computers"][0]["id"] == "bedroom"
 

@@ -611,7 +611,7 @@ def why_text(net: dict) -> str:
 
 
 def _norm(t) -> str:
-    return re.sub(r"[^0-9a-z\u0400-\u04ff\u0590-\u05ff]+", "", re.sub(r"\(.*?\)|\[.*?\]", "", str(t or "").lower()))
+    return re.sub(r"[^0-9a-z\u0400-\u04ff\u0590-\u05ff]+", "", re.sub(r"\(.*?\)|\[.*?\]", "", str(t or "").lower()))  # i18n: titles keep Cyrillic and Hebrew letters
 
 
 def elsewhere(f: dict) -> tuple:

@@ -79,7 +79,7 @@ function stDevices(box, quiet){
 const ST_CODE_NAME = /^[0-9a-f]{8,}$|^([0-9a-f]{2}[:-]){3,}[0-9a-f]{2}$|^[a-z0-9]+([_-][a-z0-9]+)+$/i;
 // servesOf(id): the room a device serves while it stands in another (a yard switch in the hall): its word is no fault
 function stNamingIssues(devices, roomOf, lang, servesOf){
-  const words = n => String(n || '').toLowerCase().split(/[^a-z0-9\u0430-\u044f\u0451]+/).filter(Boolean);
+  const words = n => String(n || '').toLowerCase().split(/[^a-z0-9\u0430-\u044f\u0451]+/).filter(Boolean);  // i18n: Russian names are matched too
   const stem = w => w.slice(0, Math.max(4, w.length - 2));
   const real = (devices || []).filter(d => !d.virtual);
   const rooms = [...new Set(real.map(d => roomOf(d.id)).filter(Boolean))];
