@@ -6,6 +6,7 @@ import os
 import re
 import time
 
+from voice_he import DAYS as DAYS_HE, MONTHS as MONTHS_HE, name as _he_name, on as _he, room as _he_room, t as _t
 from voice_lang import lang_of
 
 NOISE = {"wifi_signal", "uptime", "button", "baseline", "rise", "light_indicator_level", "last_wake", "action", "card", "event",
@@ -94,11 +95,14 @@ def where(room):
 def room_en(room):
     """The English name of a room ('bedroom'): by its Russian stem, else the name itself."""
     low = room.strip().lower()
-    return next((en for stem, en in ROOM_EN.items() if low.startswith(stem)), room.strip())
+    en = next((en for stem, en in ROOM_EN.items() if low.startswith(stem)), room.strip())
+    return _he_room(en) if _he() else en
 
 
 def where_en(room):
     en = room_en(room)
+    if _he():
+        return "\u05d1" + en                               # i18n  b- in front: bamitbach
     return "in the " + en if en.lower() != room.strip().lower() else "in " + en
 
 
@@ -109,18 +113,20 @@ def latin(text):
 def ago(sec, en=False):
     sec = max(0, int(sec))
     if sec < 90:
-        return "less than a minute" if en else "\u043c\u0435\u043d\u044c\u0448\u0435 \u043c\u0438\u043d\u0443\u0442\u044b"  # i18n
+        return _t("less than a minute") if en else "\u043c\u0435\u043d\u044c\u0448\u0435 \u043c\u0438\u043d\u0443\u0442\u044b"  # i18n
     if sec < 3600:
-        return "%d min" % (sec // 60) if en else "%d \u043c\u0438\u043d" % (sec // 60)  # i18n
+        return _t("%d min") % (sec // 60) if en else "%d \u043c\u0438\u043d" % (sec // 60)  # i18n
     if sec < 86400:
-        return "%d h" % (sec // 3600) if en else "%d \u0447" % (sec // 3600)  # i18n
-    return "%d d" % (sec // 86400) if en else "%d \u0434\u043d" % (sec // 86400)
+        return _t("%d h") % (sec // 3600) if en else "%d \u0447" % (sec // 3600)  # i18n
+    return _t("%d d") % (sec // 86400) if en else "%d \u0434\u043d" % (sec // 86400)
 
 
 def cut(items, en=False, n=SPOKEN_ITEMS):
     """A list read aloud: the first n, then '\u0438 \u0435\u0449\u0451 N' / 'and N more'."""  # i18n
     shown = ", ".join(items[:n])
     rest = len(items) - n
+    if rest > 0 and _he():
+        return "%s \u05d5\u05e2\u05d5\u05d3 %d" % (shown, rest)  # i18n  ve-od N
     return shown if rest <= 0 else "%s %s %d%s" % (shown, "and" if en else "\u0438 \u0435\u0449\u0451", rest, " more" if en else "")  # i18n
 
 
@@ -134,7 +140,7 @@ class State:
         self.sensors = sensors or {}
         self._chan = chan                                    # chan(did, code) -> the spoken name of one channel, or None
         self.room_of, self._status, self._name, self.now = room_of, status, name, now or time.time
-        self.en = lang == "en"
+        self.en = lang in ("en", "he")          # Hebrew answers take the English branches, said in Hebrew (voice_he)
         self._cache = {}
 
     def st(self, did):
@@ -171,7 +177,7 @@ class State:
     def name(self, did):
         if self.en:                                          # English: the registry's own name when it is Latin, else the device id
             n = self.devs[did].get("name")
-            return n if latin(n) else did
+            return (_he_name(n) if _he() and n else n) if latin(n) or _he() and n else did
         n = self._name(did) if self._name else None
         return n or self.devs[did].get("name") or did
 
@@ -184,12 +190,12 @@ class State:
         seen = s.get("last_seen")
         if s.get("online") is False:
             if self.en:
-                return "no connection%s" % (", last data %s ago" % ago(self.now() - seen, True) if seen else "")
+                return _t("no connection%s") % (_t(", last data %s ago") % ago(self.now() - seen, True) if seen else "")
             return "\u043d\u0435\u0442 \u0441\u0432\u044f\u0437\u0438%s" % (", \u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0435 \u0434\u0430\u043d\u043d\u044b\u0435 %s \u043d\u0430\u0437\u0430\u0434" % ago(self.now() - seen) if seen else "")  # i18n
         if not s.get("values"):
-            return "no data" if self.en else "\u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445"  # i18n
+            return _t("no data") if self.en else "\u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445"  # i18n
         if seen and self.now() - seen > STALE_S and self.devs[did].get("category") not in ("button",):
-            return ("no data for %s" % ago(self.now() - seen, True)) if self.en else "\u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445 %s" % ago(self.now() - seen)  # i18n
+            return (_t("no data for %s") % ago(self.now() - seen, True)) if self.en else "\u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445 %s" % ago(self.now() - seen)  # i18n
         return ""
 
     # ---- one control ----
@@ -200,33 +206,33 @@ class State:
             return ""
         if k == "switch":
             if code in ("locked", "lock"):
-                return ("locked" if v else "unlocked") if en else ("\u0437\u0430\u043f\u0435\u0440\u0442" if v else "\u043e\u0442\u043a\u0440\u044b\u0442")  # i18n
+                return (_t("locked") if v else _t("unlocked")) if en else ("\u0437\u0430\u043f\u0435\u0440\u0442" if v else "\u043e\u0442\u043a\u0440\u044b\u0442")  # i18n
             if code == "mute":
-                return ("muted" if v else "") if en else ("\u0437\u0432\u0443\u043a \u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d" if v else "")  # i18n
-            return ("on" if v else "off") if en else ("\u0432\u043a\u043b\u044e\u0447\u0435\u043d\u043e" if v else "\u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d\u043e")
+                return (_t("muted") if v else "") if en else ("\u0437\u0432\u0443\u043a \u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d" if v else "")  # i18n
+            return (_t("on") if v else _t("off")) if en else ("\u0432\u043a\u043b\u044e\u0447\u0435\u043d\u043e" if v else "\u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d\u043e")
         if k == "bright":
-            return "%s %s%%" % (("volume" if en else "\u0433\u0440\u043e\u043c\u043a\u043e\u0441\u0442\u044c") if code == "volume" else ("brightness" if en else "\u044f\u0440\u043a\u043e\u0441\u0442\u044c"), num(v, True))  # i18n
+            return "%s %s%%" % ((_t("volume") if en else "\u0433\u0440\u043e\u043c\u043a\u043e\u0441\u0442\u044c") if code == "volume" else (_t("brightness") if en else "\u044f\u0440\u043a\u043e\u0441\u0442\u044c"), num(v, True))  # i18n
         if k in ("sensor", "sensor_text", "setting_int", "setting_enum"):
             unit = c.get("unit") or ""
             if code in ("presence", "occupancy", "home", "active"):
                 on = v in (True, 1, "1", "true", "True", "on", "ON", "home")
                 if en:
-                    return {"home": "home" if on else "away", "active": "active" if on else "no", "presence": "someone is there" if on else "nobody",
-                            "occupancy": "motion" if on else "quiet"}[code]
+                    return {"home": _t("home") if on else _t("away"), "active": _t("active") if on else _t("no"), "presence": _t("someone is there") if on else _t("nobody"),
+                            "occupancy": _t("motion") if on else _t("quiet")}[code]
                 return {"home": "\u0434\u043e\u043c\u0430" if on else "\u043d\u0435\u0442 \u0434\u043e\u043c\u0430", "active": "\u0438\u0434\u0451\u0442" if on else "\u043d\u0435\u0442", "presence": "\u0435\u0441\u0442\u044c \u043a\u0442\u043e-\u0442\u043e" if on else "\u043d\u0438\u043a\u043e\u0433\u043e",  # i18n
                         "occupancy": "\u0435\u0441\u0442\u044c \u0434\u0432\u0438\u0436\u0435\u043d\u0438\u0435" if on else "\u0442\u0438\u0445\u043e"}[code]
             if code == "door":
                 op = str(v).lower() in ("open", "opened", "true", "1")
-                return ("door open" if op else "door closed") if en else "\u0434\u0432\u0435\u0440\u044c %s" % ("\u043e\u0442\u043a\u0440\u044b\u0442\u0430" if op else "\u0437\u0430\u043a\u0440\u044b\u0442\u0430")  # i18n
+                return (_t("door open") if op else _t("door closed")) if en else "\u0434\u0432\u0435\u0440\u044c %s" % ("\u043e\u0442\u043a\u0440\u044b\u0442\u0430" if op else "\u0437\u0430\u043a\u0440\u044b\u0442\u0430")  # i18n
             labels, enum = (LABELS_EN, ENUM_EN) if en else (LABELS, ENUM_RU)
-            label = labels.get(code) or (c.get("label") or code)
-            val = enum.get(str(v), str(v)) if k in ("sensor_text", "setting_enum") and not str(v).replace(".", "").isdigit() else num(v)
+            label = _t(labels.get(code)) or (c.get("label") or code)
+            val = _t(enum.get(str(v), str(v))) if k in ("sensor_text", "setting_enum") and not str(v).replace(".", "").isdigit() else num(v)
             if code in ("temperature", "room_temp", "temp"):
                 unit = "\u00b0"
             if code in ("temperature", "room_temp"):
                 val = num(v, True)
             if code == "temp":                           # the air conditioner's setting, not a measurement ("room_temp" is that)
-                return ("set to %s\u00b0" % val) if en else "\u0437\u0430\u0434\u0430\u043d\u0430 \u0442\u0435\u043c\u043f\u0435\u0440\u0430\u0442\u0443\u0440\u0430 %s\u00b0" % val  # i18n
+                return (_t("set to %s\u00b0") % val) if en else "\u0437\u0430\u0434\u0430\u043d\u0430 \u0442\u0435\u043c\u043f\u0435\u0440\u0430\u0442\u0443\u0440\u0430 %s\u00b0" % val  # i18n
             if unit in ("%", "lx") or code in ("humidity", "battery", "illuminance"):
                 val = num(v, True)
             return "%s %s%s" % (label, val, (" " + unit if unit and unit not in ("\u00b0", "%") else unit))
@@ -250,8 +256,8 @@ class State:
         cs = [c for c in self.readable(did) if code in (None, c["code"])]
         parts = [p for p in (self.part(did, c, vals.get(c["code"])) for c in cs) if p]
         if not cs:
-            return "%s: %s" % (self.name(did), "no state known, it only takes commands" if self.en else "\u0441\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f \u043d\u0435 \u0437\u043d\u0430\u044e, \u044d\u0442\u043e \u0442\u043e\u043b\u044c\u043a\u043e \u043a\u043e\u043c\u0430\u043d\u0434\u044b")  # i18n
-        return "%s: %s" % (self.name(did), ", ".join(parts) if parts else ("no data" if self.en else "\u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445"))
+            return "%s: %s" % (self.name(did), _t("no state known, it only takes commands") if self.en else "\u0441\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f \u043d\u0435 \u0437\u043d\u0430\u044e, \u044d\u0442\u043e \u0442\u043e\u043b\u044c\u043a\u043e \u043a\u043e\u043c\u0430\u043d\u0434\u044b")  # i18n
+        return "%s: %s" % (self.name(did), ", ".join(parts) if parts else (_t("no data") if self.en else "\u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445"))
 
     def _room_ids(self, room):
         return [d for d, r in self.room_of.items() if r.lower() == room.lower() and d in self.devs]
@@ -308,22 +314,22 @@ class State:
 
     def _room_en(self, room, ids, aspect, temps, hums):
         if not ids:
-            return "There are no devices in the %s" % room_en(room)
+            return _t("There are no devices in the %s") % room_en(room)
         where_ = where_en(room)
         deg = self._deg(temps)
         hum = self._hum(hums)
         if aspect in ("on", "off"):
             items = self._switches(ids, aspect == "on")
             if not items:
-                return "Nothing is %s %s" % (aspect, where_)
-            return "%s: %s" % ("On " + where_ if aspect == "on" else "Off " + where_, ", ".join(items))
+                return _t("Nothing is %s %s") % (_t(aspect), where_)
+            return "%s: %s" % (_t("On ") + where_ if aspect == "on" else _t("Off ") + where_, ", ".join(items))
         if aspect == "temp":
-            return "It is %s %s" % (deg, where_) if deg else "No temperature data %s" % where_
+            return _t("It is %s %s") % (deg, where_) if deg else _t("No temperature data %s") % where_
         if aspect == "humidity":
-            return "Humidity %s is %s" % (where_, hum) if hum else "No humidity data %s" % where_
+            return _t("Humidity %s is %s") % (where_, hum) if hum else _t("No humidity data %s") % where_
         items = self._switches(ids, True)
-        say_on = "on: " + ", ".join(items) if items else "nothing is on"
-        head = ", ".join(x for x in (deg, ("humidity " + hum) if hum else "") if x)
+        say_on = _t("on: ") + ", ".join(items) if items else _t("nothing is on")
+        head = ", ".join(x for x in (deg, (_t("humidity ") + hum) if hum else "") if x)
         return "%s: %s; %s" % (room_en(room).capitalize(), head, say_on) if head else "%s: %s" % (room_en(room).capitalize(), say_on)
 
     def _deg(self, vals):
@@ -332,7 +338,7 @@ class State:
         if not uniq:
             return ""
         if self.en:
-            return "%s degrees" % " and ".join(uniq)
+            return _t("%s degrees") % _t(" and ").join(uniq)
         last = float(uniq[-1].replace(",", "."))
         return "%s %s" % (" \u0438 ".join(uniq), plural(last, "\u0433\u0440\u0430\u0434\u0443\u0441", "\u0433\u0440\u0430\u0434\u0443\u0441\u0430", "\u0433\u0440\u0430\u0434\u0443\u0441\u043e\u0432"))  # i18n
 
@@ -341,13 +347,13 @@ class State:
         if not uniq:
             return ""
         if self.en:
-            return "%s percent" % " and ".join(uniq)
+            return _t("%s percent") % _t(" and ").join(uniq)
         return "\u0432\u043b\u0430\u0436\u043d\u043e\u0441\u0442\u044c %s %s" % (" \u0438 ".join(uniq), plural(float(uniq[-1]), "\u043f\u0440\u043e\u0446\u0435\u043d\u0442", "\u043f\u0440\u043e\u0446\u0435\u043d\u0442\u0430", "\u043f\u0440\u043e\u0446\u0435\u043d\u0442\u043e\u0432"))  # i18n
 
     def who_home(self):
         people = [d for d in self.devs.values() if d["id"].startswith("person_")]
         if not people:
-            return "No phones with a home marker" if self.en else "\u041d\u0435 \u0437\u043d\u0430\u044e: \u043d\u0435\u0442 \u0442\u0435\u043b\u0435\u0444\u043e\u043d\u043e\u0432 \u0441 \u043e\u0442\u043c\u0435\u0442\u043a\u043e\u0439 \u00ab\u0434\u043e\u043c\u0430\u00bb"  # i18n
+            return _t("No phones with a home marker") if self.en else "\u041d\u0435 \u0437\u043d\u0430\u044e: \u043d\u0435\u0442 \u0442\u0435\u043b\u0435\u0444\u043e\u043d\u043e\u0432 \u0441 \u043e\u0442\u043c\u0435\u0442\u043a\u043e\u0439 \u00ab\u0434\u043e\u043c\u0430\u00bb"  # i18n
         home, away, unknown = [], [], []
         for d in people:
             v = (self.st(d["id"]).get("values") or {}).get("home")
@@ -357,10 +363,10 @@ class State:
                 who = self.name(d["id"]).replace("person_", "").title() if not self._name or not self._name(d["id"]) else self.name(d["id"])
             (home if v else away if v is not None else unknown).append(who)
         if home:
-            return ("Home: " if self.en else "\u0414\u043e\u043c\u0430: ") + ", ".join(home)  # i18n
+            return (_t("Home: ") if self.en else "\u0414\u043e\u043c\u0430: ") + ", ".join(home)  # i18n
         if away and not unknown:
-            return "Nobody is home" if self.en else "\u041d\u0438\u043a\u043e\u0433\u043e \u043d\u0435\u0442 \u0434\u043e\u043c\u0430"  # i18n
-        return "No data on who is home" if self.en else "\u041d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445, \u043a\u0442\u043e \u0434\u043e\u043c\u0430"
+            return _t("Nobody is home") if self.en else "\u041d\u0438\u043a\u043e\u0433\u043e \u043d\u0435\u0442 \u0434\u043e\u043c\u0430"  # i18n
+        return _t("No data on who is home") if self.en else "\u041d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445, \u043a\u0442\u043e \u0434\u043e\u043c\u0430"
 
     def all(self, kind):
         en = self.en
@@ -372,13 +378,13 @@ class State:
                     names.append((float(v), "%s %s%%" % (self.name(did), num(v, True))))
             names.sort()
             if names:
-                return ("Batteries: " if en else "\u0411\u0430\u0442\u0430\u0440\u0435\u0439\u043a\u0438: ") + ", ".join(t for _v, t in names)  # i18n
-            return "No battery data" if en else "\u041d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445 \u043e \u0431\u0430\u0442\u0430\u0440\u0435\u0439\u043a\u0430\u0445"
+                return (_t("Batteries: ") if en else "\u0411\u0430\u0442\u0430\u0440\u0435\u0439\u043a\u0438: ") + ", ".join(t for _v, t in names)  # i18n
+            return _t("No battery data") if en else "\u041d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445 \u043e \u0431\u0430\u0442\u0430\u0440\u0435\u0439\u043a\u0430\u0445"
         if kind == "online":
             off = [self.name(d) for d in self.devs if self.devs[d].get("category") != "voice" and self.st(d).get("online") is False]
             if off:
-                return ("Offline: " if en else "\u041d\u0435 \u0432 \u0441\u0435\u0442\u0438: ") + ", ".join(off)  # i18n
-            return "Everything is online" if en else "\u0412\u0441\u0435 \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u0430 \u0432 \u0441\u0435\u0442\u0438"
+                return (_t("Offline: ") if en else "\u041d\u0435 \u0432 \u0441\u0435\u0442\u0438: ") + ", ".join(off)  # i18n
+            return _t("Everything is online") if en else "\u0412\u0441\u0435 \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u0430 \u0432 \u0441\u0435\u0442\u0438"
         if kind in ("lights", "on", "open"):
             for did, d in self.devs.items():
                 if d.get("category") == "voice" or self.fresh(did):
@@ -405,12 +411,12 @@ class State:
                           if any(c["code"] in ("locked", "lock") for c in x.get("controls") or [])
                           and (self.st(d).get("values") or {}).get("locked") is False]
                 if opened:
-                    return ("Open: " if en else "\u041e\u0442\u043a\u0440\u044b\u0442\u043e: ") + ", ".join(opened)  # i18n
-                return "Everything is closed" if en else "\u0412\u0441\u0451 \u0437\u0430\u043a\u0440\u044b\u0442\u043e"
-            word = {"lights": "Lights on" if en else "\u0421\u0432\u0435\u0442 \u0432\u043a\u043b\u044e\u0447\u0451\u043d", "on": "On" if en else "\u0412\u043a\u043b\u044e\u0447\u0435\u043d\u043e"}[kind]  # i18n
+                    return (_t("Open: ") if en else "\u041e\u0442\u043a\u0440\u044b\u0442\u043e: ") + ", ".join(opened)  # i18n
+                return _t("Everything is closed") if en else "\u0412\u0441\u0451 \u0437\u0430\u043a\u0440\u044b\u0442\u043e"
+            word = {"lights": _t("Lights on") if en else "\u0421\u0432\u0435\u0442 \u0432\u043a\u043b\u044e\u0447\u0451\u043d", "on": _t("On") if en else "\u0412\u043a\u043b\u044e\u0447\u0435\u043d\u043e"}[kind]  # i18n
             if names:
                 return "%s: %s" % (word, ", ".join(dict.fromkeys(names)))
-            return ("Lights are off everywhere" if kind == "lights" else "Nothing is on") if en else (
+            return (_t("Lights are off everywhere") if kind == "lights" else _t("Nothing is on")) if en else (
                 "\u0421\u0432\u0435\u0442 \u0432\u0435\u0437\u0434\u0435 \u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d" if kind == "lights" else "\u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0432\u043a\u043b\u044e\u0447\u0435\u043d\u043e")  # i18n
         return ""
 
@@ -430,7 +436,7 @@ class State:
     def _grouped(self, head, groups):
         """The full text 'Head: Room - a, b; Room - c' and the flat spoken one."""
         flat = [x for _r, items in groups for x in items]
-        none_room = "no room" if self.en else "\u0431\u0435\u0437 \u043a\u043e\u043c\u043d\u0430\u0442\u044b"  # i18n
+        none_room = _t("no room") if self.en else "\u0431\u0435\u0437 \u043a\u043e\u043c\u043d\u0430\u0442\u044b"  # i18n
         full = "%s: %s" % (head, "; ".join("%s - %s" % (self.room_name(r) if r else none_room, ", ".join(items)) for r, items in groups))
         return full, "%s: %s" % (head, cut(flat, self.en))
 
@@ -439,10 +445,10 @@ class State:
         want = state == "on"
         groups = self._groups(lambda did: self._switches([did], want))
         if not groups:
-            word = ("on" if want else "off") if self.en else ("\u0432\u043a\u043b\u044e\u0447\u0435\u043d\u043e" if want else "\u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d\u043e")  # i18n
-            text = ("Nothing is %s" % word) if self.en else "\u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 %s" % word
+            word = (_t("on") if want else _t("off")) if self.en else ("\u0432\u043a\u043b\u044e\u0447\u0435\u043d\u043e" if want else "\u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d\u043e")  # i18n
+            text = (_t("Nothing is %s") % word) if self.en else "\u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 %s" % word
             return text, text
-        head = ("On" if want else "Off") if self.en else ("\u0412\u043a\u043b\u044e\u0447\u0435\u043d\u043e" if want else "\u0412\u044b\u043a\u043b\u044e\u0447\u0435\u043d\u043e")  # i18n
+        head = (_t("On") if want else _t("Off")) if self.en else ("\u0412\u043a\u043b\u044e\u0447\u0435\u043d\u043e" if want else "\u0412\u044b\u043a\u043b\u044e\u0447\u0435\u043d\u043e")  # i18n
         return self._grouped(head, groups)
 
     def list_devices(self, room=None):
@@ -456,20 +462,20 @@ class State:
                 p = self.part(did, c, vals.get(c["code"]))
                 if p:
                     return p
-            return "no state" if self.en else "\u0441\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f \u043d\u0435\u0442"  # i18n
+            return _t("no state") if self.en else "\u0441\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f \u043d\u0435\u0442"  # i18n
         ids = set(self._room_ids(room)) if room else None
         groups = self._groups(lambda did: ["%s: %s" % (self.name(did), short(did))] if ids is None or did in ids else [])
         if not groups:
             if room:
-                text = "There are no devices in the %s" % room_en(room) if self.en else "\u0412 \u043a\u043e\u043c\u043d\u0430\u0442\u0435 \u00ab%s\u00bb \u043d\u0435\u0442 \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432" % room  # i18n
+                text = _t("There are no devices in the %s") % room_en(room) if self.en else "\u0412 \u043a\u043e\u043c\u043d\u0430\u0442\u0435 \u00ab%s\u00bb \u043d\u0435\u0442 \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432" % room  # i18n
             else:
-                text = "No devices" if self.en else "\u0423\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432 \u043d\u0435\u0442"  # i18n
+                text = _t("No devices") if self.en else "\u0423\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432 \u043d\u0435\u0442"  # i18n
             return text, text
         if room:
             items = groups[0][1]
-            head = ("Devices %s" % where_en(room)) if self.en else "\u0423\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u0430 %s" % where(room)  # i18n
+            head = (_t("Devices %s") % where_en(room)) if self.en else "\u0423\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u0430 %s" % where(room)  # i18n
             return "%s: %s" % (head, ", ".join(items)), "%s: %s" % (head, cut([i.split(": ")[0] for i in items], self.en))
-        head = "Devices" if self.en else "\u0423\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u0430"  # i18n
+        head = _t("Devices") if self.en else "\u0423\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u0430"  # i18n
         full, _ = self._grouped(head, groups)
         names = [i.split(": ")[0] for _r, items in groups for i in items]
         return full, "%s: %s" % (head, cut(names, self.en))
@@ -527,13 +533,13 @@ def _trigger(e, en=False):
     low, room, yes = nm[:1].lower() + nm[1:], str(e.get("room") or ""), g in ("true", "on", "1", "detected")
     if code in ("presence", "occupancy", "motion"):
         if en:
-            return "%s saw someone" % low if yes else ("nobody was left %s" % where_en(room) if room else "%s saw nobody" % low)
+            return _t("%s saw someone") % low if yes else (_t("nobody was left %s") % where_en(room) if room else _t("%s saw nobody") % low)
         return "%s \u0437\u0430\u043c\u0435\u0442\u0438\u043b \u0447\u0435\u043b\u043e\u0432\u0435\u043a\u0430" % low if yes else ("%s \u043d\u0438\u043a\u043e\u0433\u043e \u043d\u0435 \u0441\u0442\u0430\u043b\u043e" % where(room) if room else "%s \u043f\u0435\u0440\u0435\u0441\u0442\u0430\u043b \u0432\u0438\u0434\u0435\u0442\u044c \u043b\u044e\u0434\u0435\u0439" % low)  # i18n
     if code == "contact":                                    # zigbee: contact true = closed
-        return ("%s was %s" % (low, "closed" if yes else "opened")) if en else ("%s: %s" % (nm, "\u0437\u0430\u043a\u0440\u044b\u0442\u043e" if yes else "\u043e\u0442\u043a\u0440\u044b\u0442\u043e"))  # i18n
+        return (_t("%s was %s") % (low, _t("closed") if yes else _t("opened"))) if en else ("%s: %s" % (nm, "\u0437\u0430\u043a\u0440\u044b\u0442\u043e" if yes else "\u043e\u0442\u043a\u0440\u044b\u0442\u043e"))  # i18n
     if g in ("single", "double", "long", "hold", "press"):
-        return ("someone pressed %s" % low) if en else ("\u043d\u0430\u0436\u0430\u043b\u0438 \u043a\u043d\u043e\u043f\u043a\u0443 \u00ab%s\u00bb" % nm)  # i18n
-    return ("%s fired" % low) if en else ("\u0441\u0440\u0430\u0431\u043e\u0442\u0430\u043b \u0434\u0430\u0442\u0447\u0438\u043a \u00ab%s\u00bb" % nm)
+        return (_t("someone pressed %s") % low) if en else ("\u043d\u0430\u0436\u0430\u043b\u0438 \u043a\u043d\u043e\u043f\u043a\u0443 \u00ab%s\u00bb" % nm)  # i18n
+    return (_t("%s fired") % low) if en else ("\u0441\u0440\u0430\u0431\u043e\u0442\u0430\u043b \u0434\u0430\u0442\u0447\u0438\u043a \u00ab%s\u00bb" % nm)
 
 
 def _went(value, want):
@@ -547,10 +553,10 @@ def why_answer(events, ids, name, en=False, want=None):
     for e in events:
         if e.get("target") in ids and (want is None or _went(e.get("value"), want)):
             tm = time.localtime(e.get("ts") or 0)  # i18n: the next line
-            did = ("turned on" if en else "\u0432\u043a\u043b\u044e\u0447\u0438\u043b\u043e") if _went(e.get("value"), "on") else ("turned off" if en else "\u0432\u044b\u043a\u043b\u044e\u0447\u0438\u043b\u043e") \
-                if _went(e.get("value"), "off") else ("changed" if en else "\u0438\u0437\u043c\u0435\u043d\u0438\u043b\u043e")  # i18n
-            return ("At %d:%02d %s, and a rule %s %s." if en else "\u0412 %d:%02d %s, \u0438 \u043f\u0440\u0430\u0432\u0438\u043b\u043e %s %s.") % (tm.tm_hour, tm.tm_min, _trigger(e, en), did, name)
-    return ("No rule changed %s lately; it was switched by hand or by its own button." % name if en
+            did = (_t("turned on") if en else "\u0432\u043a\u043b\u044e\u0447\u0438\u043b\u043e") if _went(e.get("value"), "on") else (_t("turned off") if en else "\u0432\u044b\u043a\u043b\u044e\u0447\u0438\u043b\u043e") \
+                if _went(e.get("value"), "off") else (_t("changed") if en else "\u0438\u0437\u043c\u0435\u043d\u0438\u043b\u043e")  # i18n
+            return (_t("At %d:%02d %s, and a rule %s %s.") if en else "\u0412 %d:%02d %s, \u0438 \u043f\u0440\u0430\u0432\u0438\u043b\u043e %s %s.") % (tm.tm_hour, tm.tm_min, _trigger(e, en), did, name)
+    return (_t("No rule changed %s lately; it was switched by hand or by its own button.") % name if en
             else "\u041f\u0440\u0430\u0432\u0438\u043b\u0430 %s \u0432 \u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0435\u0435 \u0432\u0440\u0435\u043c\u044f \u043d\u0435 \u0442\u0440\u043e\u0433\u0430\u043b\u0438: \u0432\u043a\u043b\u044e\u0447\u0430\u043b\u0438 \u0432\u0440\u0443\u0447\u043d\u0443\u044e \u0438\u043b\u0438 \u043a\u043d\u043e\u043f\u043a\u043e\u0439." % name)  # i18n
 
 
@@ -558,11 +564,11 @@ def clock(what, en=False, now=None):
     """One short sentence of the house clock (the container's local time, TZ of the house)."""
     tm = time.localtime(now if now is not None else time.time())
     if what == "time":
-        return ("It is %d:%02d." if en else "\u0421\u0435\u0439\u0447\u0430\u0441 %d:%02d.") % (tm.tm_hour, tm.tm_min)     # i18n: "9:05": TTS reads a leading 0 aloud
-    day = "%d %s" % (tm.tm_mday, MONTHS_EN[tm.tm_mon - 1] if en else MONTHS_RU[tm.tm_mon - 1])
+        return (_t("It is %d:%02d.") if en else "\u0421\u0435\u0439\u0447\u0430\u0441 %d:%02d.") % (tm.tm_hour, tm.tm_min)     # i18n: "9:05": TTS reads a leading 0 aloud
+    day = "%d %s" % (tm.tm_mday, (MONTHS_HE if _he() else MONTHS_EN)[tm.tm_mon - 1] if en else MONTHS_RU[tm.tm_mon - 1])
     if what == "weekday":
-        return ("Today is %s, %s." % (DAYS_EN[tm.tm_wday], day)) if en else ("\u0421\u0435\u0433\u043e\u0434\u043d\u044f %s, %s." % (DAYS_RU[tm.tm_wday], day))  # i18n
-    return ("Today is %s." % day) if en else ("\u0421\u0435\u0433\u043e\u0434\u043d\u044f %s." % day)
+        return (_t("Today is %s, %s.") % ((DAYS_HE if _he() else DAYS_EN)[tm.tm_wday], day)) if en else ("\u0421\u0435\u0433\u043e\u0434\u043d\u044f %s, %s." % (DAYS_RU[tm.tm_wday], day))  # i18n
+    return (_t("Today is %s.") % day) if en else ("\u0421\u0435\u0433\u043e\u0434\u043d\u044f %s." % day)
 
 
 def is_question(text):
@@ -570,11 +576,17 @@ def is_question(text):
     t = text.lower().strip()
     if lang_of(text) == "en":
         return bool(QUESTION_EN.search(t))
+    if lang_of(text) == "he":
+        import voice_he
+        return bool(voice_he.QUESTION.search(t))
     return bool(QUESTION_RE.search(" " + t + " ")) or t.startswith(("\u043a\u0442\u043e ", "\u0447\u0442\u043e ", "\u043a\u0430\u043a\u0430\u044f ", "\u043a\u0430\u043a\u043e\u0439 "))  # i18n
 
 
 def aspect_of(text):
     """What of a room the words ask: "humidity" | "temp" | "on" | "off" | None. Only words that were HEARD count (never a model's guess)."""
+    if lang_of(text) == "he":
+        import voice_he
+        return voice_he.aspect(text)
     t = text.lower().replace("\u0451", "\u0435")  # i18n
     if re.search(r"\u0432\u043b\u0430\u0436\u043d|\u0441\u044b\u0440\u043e\u0441\u0442|\u0441\u044b\u0440\u043e\b|\bhumid|\bdamp", t):
         return "humidity"
@@ -677,9 +689,9 @@ def answer(state, q):
     if t == "room":
         return state.room(q["room"], q.get("aspect"))
     if t == "all":
-        return state.all(q["kind"]) or ("I do not know how to answer" if state.en else "\u041d\u0435 \u0437\u043d\u0430\u044e, \u043a\u0430\u043a \u043e\u0442\u0432\u0435\u0442\u0438\u0442\u044c")  # i18n
+        return state.all(q["kind"]) or (_t("I do not know how to answer") if state.en else "\u041d\u0435 \u0437\u043d\u0430\u044e, \u043a\u0430\u043a \u043e\u0442\u0432\u0435\u0442\u0438\u0442\u044c")  # i18n
     if t == "device":
-        return "; ".join(x for x in (state.device(i, q.get("code")) for i in q["ids"]) if x) or ("No such device" if state.en else "\u041d\u0435\u0442 \u0442\u0430\u043a\u043e\u0433\u043e \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u0430")  # i18n
+        return "; ".join(x for x in (state.device(i, q.get("code")) for i in q["ids"]) if x) or (_t("No such device") if state.en else "\u041d\u0435\u0442 \u0442\u0430\u043a\u043e\u0433\u043e \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u0430")  # i18n
     if t in ("state", "list"):
         return answer_pair(state, q)[0]
     return ""

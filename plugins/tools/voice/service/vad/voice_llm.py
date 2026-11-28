@@ -367,7 +367,12 @@ def ask_text(reg, p, parsed):
 
 def confirmation(text):
     """True for yes, False for no, None for anything else (which counts as no for the pending command)."""
-    w = re.findall(r"[\u0430-\u044f\u0451]+", text.lower())  # i18n
+    import voice_he
+    w = re.findall(r"[\u0430-\u044f\u0451\u05d0-\u05ea]+", text.lower())  # i18n  Russian and Hebrew words
+    if any(x in CONFIRM_YES + voice_he.YES for x in w) and not any(x in CONFIRM_NO + voice_he.NO for x in w):
+        return True
+    if any(x in voice_he.NO for x in w):
+        return False
     if any(x in CONFIRM_YES for x in w) and not any(x in CONFIRM_NO for x in w):
         return True
     return False if any(x in CONFIRM_NO for x in w) else None

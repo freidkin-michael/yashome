@@ -56,6 +56,8 @@ Silero on the CPU (two threads), the models kept loaded and warmed at start with
 `en-en_99`; any Silero speaker may be asked for - each satellite's voice on the Voice page; the models `v5_ru.pt` 139 MB and `v3_en.pt` 54 MB
 are downloaded once into the docker volume `voice-models`). A 2 s answer takes under 0.1 s. Numbers are written out in words before synthesis. **The Silero models are
 CC BY-NC-SA 4.0: non-commercial use only** (see NOTICE.md); it needs about 1.1 GB of the container's `mem_limit: 3g`.
+Hebrew: `he-phonikud` (Phonikud diacritics + a Piper voice, CC non-commercial), fetched into `voice-models/he` (370 MB) on the first Hebrew
+phrase (503 `fetching` until then), then about 0.7 GB more; see docs/voice.md.
 
 - `POST /say {text, lang?, voice?}` with the header `X-Voice-Key: <VOICE_TTS_KEY>` -> `{"url": "/a/<name>.wav", voice, seconds, ms}`.
   The WAV is the house format, PCM 16 kHz 16-bit stereo (the mono voice is repeated on both channels); the name is 128 random bits and the file lives 10 minutes. Without a key set the service refuses to speak.

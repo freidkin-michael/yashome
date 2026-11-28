@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The house TTS: Silero voices (CC BY-NC-SA 4.0 models, fetched once into a volume), answers as WAV PCM 16 kHz 16-bit STEREO served
-under random names (docs/voice.md).
+"""The house TTS: Silero voices for Russian and English (CC BY-NC-SA 4.0 models), Phonikud + Piper for Hebrew (the Piper voice is
+CC non-commercial), fetched once into a volume; answers as WAV PCM 16 kHz 16-bit STEREO served under random names (docs/voice.md).
 
 POST /say {text, lang?, voice?, lead_in?} (header X-Voice-Key) -> {"url": "/a/<name>.wav", ...}; GET /a/<name>.wav, GET /s/<sound>.wav (and <sound>_lead.wav),
 GET /health. The names are the secret of a file (it lives 10 minutes), the key guards the synthesis. VOICE_TTS_OPEN=1 instead of a key:
@@ -34,19 +34,26 @@ OPEN = not KEY and os.environ.get("VOICE_TTS_OPEN") == "1"
 DATA = Path(os.environ.get("VOICE_TTS_DATA", "/data"))
 MODELS = Path(os.environ.get("VOICE_TTS_MODELS", "/models"))
 MODEL_URLS = {"ru": "https://models.silero.ai/models/tts/ru/v5_ru.pt", "en": "https://models.silero.ai/models/tts/en/v3_en.pt"}
-DEFAULT_VOICES = {"ru": "ru-xenia", "en": "en-en_99"}
-VOICE_RE = re.compile(r"^(ru|en)-[A-Za-z0-9_]+$")
+# Hebrew: the diacritics model (MIT) and a Piper voice (CC non-commercial), into MODELS/he on the first Hebrew phrase
+HE_HUB = "https://huggingface.co/Phonikud/"
+HE_FILES = {"phonikud-1.0.int8.onnx": HE_HUB + "phonikud-onnx/resolve/main/phonikud-1.0.int8.onnx",
+            "model.onnx": HE_HUB + "phonikud-tts-checkpoints/resolve/main/model.onnx",
+            "model.config.json": HE_HUB + "phonikud-tts-checkpoints/resolve/main/model.config.json"}
+LANGS = ("ru", "en", "he")
+DEFAULT_VOICES = {"ru": "ru-xenia", "en": "en-en_99", "he": "he-phonikud"}
+VOICE_RE = re.compile(r"^(ru|en|he)-[A-Za-z0-9_]+$")
 SPEAKERS = {"ru": {"aidar", "baya", "kseniya", "xenia", "eugene", "random"},                 # Silero v5_ru
-            "en": {f"en_{i}" for i in range(118)} | {"random"}}                                 # Silero v3_en
+            "en": {f"en_{i}" for i in range(118)} | {"random"},                                 # Silero v3_en
+            "he": {"phonikud"}}                                                                  # Piper, one speaker
 
 
 def known_voice(v) -> bool:
-    """<language>-<Silero speaker> of a language with a model here."""
-    return isinstance(v, str) and bool(VOICE_RE.match(v)) and v[:2] in MODEL_URLS and v[3:] in SPEAKERS[v[:2]]
+    """<language>-<speaker> of a language with a model here."""
+    return isinstance(v, str) and bool(VOICE_RE.match(v)) and v[:2] in LANGS and v[3:] in SPEAKERS[v[:2]]
 
 
-VOICES = list(DEFAULT_VOICES.values())        # warmed at start: each language's default; any known voice may be asked for
-ALL_VOICES = VOICES + sorted(f"{lang}-{sp}" for lang in MODEL_URLS for sp in SPEAKERS[lang]
+VOICES = [DEFAULT_VOICES["ru"], DEFAULT_VOICES["en"]]     # warmed at start; Hebrew loads on its first phrase (a 370 MB fetch)
+ALL_VOICES = VOICES + sorted(f"{lang}-{sp}" for lang in LANGS for sp in SPEAKERS[lang]
                              if f"{lang}-{sp}" not in VOICES and sp != "random")       # what the Voice page offers a satellite
 WARM = {"running": True}        # until the first load of every voice has been tried
 SYNTH_RATE = 48000              # Silero's best rate; the area-average resampler brings it to RATE
@@ -60,15 +67,16 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
 
 
 def pick_voice(text: str, lang: str = None, voice: str = None) -> str:
-    """The voice for a phrase: the one named (any Silero speaker of a language here), else the language's default (given, or
-    guessed from the letters)."""
+    """The voice for a phrase: the one named (any speaker of a language here), else the language's default (given, or guessed
+    from the letters: Hebrew, Cyrillic, else English)."""
     if known_voice(voice):
         return voice
-    if lang not in ("ru", "en"):
+    if lang not in LANGS:
         letters = [c for c in text if c.isalpha()]
+        heb = sum(1 for c in letters if 0x5d0 <= ord(c) <= 0x5ea)       # the Hebrew letters
         cyr = sum(1 for c in letters if 0x400 <= ord(c) <= 0x4ff)       # the Cyrillic block
-        lang = "ru" if letters and cyr / len(letters) >= 0.3 else "en"
-    return next((v for v in VOICES if v.startswith(lang + "-")), VOICES[0] if VOICES else "")
+        lang = "he" if letters and heb / len(letters) >= 0.3 else "ru" if letters and cyr / len(letters) >= 0.3 else "en"
+    return DEFAULT_VOICES[lang]
 
 
 def resample(pcm: bytes, rate: int) -> bytes:
@@ -143,22 +151,85 @@ def make_sounds(directory: Path) -> None:
         (directory / f"{name}_lead.wav").write_bytes(to_wav16(pcm, RATE, lead_in=True))
 
 
+def fetch(url: str, path: Path) -> None:
+    """`url` into `path` through a .part file: a broken download never looks like a model."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    with urllib.request.urlopen(url, timeout=60) as r, open(part, "wb") as f:      # a stalled download ends in 60 s, not never
+        shutil.copyfileobj(r, f)
+    part.replace(path)
+
+
+class NotReady(Exception):
+    """The language's models are still being fetched."""
+
+
+def pcm16(samples) -> bytes:
+    """Float samples (-1..1) as 16-bit mono PCM."""
+    pcm = array.array("h", (max(-32768, min(32767, int(x * 32767))) for x in samples))
+    if sys.byteorder == "big":
+        pcm.byteswap()
+    return pcm.tobytes()
+
+
 class Voices:
-    """Silero models, one per language, loaded on first use (or by warm()) and kept; a missing model file is downloaded once into MODELS."""
+    """The models, one per language, loaded on first use (or by warm()) and kept. A missing Silero model is downloaded once into
+    MODELS at its load; the Hebrew ones (370 MB) are fetched by a thread of their own, so no other voice waits for them."""
 
     def __init__(self):
         self.loaded = {}
         self.lock = threading.Lock()
+        self.he_fetch = None                # the thread fetching the Hebrew models, while it runs
+        self.he_error = ""
+        self.he_load_lock = threading.Lock()   # one load of the Hebrew models (0.7 GB) however many phrases come at once
+
+    def _he_dir(self) -> Path:
+        return MODELS / "he"
+
+    def _he_missing(self) -> list:
+        return [n for n in HE_FILES if not (self._he_dir() / n).is_file()]
+
+    def _he_get(self) -> None:
+        try:
+            for n in self._he_missing():
+                fetch(HE_FILES[n], self._he_dir() / n)
+            self.he_error = ""
+        except Exception as e:                                       # noqa: BLE001  the next Hebrew phrase tries again
+            self.he_error = f"{type(e).__name__}: {e}"
+            print(f"[tts] he models not fetched: {self.he_error}", flush=True)
+
+    def _he_load(self):
+        """The diacritics model and the Piper voice, each an ONNX session of THREADS threads; the tokenizer is cached in MODELS/hf."""
+        if self._he_missing():
+            with self.lock:
+                if self.he_fetch is None or not self.he_fetch.is_alive():
+                    self.he_fetch = threading.Thread(target=self._he_get, daemon=True, name="tts-he-fetch")
+                    self.he_fetch.start()
+            raise NotReady("the Hebrew models are being fetched" + (f" (last try: {self.he_error})" if self.he_error else ""))
+        os.environ.setdefault("HF_HOME", str(MODELS / "hf"))
+        import onnxruntime as ort                                   # imported here: the tests run without them
+        from phonikud_onnx import Phonikud
+        from piper_onnx import Piper
+        opt = ort.SessionOptions()
+        opt.intra_op_num_threads, opt.inter_op_num_threads = THREADS, 1
+
+        def session(name):
+            return ort.InferenceSession(str(self._he_dir() / name), sess_options=opt, providers=["CPUExecutionProvider"])
+        return Phonikud.from_session(session("phonikud-1.0.int8.onnx")), Piper.from_session(session("model.onnx"), str(self._he_dir() / "model.config.json"))
 
     def model(self, lang: str):
+        if lang == "he":
+            with self.he_load_lock:
+                if "he" not in self.loaded:
+                    m = self._he_load()
+                    with self.lock:
+                        self.loaded["he"] = m
+            return self.loaded["he"]
         with self.lock:
             if lang not in self.loaded:
                 path = MODELS / f"silero_{lang}.pt"
                 if not path.is_file():
-                    part = path.with_suffix(".part")
-                    with urllib.request.urlopen(MODEL_URLS[lang], timeout=60) as r, open(part, "wb") as f:      # a stalled download ends in 60 s, not never
-                        shutil.copyfileobj(r, f)
-                    part.replace(path)
+                    fetch(MODEL_URLS[lang], path)
                 import torch                                        # imported here: the tests run without it
                 torch.set_num_threads(THREADS)
                 m = torch.package.PackageImporter(str(path)).load_pickle("tts_models", "model")
@@ -170,6 +241,8 @@ class Voices:
         lang, speaker = name.split("-", 1)
         model = self.model(lang)
         text = numwords.normalize(text, lang)
+        if lang == "he":
+            return self._say_he(model, text, lead_in)
         extra = {"put_accent": True, "put_yo": True} if lang == "ru" else {}
         with self.lock:                                             # one synthesis at a time: simple and fast enough (RTF ~0.03)
             try:
@@ -177,10 +250,16 @@ class Voices:
             except Exception:                                       # noqa: BLE001  a sign the model cannot read: keep letters, digits, punctuation
                 clean = re.sub(r"[^\w\s.,!?:;-]", " ", text)
                 audio = model.apply_tts(text=clean, speaker=speaker, sample_rate=SYNTH_RATE, **extra)
-        pcm = array.array("h", (max(-32768, min(32767, int(x * 32767))) for x in audio.tolist()))
-        if sys.byteorder == "big":
-            pcm.byteswap()
-        return to_wav16(pcm.tobytes(), SYNTH_RATE, lead_in)
+        return to_wav16(pcm16(audio.tolist()), SYNTH_RATE, lead_in)
+
+    def _say_he(self, model, text: str, lead_in: bool) -> bytes:
+        """Diacritics (Phonikud) -> phonemes -> Piper at its own rate (22.05 kHz) -> the house format."""
+        from phonikud import phonemize
+        nakdan, piper = model
+        with self.lock:
+            phonemes = phonemize(nakdan.add_diacritics(text))
+            samples, rate = piper.create(phonemes, is_phonemes=True)
+        return to_wav16(pcm16(samples.tolist()), rate, lead_in)
 
     def warm(self) -> None:
         """Load every language of VOICES and speak once, so the first answer is as fast as the rest."""
@@ -257,6 +336,8 @@ class Handler(BaseHTTPRequestHandler):
         t0 = time.perf_counter()
         try:
             wav = VOICE_SET.say(text, name, bool(req.get("lead_in")))
+        except NotReady as e:
+            return self._json(503, {"detail": f"voice {name} is not ready: {e}", "fetching": True})
         except Exception as e:                                       # noqa: BLE001  a missing model or no network
             return self._json(503, {"detail": f"voice {name} is not ready: {type(e).__name__}"})
         file = store(wav)

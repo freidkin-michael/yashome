@@ -41,6 +41,13 @@ models are NOT in the image or the repository: the service downloads them once i
 Numbers are written out in words first (`numwords.py`). **The Silero models are CC BY-NC-SA 4.0: non-commercial use only**
 (NOTICE.md). The container has `mem_limit: 2g`.
 
+Hebrew (`he-phonikud`): a phrase in Hebrew letters (or `lang: "he"`) goes through Phonikud (diacritics,
+`phonikud-1.0.int8.onnx`, MIT) and its phonemizer to a Piper voice (`Phonikud/phonikud-tts-checkpoints` `model.onnx`,
+**CC non-commercial**), on ONNX Runtime with the same thread count. It is not warmed: the first Hebrew phrase starts a
+background fetch of the three files (370 MB) into `voice-models/he` and gets a 503 with `fetching: true` until they are
+there (Russian and English speak meanwhile); the tokenizer is cached in `voice-models/hf`. Digits are read by Phonikud;
+only a `%` or a degree sign after a number become words. About 0.7 GB more memory once loaded; a 2 s phrase in ~0.5 s.
+
 - `POST /say {text, lang?, voice?, lead_in?}` with the header `X-Voice-Key: <VOICE_TTS_KEY>` -> `{url: "/a/<name>.wav",
   voice, seconds, ms}`. The name is 128 random bits; the file lives 10 minutes. Without a key the service refuses.
 - `GET /a/<name>.wav`, `GET /s/<sound>.wav` (`listening`, `done`, `error`, `thinking`; `<sound>_lead.wav` with the
@@ -54,6 +61,18 @@ Without `BIND_ADDRESS` the house cannot speak to a satellite.
 The same service can run on another computer of the house: Settings -> Computers and servers -> Speech (TTS), Install
 and Use (plug-in `computers`). It listens there on loopback only, with no key (`VOICE_TTS_OPEN=1`); the house reaches it
 through the helper's ssh tunnel (settings `voice.tts`) and still hands its files to the satellites.
+
+## Hebrew
+
+A phrase in Hebrew letters is answered in Hebrew whatever the house language (Settings -> House language `he` answers every
+phrase in Hebrew). The house has no Hebrew recognizer (Vosk has no Hebrew model; Whisper `ivrit-ai/whisper-large-v3-turbo`
+took 6-8 s and 2.6 GB a command on the Dell), so Hebrew speech is heard by the phone: the Yash! app in Hebrew uses Android's own
+recognizer (`he-IL`) for the hold-to-talk button and sends the text as a typed phrase. In the house (`service/vad/voice_he.py`):
+`voice_lang.lang_of` says `he`; the room and device words of a Hebrew phrase map to the house's stems (one-letter prefixes off);
+the fixed phrases, the live answers, the weather, the results and the questions back take the English branches, said in Hebrew
+through `voice_he.t()` (a test fails for a template without its Hebrew); Russian device names are read in Hebrew letters; a
+Hebrew question word or `?` makes a question (it never acts); yes and no in Hebrew answer a question back. The Hebrew is
+Claude-made: a Hebrew speaker should check `voice_he.py`.
 
 ## Satellites and cards
 

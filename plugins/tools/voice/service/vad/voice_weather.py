@@ -2,6 +2,8 @@
 by the weather plug-in), so nothing is made up; the model only classifies a question (ask weather <when>). No data -> it says so."""
 import re
 
+from voice_he import t as _t
+
 from voice_state import plural
 
 DAYS = ("now", "today", "tomorrow", "evening")            # what the question names; "rain" and "temp" are flags of the question
@@ -43,6 +45,9 @@ def is_weather(text: str) -> bool:
 
 def flags_of(text: str) -> dict:
     """{"day": now|today|tomorrow|evening|None, "rain": bool, "temp": bool} from the words of the question."""
+    import voice_he
+    if voice_he.HEB.search(text):
+        return voice_he.weather_flags(text)
     t = text.lower().replace("\u0451", "\u0435")  # i18n
     day = ("tomorrow" if re.search(r"\u0437\u0430\u0432\u0442\u0440\u0430|tomorrow", t) else "evening" if re.search(r"\u0432\u0435\u0447\u0435\u0440|tonight|evening", t)
            else "today" if re.search(r"\u0441\u0435\u0433\u043e\u0434\u043d\u044f|today", t) else "now" if re.search(r"\u0441\u0435\u0439\u0447\u0430\u0441|\bnow\b|right now", t) else None)  # i18n
@@ -62,7 +67,8 @@ def _rain_ru(prob: int, code: int, snow: bool = False) -> str:
 
 def _rain_en(prob: int, code: int, snow: bool = False) -> str:
     noun = "snow" if snow or code in SNOW else "rain"
-    return "no %s" % noun if prob < 30 else ("%s is possible" % noun) if prob < 60 else "%s expected" % noun
+    noun = _t(noun)
+    return _t("no %s") % noun if prob < 30 else (_t("%s is possible") % noun) if prob < 60 else _t("%s expected") % noun
 
 
 def _day(w: dict, i: int):
@@ -96,9 +102,9 @@ def _evening(w: dict):
 
 def answer(w, flags: dict, lang: str = "ru"):
     """(full text, short text to read aloud) for the question flags over the forecast dict `w` (GET /api/weather)."""
-    en = lang == "en"
+    en = lang in ("en", "he")                           # Hebrew: the English branches, said in Hebrew (voice_he)
     if not w or not w.get("current"):
-        text = "I have no weather data right now" if en else "\u041d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445 \u043e \u043f\u043e\u0433\u043e\u0434\u0435"  # i18n
+        text = _t("I have no weather data right now") if en else "\u041d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445 \u043e \u043f\u043e\u0433\u043e\u0434\u0435"  # i18n
         return text, text
     cur = w["current"]
     code = int(cur.get("weather_code") or 0)
@@ -106,57 +112,57 @@ def answer(w, flags: dict, lang: str = "ru"):
     now_t = _num(cur.get("temperature_2m"))
     raining_now = float(cur.get("precipitation") or 0) > 0
     day = flags.get("day")
-    deg = "%d degrees" % now_t if en else "%d %s" % (now_t, plural(now_t, "\u0433\u0440\u0430\u0434\u0443\u0441", "\u0433\u0440\u0430\u0434\u0443\u0441\u0430", "\u0433\u0440\u0430\u0434\u0443\u0441\u043e\u0432"))  # i18n
+    deg = _t("%d degrees") % now_t if en else "%d %s" % (now_t, plural(now_t, "\u0433\u0440\u0430\u0434\u0443\u0441", "\u0433\u0440\u0430\u0434\u0443\u0441\u0430", "\u0433\u0440\u0430\u0434\u0443\u0441\u043e\u0432"))  # i18n
     if flags.get("temp"):
-        return ("It is %d\u00b0 outside" if en else "\u041d\u0430 \u0443\u043b\u0438\u0446\u0435 %d\u00b0") % now_t, ("It is %s outside" if en else "\u041d\u0430 \u0443\u043b\u0438\u0446\u0435 %s") % deg  # i18n
+        return (_t("It is %d\u00b0 outside") if en else "\u041d\u0430 \u0443\u043b\u0438\u0446\u0435 %d\u00b0") % now_t, (_t("It is %s outside") if en else "\u041d\u0430 \u0443\u043b\u0438\u0446\u0435 %s") % deg  # i18n
     full, spoken = [], []
 
     def now_part():                                         # only what was asked: the temperature, the sky, rain or not
-        what = names.get(code, "")
-        rain = "" if code >= 51 else ("no rain" if en else "\u0431\u0435\u0437 \u0434\u043e\u0436\u0434\u044f")  # i18n
+        what = _t(names.get(code, ""))
+        rain = "" if code >= 51 else (_t("no rain") if en else "\u0431\u0435\u0437 \u0434\u043e\u0436\u0434\u044f")  # i18n
         tail = ", ".join(x for x in (what, rain) if x)
-        full.append(("Now %d\u00b0, %s" if en else "\u0421\u0435\u0439\u0447\u0430\u0441 %d\u00b0, %s") % (now_t, tail))  # i18n
-        spoken.append(("Now %s, %s" if en else "\u0421\u0435\u0439\u0447\u0430\u0441 %s, %s") % (deg, tail))
+        full.append((_t("Now %d\u00b0, %s") if en else "\u0421\u0435\u0439\u0447\u0430\u0441 %d\u00b0, %s") % (now_t, tail))  # i18n
+        spoken.append((_t("Now %s, %s") if en else "\u0421\u0435\u0439\u0447\u0430\u0441 %s, %s") % (deg, tail))
 
     def day_part(i, word_ru, word_en):
         d = _day(w, i)
         if d is None:
-            full.append("No forecast for %s" % word_en if en else "\u041d\u0435\u0442 \u043f\u0440\u043e\u0433\u043d\u043e\u0437\u0430: %s" % word_ru)  # i18n
+            full.append(_t("No forecast for %s") % _t(word_en) if en else "\u041d\u0435\u0442 \u043f\u0440\u043e\u0433\u043d\u043e\u0437\u0430: %s" % word_ru)  # i18n
             spoken.append(full[-1])
             return
         rain = (_rain_en if en else _rain_ru)(d["p"], d["code"])
-        label = word_en if en else word_ru
-        sky = "" if d["code"] >= 51 else names.get(d["code"], "")                 # a rain code says it all: no "rain, rain expected"
-        rng = ("%d to %d" if en else "\u043e\u0442 %d \u0434\u043e %d") % (d["lo"], d["hi"])  # i18n
+        label = _t(word_en) if en else word_ru
+        sky = "" if d["code"] >= 51 else _t(names.get(d["code"], ""))                 # a rain code says it all: no "rain, rain expected"
+        rng = (_t("%d to %d") if en else "\u043e\u0442 %d \u0434\u043e %d") % (d["lo"], d["hi"])  # i18n
         full.append("%s: %s (%d%%)" % (label, ", ".join(x for x in (rng, sky, rain) if x), d["p"]))
-        spoken.append(("%s up to %d, %s" if en else "%s \u0434\u043e %d, %s") % (label, d["hi"], rain))  # i18n
+        spoken.append((_t("%s up to %d, %s") if en else "%s \u0434\u043e %d, %s") % (label, d["hi"], rain))  # i18n
 
     if flags.get("rain"):
         parts_full, parts_spoken = [], []
         if raining_now:
-            parts_full.append("It is raining now" if en else "\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0434\u0451\u0442 \u0434\u043e\u0436\u0434\u044c")  # i18n
+            parts_full.append(_t("It is raining now") if en else "\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0434\u0451\u0442 \u0434\u043e\u0436\u0434\u044c")  # i18n
         for i, ru, e in ((0, "\u0421\u0435\u0433\u043e\u0434\u043d\u044f", "Today"), (1, "\u0417\u0430\u0432\u0442\u0440\u0430", "Tomorrow")):
             if day in ("today", "now", "evening") and i == 1 or day == "tomorrow" and i == 0:
                 continue
             d = _day(w, i)
             if d:
                 r = (_rain_en if en else _rain_ru)(d["p"], d["code"])
-                parts_full.append("%s: %s (%d%%)" % (e if en else ru, r, d["p"]))
-                parts_spoken.append("%s: %s" % (e if en else ru, r))
-        text = (". ".join(parts_full) or ("No forecast" if en else "\u041d\u0435\u0442 \u043f\u0440\u043e\u0433\u043d\u043e\u0437\u0430"))  # i18n
+                parts_full.append("%s: %s (%d%%)" % (_t(e) if en else ru, r, d["p"]))
+                parts_spoken.append("%s: %s" % (_t(e) if en else ru, r))
+        text = (". ".join(parts_full) or (_t("No forecast") if en else "\u041d\u0435\u0442 \u043f\u0440\u043e\u0433\u043d\u043e\u0437\u0430"))  # i18n
         return text, ". ".join(parts_spoken) or text
     if day == "tomorrow":
         day_part(1, "\u0417\u0430\u0432\u0442\u0440\u0430", "Tomorrow")  # i18n
     elif day == "evening":
         ev = _evening(w)
         if ev is None:
-            text = "No forecast for the evening" if en else "\u041d\u0435\u0442 \u043f\u0440\u043e\u0433\u043d\u043e\u0437\u0430 \u043d\u0430 \u0432\u0435\u0447\u0435\u0440"  # i18n
+            text = _t("No forecast for the evening") if en else "\u041d\u0435\u0442 \u043f\u0440\u043e\u0433\u043d\u043e\u0437\u0430 \u043d\u0430 \u0432\u0435\u0447\u0435\u0440"  # i18n
             return text, text
         lo, hi, p, c = ev
         rain = (_rain_en if en else _rain_ru)(p, c)
-        t = ("%d" % lo) if lo == hi else ("%d to %d" % (lo, hi) if en else "\u043e\u0442 %d \u0434\u043e %d" % (lo, hi))  # i18n
-        full.append(("This evening: %s, %s (%d%%)" if en else "\u0412\u0435\u0447\u0435\u0440\u043e\u043c: %s, %s (%d%%)") % (t, rain, p))
-        spoken.append(("This evening %s, %s" if en else "\u0412\u0435\u0447\u0435\u0440\u043e\u043c %s, %s") % (("around %d" % hi) if en and lo == hi else ("\u043e\u043a\u043e\u043b\u043e %d" % hi) if lo == hi else t, rain))  # i18n
+        t = ("%d" % lo) if lo == hi else (_t("%d to %d") % (lo, hi) if en else "\u043e\u0442 %d \u0434\u043e %d" % (lo, hi))  # i18n
+        full.append((_t("This evening: %s, %s (%d%%)") if en else "\u0412\u0435\u0447\u0435\u0440\u043e\u043c: %s, %s (%d%%)") % (t, rain, p))
+        spoken.append((_t("This evening %s, %s") if en else "\u0412\u0435\u0447\u0435\u0440\u043e\u043c %s, %s") % ((_t("around %d") % hi) if en and lo == hi else ("\u043e\u043a\u043e\u043b\u043e %d" % hi) if lo == hi else t, rain))  # i18n
     elif day == "today":
         day_part(0, "\u0421\u0435\u0433\u043e\u0434\u043d\u044f", "Today")  # i18n
     else:                                                   # now, or no day named: the weather now

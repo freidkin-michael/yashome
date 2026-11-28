@@ -67,8 +67,15 @@ def en_int(n: int) -> str:
 NUM_RE = re.compile(r"(?<![\w.,])(-?)(\d{1,9})(?:[.,](\d{1,6}))?(?!\d)(\s*(?:%|\u00b0\s*[Cc\u0421\u0441]?))?")  # i18n
 
 
+HE_PERCENT = "\u05d0\u05d7\u05d5\u05d6"              # i18n  achuz
+HE_DEGREES = "\u05de\u05e2\u05dc\u05d5\u05ea"        # i18n  maalot
+HE_UNIT_RE = re.compile("(\\d)\\s*(%|\u00b0)[CF\u0421]?")  # i18n  a number's % or degrees (the C or F after them goes)
+
 def normalize(text: str, lang: str) -> str:
-    """The text with every number (and a % or \u00b0 after it) written out in the language ("ru" or "en")."""  # i18n
+    """The text with every number (and a % or \u00b0 after it) written out in the language ("ru" or "en"). Hebrew: the TTS reads the
+    digits itself, only the % and the degree sign after a number become words (it drops them)."""  # i18n
+    if lang == "he":
+        return HE_UNIT_RE.sub(lambda m: m.group(1) + " " + (HE_PERCENT if m.group(2) == "%" else HE_DEGREES), text)
     ru = lang == "ru"
 
     def words(n: int) -> str:

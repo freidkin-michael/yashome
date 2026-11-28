@@ -578,6 +578,24 @@ LLM_MODEL = os.environ.get("VA_LLM_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
 LLM_TIMEOUT = float(os.environ.get("VA_LLM_TIMEOUT", "5"))
 LLM_CONFIRM_ALL_OFF = os.environ.get("VA_LLM_CONFIRM_ALL_OFF", "1") not in ("0", "", "no", "false")
 ASK_TTL = float(os.environ.get("VA_ASK_TTL", "12"))   # seconds a question waits for the answer
+def _reply_lang(phrase):
+    """The language of an answer: Hebrew for a phrase in Hebrew letters (or a Hebrew house), else the house language. It is set for
+    voice_he too, whose t() the English answer templates go through."""
+    import voice_he
+    import voice_lang
+    lang = "he" if HOUSE_LANG == "he" or voice_lang.lang_of(phrase or "") == "he" else HOUSE_LANG
+    voice_he.LANG.set(lang)
+    return lang
+
+
+def _name_he(did):
+    """A device in a Hebrew answer: its registry name, Russian letters transliterated, else its id."""
+    import voice_he
+    d = next((x for x in _qdata()[0] if x["id"] == did), None)
+    n = (d or {}).get("name") or ""
+    return voice_he.name(n) if n else did
+
+
 NOT_UNDERSTOOD = "\u041d\u0435 \u043f\u043e\u043d\u044f\u043b\u0430."  # i18n
 _llm_lock = threading.Lock()
 _llm = {"ollama": None, "reg": None, "at": 0.0, "brains": None}
@@ -983,9 +1001,11 @@ def _weather_data():
 
 def answer_query(q, lang="ru"):
     """(the full text, the short text to read aloud) for a query dict, from the LIVE state of the house, in `lang`."""
+    import voice_he
     import voice_state
+    voice_he.LANG.set(lang)
     if q["type"] == "clock":                                 # the house clock: no device to read
-        t = voice_state.clock(q.get("what"), lang == "en")
+        t = voice_state.clock(q.get("what"), lang in ("en", "he"))
         return t, t
     if q["type"] == "why":                                   # the rule log of the house, newest first
         try:
@@ -996,7 +1016,7 @@ def answer_query(q, lang="ru"):
         devs, _room = _qdata()
         g = ((_glossary().get("names") or {}).get(ids[0]) or {}) if ids else {}
         name = (g.get("acc") or _spoken(ids[0]) or next((d.get("name") for d in devs if d["id"] == ids[0]), ids[0])) if ids else ""   # "turned on the light in the bathroom"
-        t = voice_state.why_answer(ev, ids, name, lang == "en", q.get("want"))
+        t = voice_state.why_answer(ev, ids, voice_he.name(name) if lang == "he" else name, lang in ("en", "he"), q.get("want"))
         return t, t
     if q["type"] == "weather":
         import voice_weather
@@ -1023,7 +1043,7 @@ def quick_answer(cmd):
     try:
         _devs, room_of = _qdata()
         q = voice_state.quick(cmd, sorted(set(room_of.values())), _find_devices)
-        text = answer_query(q, HOUSE_LANG) if q else None
+        text = answer_query(q, _reply_lang(cmd)) if q else None
         if q:
             print("[QUERY] %r -> %s -> %r" % (cmd, q, text), flush=True)
         return text
@@ -1074,8 +1094,8 @@ def _result_reply(lang="ru", problems_only=False):
         d = next((x for x in _qdata()[0] if x["id"] == did), None)
         return (d or {}).get("name") or did
 
-    if lang == "en":
-        name = lambda did, code, case: _name_en(did)                                  # noqa: E731
+    if lang in ("en", "he"):
+        name = lambda did, code, case: _name_en(did) if lang == "en" else _name_he(did)   # noqa: E731
     text = voice_result.phrase(items, name, lambda did, code: forms(did, code).get("g", "n"), lang, problems_only)
     print("[RESULT] %s <- %s" % (text, [(i["did"], i["code"], i["value"], i["before"], i["ok"]) for i in items]), flush=True)
     return text or None
@@ -1127,18 +1147,21 @@ def _plog(**fields):
 
 
 def _ask_en(reg, p, parsed):
-    """The question for the user in plain English."""
+    """The question for the user in plain English (in Hebrew while the answer is: voice_he)."""
+    import voice_he
     import voice_llm
+    _t = voice_he.t
+    nm = _name_he if voice_he.on() else _name_en
     if parsed["action"] == "all_off":
-        keep = ", ".join(_name_en(d) for d in parsed["except"])
-        return "Turn everything off except %s?" % keep if keep else "Turn everything off?"
+        keep = ", ".join(nm(d) for d in parsed["except"])
+        return _t("Turn everything off except %s?") % keep if keep else _t("Turn everything off?")
     parts = []
     for d, code, v in p["actions"]:
         if reg.dev[d]["controls"][code]["kind"] == "switch":
-            verb = ("Lock" if v == "on" else "Unlock") if code in voice_llm.RISKY_CODES else ("Turn on" if v == "on" else "Turn off")
-            parts.append("%s %s" % (verb, _name_en(d)))
+            verb = (_t("Lock") if v == "on" else _t("Unlock")) if code in voice_llm.RISKY_CODES else (_t("Turn on") if v == "on" else _t("Turn off"))
+            parts.append("%s %s" % (verb, nm(d)))
         else:
-            parts.append("Set %s %s to %s" % (_name_en(d), code, v))
+            parts.append(_t("Set %s %s to %s") % (nm(d), code, v))
     return "%s?" % ", ".join(parts)
 
 
@@ -1159,7 +1182,7 @@ def llm_handle(phrase, key, source):
     The reply is in the house language."""
     import voice_lang
     import voice_llm
-    lang = HOUSE_LANG
+    lang = _reply_lang(phrase)
     res = {"engine": "llm", "ok": False, "reply": NOT_UNDERSTOOD, "said": NOT_UNDERSTOOD, "ask": False}
     if voice_llm.ACK_RE.match(phrase.lower().strip(" ?!.")):          # "I am home": a statement, not a question and not a command
         return {"engine": "ack", "ok": True, "reply": "\u041f\u043e\u043d\u044f\u0442\u043d\u043e.", "said": "\u041f\u043e\u043d\u044f\u0442\u043d\u043e.", "ask": False, "line": "", "decision": "ack"}  # i18n
@@ -1198,7 +1221,7 @@ def llm_handle(phrase, key, source):
             if parsed is None:
                 raise
             print("[LLM] line %r repaired through the zone map" % line, flush=True)
-        words = re.findall(r"[\u0430-\u044f\u04510-9]+", phrase.lower()) + (voice_lang.en_stems(phrase) if voice_lang.lang_of(phrase) == "en" else [])  # i18n
+        words = re.findall(r"[\u0430-\u044f\u04510-9]+", phrase.lower()) + (voice_lang.en_stems(phrase) if voice_lang.lang_of(phrase) == "en" else voice_lang.he_stems(phrase) if voice_lang.lang_of(phrase) == "he" else [])  # i18n
         p = voice_llm.plan(reg, parsed, words, _state, LLM_CONFIRM_ALL_OFF)
         guess = voice_rules.guess_reply(parsed, p, words, voice_rules.verb_stems(ON_WORDS, OFF_WORDS))
         if guess:                                          # a device the phrase does not name: no question about it
@@ -1218,7 +1241,7 @@ def llm_handle(phrase, key, source):
             decision = "query(%s)" % p["query"].get("type")
         elif p["actions"]:
             if p["ask"]:
-                q = _ask_en(reg, p, parsed) if lang == "en" else voice_llm.ask_text(reg, p, parsed)
+                q = _ask_en(reg, p, parsed) if lang in ("en", "he") else voice_llm.ask_text(reg, p, parsed)
                 learnable = parsed["action"] == "set" and all(a.startswith("guess:") for a in p["ask"])
                 _pending[key] = {"actions": p["actions"], "until": time.time() + ASK_TTL, "q": q, "learn": phrase if learnable else None, "lang": lang}
                 res.update(reply=q, said=q, ask=True, ok=True)
@@ -1229,7 +1252,7 @@ def llm_handle(phrase, key, source):
                     _beep(key)
                 n = _execute(p["actions"])
                 spoken = _result_reply(lang, problems_only=True) if source == "voice" else None
-                what = "; ".join("%s: %s=%s" % (_name_en(d) if lang == "en" else reg.label(d), c, v) for d, c, v in p["actions"])
+                what = "; ".join("%s: %s=%s" % ((_name_en(d) if lang == "en" else _name_he(d)) if lang in ("en", "he") else reg.label(d), c, v) for d, c, v in p["actions"])
                 res.update(ok=n == len(p["actions"]), reply=spoken, said=voice_lang.tr(("\u0421\u0434\u0435\u043b\u0430\u043d\u043e: " if n else "\u041d\u0435 \u0432\u044b\u0448\u043b\u043e: ") + what, lang))  # i18n
                 decision = "do(%d/%d)" % (n, len(p["actions"]))
         elif parsed["action"] == "none":
@@ -1256,6 +1279,8 @@ def confirm_pending(key, text, voice=False):
     if pend is None or pend["until"] < time.time():
         return {"engine": "confirm", "ok": False, "reply": None, "said": "\u0412\u043e\u043f\u0440\u043e\u0441 \u0443\u0441\u0442\u0430\u0440\u0435\u043b.", "ask": False}  # i18n
     lang = pend.get("lang", "ru")
+    import voice_he
+    voice_he.LANG.set(lang)
     if voice_llm.confirmation(text) is True:
         _tl.done = [] if voice else None
         n = _execute(pend["actions"])
@@ -1285,7 +1310,7 @@ def _ask_text(text):
     import voice_lang
     import voice_vosk
     phrase = voice_vosk.digits(" ".join(norm(text).split()))
-    lang = HOUSE_LANG
+    lang = _reply_lang(phrase)
     if not phrase:
         return {"engine": "text", "ok": False, "said": NOT_UNDERSTOOD, "ask": False}
     if voice_state_is_question(phrase):                    # a question never acts
@@ -1318,7 +1343,9 @@ def chat_reply(msgs):
     import voice_lang
     import voice_llm
     t0, text = time.time(), msgs[-1]["content"]
-    en = voice_lang.lang_of(text) == "en"
+    import voice_he
+    voice_he.LANG.set(voice_lang.lang_of(text))
+    en = voice_lang.lang_of(text) in ("en", "he")            # Hebrew: the English messages said in Hebrew (voice_he.t)
     fixed = voice_llm.chat_gate(text)
     if fixed:                                            # about the house or the people: not the model's to answer
         print("[TEXT engine=chat GATED] %r" % text, flush=True)
@@ -1327,15 +1354,15 @@ def chat_reply(msgs):
         full, brain = _brains().chat(msgs)
     except (TimeoutError, socket.timeout):
         print("[TEXT engine=chat TIMEOUT] %r" % text, flush=True)
-        return "The model did not answer in time." if en else "\u041c\u043e\u0434\u0435\u043b\u044c \u043d\u0435 \u0443\u0441\u043f\u0435\u043b\u0430 \u043e\u0442\u0432\u0435\u0442\u0438\u0442\u044c."  # i18n
+        return voice_he.t("The model did not answer in time.") if en else "\u041c\u043e\u0434\u0435\u043b\u044c \u043d\u0435 \u0443\u0441\u043f\u0435\u043b\u0430 \u043e\u0442\u0432\u0435\u0442\u0438\u0442\u044c."  # i18n
     except OSError:
         print("[TEXT engine=chat DOWN] %r" % text, flush=True)
-        return "The model is not available now." if en else "\u041c\u043e\u0434\u0435\u043b\u044c \u0441\u0435\u0439\u0447\u0430\u0441 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u0430."  # i18n
+        return voice_he.t("The model is not available now.") if en else "\u041c\u043e\u0434\u0435\u043b\u044c \u0441\u0435\u0439\u0447\u0430\u0441 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u0430."  # i18n
     out = voice_llm.chat_filter(full)                    # held until checked: a streamed lie cannot be taken back
     if out != full:
         print("[TEXT engine=chat FILTERED] %r -> %r" % (full[:120], out), flush=True)
     print("[TEXT engine=chat brain=%s] %d chars in %.1fs" % (brain, len(out), time.time() - t0), flush=True)
-    return out or ("The model did not answer." if en else "\u041c\u043e\u0434\u0435\u043b\u044c \u043d\u0435 \u043e\u0442\u0432\u0435\u0442\u0438\u043b\u0430.")  # i18n
+    return out or (voice_he.t("The model did not answer.") if en else "\u041c\u043e\u0434\u0435\u043b\u044c \u043d\u0435 \u043e\u0442\u0432\u0435\u0442\u0438\u043b\u0430.")  # i18n
 
 
 def _serve_http():

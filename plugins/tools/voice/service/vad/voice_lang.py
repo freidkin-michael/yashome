@@ -2,6 +2,8 @@
 (Settings -> General, voice_vad.HOUSE_LANG); a language with no phrases here answers in Russian. Names, rooms, answers: voice_state."""
 import re
 
+import voice_he
+
 CYR = re.compile(r"[\u0410-\u042f\u0430-\u044f\u0401\u0451]")  # i18n
 LAT = re.compile(r"[A-Za-z]")
 
@@ -26,13 +28,18 @@ EN_STEMS = {"kitchen": "\u043a\u0443\u0445\u043d", "bedroom": "\u0441\u043f\u043
 
 
 def lang_of(text: str) -> str:
-    """"en" when the Latin letters outnumber the Cyrillic ones (and there are at least three), else "ru"."""
-    lat, cyr = len(LAT.findall(text)), len(CYR.findall(text))
+    """"he" when the Hebrew letters outnumber the others (at least two), "en" when the Latin letters outnumber the Cyrillic ones (and
+    there are at least three), else "ru"."""
+    lat, cyr, heb = len(LAT.findall(text)), len(CYR.findall(text)), len(voice_he.HEB.findall(text))
+    if heb >= 2 and heb > lat and heb > cyr:
+        return "he"
     return "en" if lat > cyr and lat >= 3 else "ru"
 
 
 def tr(text, lang: str):
     """A fixed Russian phrase of the house in `lang`; anything else is returned as it is."""
+    if lang == "he":
+        return voice_he.tr(text)
     if lang != "en" or not text:
         return text
     if text in FIXED:
@@ -46,3 +53,8 @@ def tr(text, lang: str):
 def en_stems(text: str) -> list:
     """The Russian stems of the English room/device words in a phrase ("turn on the kitchen light" -> \u043a\u0443\u0445\u043d, \u0441\u0432\u0435\u0442)."""  # i18n
     return [EN_STEMS[w] for w in re.findall(r"[a-z]+", text.lower()) if w in EN_STEMS]
+
+
+def he_stems(text: str) -> list:
+    """The Russian stems of the Hebrew room/device words in a phrase (through their English words)."""
+    return [EN_STEMS[w] for w in voice_he.words(text) if w in EN_STEMS]

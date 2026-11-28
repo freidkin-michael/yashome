@@ -2,6 +2,7 @@ package com.yash.home
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -13,6 +14,10 @@ import android.media.MediaRecorder
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -33,7 +38,8 @@ import java.io.ByteArrayOutputStream
 /** "Ask the house": chat bubbles like the dashboard's box, and push-to-talk. A typed phrase and a spoken one take the same road in the
  *  house (phrase map, the model, the house's checks); a guess or a risky device comes back as a question with Yes / No buttons. When
  *  the text is no command the house chats (streamed text, no actions). Holding the button records 16 kHz mono; on release the recording
- *  goes up in one request and the answer is played on the phone. Works wherever the phone reaches the house (Wi-Fi, a VPN). */
+ *  goes up in one request and the answer is played on the phone. In Hebrew the phone's own recognizer hears the phrase instead (the
+ *  house has no Hebrew recognizer) and its text takes the typed road, the answer spoken. Works wherever the phone reaches the house. */
 class AskActivity : AppCompatActivity() {
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var log: LinearLayout
@@ -47,6 +53,14 @@ class AskActivity : AppCompatActivity() {
     private val history = JSONArray()
     @Volatile private var recording = false
     private var rec: AudioRecord? = null
+    private var sr: SpeechRecognizer? = null
+    private var downAt = 0L
+
+    /** The app speaks Hebrew ("iw" on older Androids) and the phone has a recognizer: it hears the phrase, not the house. */
+    private fun phoneHears(): Boolean {
+        val l = resources.configuration.locales[0].language
+        return (l == "iw" || l == "he") && SpeechRecognizer.isRecognitionAvailable(this)
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private val grey = Color.parseColor("#8A93A3")
@@ -90,6 +104,7 @@ class AskActivity : AppCompatActivity() {
 
     override fun onStop() {
         stopRecording(false)
+        sr?.cancel(); endListening()
         player?.release(); player = null
         super.onStop()
     }
@@ -121,9 +136,13 @@ class AskActivity : AppCompatActivity() {
         val t = field.text.toString().trim()
         if (t.isEmpty()) return
         field.setText("")
+        say(t, speakBox.isChecked, "")
+    }
+
+    /** A phrase on the typed road (typed, or heard by the phone): the bubble, the house's answer, its sound when asked. */
+    private fun say(t: String, speak: Boolean, badge: String) {
         yesNo.visibility = View.GONE; token = ""
-        bubble(true, t, "")
-        val speak = speakBox.isChecked
+        bubble(true, t, badge)
         bg { val r = HomeApi.askText(this, t); ui.post { show(r, t, speak) } }
     }
 
@@ -186,10 +205,10 @@ class AskActivity : AppCompatActivity() {
                     return true
                 }
                 v.parent.requestDisallowInterceptTouchEvent(true)
-                startRecording()
+                if (phoneHears()) startListening() else startRecording()
             }
-            MotionEvent.ACTION_UP -> stopRecording(true)
-            MotionEvent.ACTION_CANCEL -> stopRecording(false)
+            MotionEvent.ACTION_UP -> if (sr != null) sr?.stopListening() else stopRecording(true)
+            MotionEvent.ACTION_CANCEL -> if (sr != null) { sr?.cancel(); endListening() } else stopRecording(false)
         }
         return true
     }
@@ -221,6 +240,44 @@ class AskActivity : AppCompatActivity() {
             ui.post { holdBtn.text = getString(R.string.ask_hold) }
             if (send) upload(pcm.toByteArray())
         }.start()
+    }
+
+    /** Hebrew: the phone's recognizer listens while the button is held; on release its text goes up as a typed phrase. */
+    private fun startListening() {
+        if (sr != null) return
+        player?.release(); player = null
+        val r = SpeechRecognizer.createSpeechRecognizer(this)
+        sr = r; downAt = SystemClock.elapsedRealtime()
+        holdBtn.text = getString(R.string.ask_release)
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(b: Bundle?) {
+                val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                endListening()
+                if (t.isNotEmpty()) say(t, true, getString(R.string.ask_voice_badge))
+            }
+            override fun onError(error: Int) {
+                val tap = SystemClock.elapsedRealtime() - downAt < 300           // a tap, like the recorder's: nothing to say
+                endListening()
+                if (!tap && error != SpeechRecognizer.ERROR_CLIENT) bubble(false, "?", getString(R.string.ask_voice_badge))
+            }
+            override fun onReadyForSpeech(p: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(v: Float) {}
+            override fun onBufferReceived(b: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(b: Bundle?) {}
+            override fun onEvent(t: Int, b: Bundle?) {}
+        })
+        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "he-IL")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        })
+    }
+
+    private fun endListening() {
+        sr?.destroy(); sr = null
+        holdBtn.text = getString(R.string.ask_hold)
     }
 
     @Volatile private var sendAfterStop = true

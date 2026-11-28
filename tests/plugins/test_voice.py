@@ -9,6 +9,7 @@ import os
 import sys
 import threading
 import time
+import types
 import wave
 from http.server import ThreadingHTTPServer
 
@@ -88,6 +89,118 @@ def test_spoken_files_get_random_names_and_old_ones_go(tts, tmp_path):
     assert not old.exists() and (tmp_path / "a" / f"{b}.wav").exists()
 
 
+HE_TEXT = "".join(chr(c) for c in (0x5d4, 0x5d0, 0x5d5, 0x5e8))          # a Hebrew word (the light)
+
+
+def test_a_hebrew_phrase_gets_the_hebrew_voice(tts):
+    he = "he-phonikud"
+    assert tts.pick_voice(HE_TEXT) == he and tts.pick_voice("x", lang="he") == he and tts.pick_voice("x", voice=he) == he
+    assert tts.pick_voice("Wi-Fi " + HE_TEXT + HE_TEXT) == he                              # the Hebrew letters lead
+    assert tts.pick_voice(HE_TEXT, lang="en") == "en-en_99" and tts.pick_voice(HE_TEXT, voice="he-other") == he
+    assert tts.known_voice(he) and not tts.known_voice("he-random") and not tts.known_voice("he-other")
+    assert he in tts.ALL_VOICES and he not in tts.VOICES                                   # offered, not warmed: a 370 MB fetch
+
+
+def test_a_model_comes_through_a_part_file(tts, tmp_path):
+    src = tmp_path / "src.onnx"
+    src.write_bytes(b"model")
+    tts.fetch(src.as_uri(), tmp_path / "m" / "he" / "x.onnx")
+    assert (tmp_path / "m" / "he" / "x.onnx").read_bytes() == b"model" and not list((tmp_path / "m" / "he").glob("*.part"))
+
+
+def test_the_hebrew_models_come_in_the_background_and_other_voices_do_not_wait(tts, monkeypatch, tmp_path):
+    monkeypatch.setattr(tts, "MODELS", tmp_path / "models")
+    gate, got = threading.Event(), []
+
+    def fetch(url, path):
+        got.append(url)
+        gate.wait(5)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"m")
+    monkeypatch.setattr(tts, "fetch", fetch)
+    v = tts.Voices()
+    for _ in range(2):                                                                       # asked twice while the first fetch runs
+        with pytest.raises(tts.NotReady):
+            v.model("he")
+    assert v.lock.acquire(blocking=False)                                                    # nothing holds the lock meanwhile: ru/en speak
+    v.lock.release()
+    gate.set()
+    v.he_fetch.join(5)
+    assert sorted(got) == sorted(tts.HE_FILES.values()) and v._he_missing() == []          # each file once, by one thread
+
+
+def test_a_failed_hebrew_fetch_is_tried_again_on_the_next_phrase(tts, monkeypatch, tmp_path):
+    monkeypatch.setattr(tts, "MODELS", tmp_path / "models")
+
+    def down(url, path):
+        raise OSError("network down")
+    monkeypatch.setattr(tts, "fetch", down)
+    v = tts.Voices()
+    with pytest.raises(tts.NotReady):
+        v.model("he")
+    first = v.he_fetch
+    first.join(5)
+    assert "network down" in v.he_error
+    with pytest.raises(tts.NotReady, match="last try: OSError: network down"):
+        v.model("he")
+    assert v.he_fetch is not first
+    v.he_fetch.join(5)
+
+
+def test_two_hebrew_phrases_at_once_load_the_models_once(tts, monkeypatch):
+    v, loads, gate = tts.Voices(), [], threading.Event()
+
+    def load():
+        loads.append(1)
+        gate.wait(5)
+        return ("nakdan", "piper")
+    monkeypatch.setattr(v, "_he_load", load)
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(v.model("he"))) for _ in range(2)]
+    for t in ts:
+        t.start()
+    time.sleep(0.2)
+    gate.set()
+    for t in ts:
+        t.join(5)
+    assert loads == [1] and out == [("nakdan", "piper")] * 2
+
+def test_a_hebrew_phrase_goes_through_diacritics_phonemes_and_piper(tts, monkeypatch):
+    seen = {}
+
+    class Nakdan:
+        def add_diacritics(self, text):
+            seen["text"] = text
+            return text + "|nikud"
+
+    class Samples(list):
+        def tolist(self):
+            return list(self)
+
+    class Piper:
+        def create(self, phonemes, is_phonemes=False):
+            seen["phonemes"], seen["is_phonemes"] = phonemes, is_phonemes
+            return Samples([0.5] * 22050), 22050                                               # one second at Piper's rate
+
+    def phonemize(vocal):
+        seen["vocal"] = vocal
+        return "IPA"
+    fake = types.ModuleType("phonikud")
+    fake.phonemize = phonemize
+    monkeypatch.setitem(sys.modules, "phonikud", fake)
+    v = tts.Voices()
+    v.loaded["he"] = (Nakdan(), Piper())
+    rate, ch, width, frames = wav_info(v.say("45%", "he-phonikud", lead_in=True))
+    assert (rate, ch, width) == (16000, 2, 2) and abs(frames - 16000 - 16000 * tts.LEAD_IN_MS // 1000) <= 2
+    assert seen["text"] == "45 " + tts.numwords.HE_PERCENT and seen["vocal"] == seen["text"] + "|nikud"
+    assert seen["phonemes"] == "IPA" and seen["is_phonemes"] is True
+
+
+def test_hebrew_numbers_stay_digits_and_their_units_become_words(tts):
+    n = tts.numwords
+    assert n.normalize("22\u00b0C, 7:30", "he") == "22 " + n.HE_DEGREES + ", 7:30"
+    assert n.normalize("45 %", "he") == "45 " + n.HE_PERCENT and n.normalize("45%", "en") == "forty five percent"
+
 def serve(tts):
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), tts.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -119,6 +232,13 @@ def test_the_service_speaks_only_with_the_key(tts, monkeypatch):
         assert st == 200 and wav_info(wav)[0] == 16000                                       # the file is served without a key
         assert call(port, "GET", "/a/doesnotexist1.wav")[0] == 404 and call(port, "GET", "/etc/passwd")[0] == 404
         assert json.loads(call(port, "GET", "/health")[1])["ok"] is True
+        def not_ready(text, name, lead_in=False):
+            raise tts.NotReady("the Hebrew models are being fetched")
+        monkeypatch.setattr(tts.VOICE_SET, "say", not_ready)
+        st, raw = call(port, "POST", "/say", {"text": HE_TEXT}, key="secret-key")
+        out = json.loads(raw)
+        assert st == 503 and out["fetching"] is True and "he-phonikud" in out["detail"] and "being fetched" in out["detail"]
+        monkeypatch.setattr(tts.VOICE_SET, "say", lambda text, name, lead_in=False: tts.to_wav16(b"\x00\x08" * 1600, 16000))
         monkeypatch.setattr(tts, "KEY", "")
         monkeypatch.setattr(tts, "OPEN", True)                                            # a computer's: its loopback only, no key
         assert call(port, "POST", "/say", {"text": "The light is on"})[0] == 200
