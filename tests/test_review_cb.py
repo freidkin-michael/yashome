@@ -1909,8 +1909,8 @@ class TimersAfterReview(unittest.TestCase):
 
     def test_a_catch_up_from_another_day_is_missed_not_run(self):
         app._status_cache["tw1"] = {"online": True, "values": {"power": True}}
-        yesterday = app.time.time() - 86400
-        app._schedule_deferred("sched|tw1/power", 3600, "tw1", "power", True, "schedule", due=yesterday + 60)
+        yesterday = app.time.time() - 86400 - 3600                # 25 h ago: always another date (it was a minute after "yesterday",
+        app._schedule_deferred("sched|tw1/power", 3600, "tw1", "power", True, "schedule", due=yesterday)   # today in the last minute before midnight)
         keep = app.MISSED_PATH
         import tempfile
         app.MISSED_PATH = app.Path(tempfile.mkdtemp()) / "m.json"
