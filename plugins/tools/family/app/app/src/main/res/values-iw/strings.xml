@@ -270,6 +270,7 @@
     <string name="home_already">כבר במסך הראשי</string>
     <string name="film_prev">הפרק הקודם</string>
     <string name="film_next_season">עונה \u23ED</string>
+    <string name="film_choose_ep">בחירת פרק</string>
     <string name="film_ep_now">עונה %1$d, פרק %2$d</string>
     <string name="problems_title">בעיות</string>
     <string name="problems_none">אין בעיות בבית</string>

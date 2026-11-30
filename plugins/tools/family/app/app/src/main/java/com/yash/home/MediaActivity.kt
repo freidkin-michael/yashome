@@ -408,6 +408,36 @@ class MediaActivity : AppCompatActivity() {
                     eps.addView(iconKey(R.drawable.ir_prev, R.string.film_prev) { step("prev") }, LinearLayout.LayoutParams(dp(52), dp(44)))
                     eps.addView(iconKey(R.drawable.ir_next, R.string.film_next) { step("next") }, LinearLayout.LayoutParams(dp(52), dp(44)))
                     eps.addView(textKey(R.string.film_next_season) { step("season") })
+                    // any episode: the seasons, then that season's episodes (the one playing marked); one season: the episodes at once
+                    fun pick(s: Int, e: Int) {
+                        busy = true; out.text = getString(R.string.media_sending)
+                        bg {
+                            try { HomeApi.postJson(this, "/api/player/" + enc(p.optString("id")) + "/next",
+                                JSONObject().put("step", "pick").put("season", s).put("episode", e)); ui { out.text = "" } }
+                            catch (x: Exception) { say(x) }
+                            ui { busy = false; loadPlayers() }
+                            tick.postDelayed({ loadPlayers() }, 5000)
+                        }
+                    }
+                    fun choose() = bg {
+                        try {
+                            val d = HomeApi.getJson(this, "/api/player/" + enc(p.optString("id")) + "/episodes")
+                            val ss = d.getJSONArray("seasons")
+                            val list = (0 until ss.length()).map { ss.getJSONArray(it) }
+                            val cs = d.optInt("season"); val ce = d.optInt("episode")
+                            ui {
+                                fun episodes(si: Int) {
+                                    val sn = list[si].getInt(0); val a = list[si].getJSONArray(1)
+                                    val ns = (0 until a.length()).map { a.getInt(it) }
+                                    pickFrom(getString(R.string.film_season_n, sn), ns.map { (if (sn == cs && it == ce) "\u25CF " else "") + getString(R.string.film_episode_n, it) }) { i ->
+                                        if (!(sn == cs && ns[i] == ce)) pick(sn, ns[i]) }
+                                }
+                                if (list.size == 1) episodes(0)
+                                else pickFrom(getString(R.string.film_season), list.map { (if (it.getInt(0) == cs) "\u25CF " else "") + getString(R.string.film_season_n, it.getInt(0)) }) { i -> episodes(i) }
+                            }
+                        } catch (x: Exception) { say(x) }
+                    }
+                    eps.addView(iconKey(R.drawable.ir_menu, R.string.film_choose_ep) { choose() }, LinearLayout.LayoutParams(dp(52), dp(44)))
                     c.addView(eps)
                 }
                 val film = st.optJSONObject("film")

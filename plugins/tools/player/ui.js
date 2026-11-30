@@ -8,6 +8,7 @@ const q = o => Object.entries(o).filter(([, v]) => v != null && v !== '').map(([
 const CARD = 'border:1px solid var(--line, rgba(148,163,184,.25));border-radius:12px;padding:10px 12px;margin:10px 0;max-width:760px';
 const MID = '__player_film__';
 let PLAYERS = [], RECENT = [];
+const EPS = {};          // a card's open Season / Episode lists, by player: {data (GET .../episodes), season}; they outlive a redraw
 // the keys' icons (drawn: a font without the glyph would show a box), as on a remote
 const ICO = {
   power: '<path d="M12 3v9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
@@ -20,7 +21,8 @@ const ICO = {
   voldown: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>',
   volup: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/>',
   mute: '<path d="M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.4-2.4-1.4-1.4-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4z"/>',
-  move: '<path d="M4 11h11.2l-4.6-4.6L12 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/>'};
+  move: '<path d="M4 11h11.2l-4.6-4.6L12 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/>',
+  list: '<path d="M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z"/>'};
 const ico = n => `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" style="vertical-align:middle">${ICO[n]}</svg>`;
 // the player's keys: lighter than the card so they read at a glance (human 21.11 "too dark"); a state is a colour
 // (its TV on: green, sound off: yellow). One sheet: a key's own style (Stop's red) still wins. In the row the keys are
@@ -113,6 +115,15 @@ function html(p, withName, noUrl){                // noUrl: Films, where the sea
       ${key('data-cmd="stop" style="color:var(--bad)"', 'stop', 'Stop')}
       ${w.episode != null ? key('data-step="prev"', 'prev', 'Previous episode') + key('data-step="next"', 'next', 'Next episode')
         + key('data-step="season"', 'season', 'Next season') : ''}${sep}` : '';
+  const ep = EPS[p.id], epd = on && w.episode != null && ep ? ep.data : null;   // the lists: the seasons, that season's episodes
+  // a series: its place with a key that opens the Season / Episode lists (a row of its own: the keys' row stays one line)
+  const epRow = !(on && w.episode != null) ? '' : `<div class="pl-eps" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center">
+      <button class="dlg-btn pl-key" data-eps title="${esc(i18n('Choose an episode'))}" aria-label="${esc(i18n('Choose an episode'))}"${epd ? ' data-on="1"' : ''}>${ico('list')} <span style="font-size:13px">${esc(epLabel(w))}</span></button>
+      ${!epd ? '' : `<label class="bindcaption" style="display:inline-flex;gap:4px;align-items:center">${esc(i18n('Season'))}
+        <select data-eps-season>${epd.seasons.map(([s]) => `<option value="${s}"${s == ep.season ? ' selected' : ''}>${esc(i18n('Season {0}', s))}</option>`).join('')}</select></label>
+      <label class="bindcaption" style="display:inline-flex;gap:4px;align-items:center">${esc(i18n('Episode'))}
+        <select data-eps-ep>${ep.season == w.season ? '' : '<option value="" selected>\u2014</option>'}${((epd.seasons.find(([s]) => s == ep.season) || [0, []])[1]).map(e =>
+          `<option value="${e}"${ep.season == w.season && e == w.episode ? ' selected' : ''}>${esc(i18n('Episode {0}', e))}</option>`).join('')}</select></label>`}</div>`;
   // its TV's power: first in the row of keys, green while the TV is on; shown even when the player does not answer
   const tvKey = p.tv ? key(`data-tv="${p.tv_on ? 0 : 1}" data-on="${p.tv_on ? 1 : 0}"`, 'power', p.tv_on ? 'TV off' : 'TV on') : '';
   const sound = p.error && !on ? '' : `
@@ -125,7 +136,7 @@ function html(p, withName, noUrl){                // noUrl: Films, where the sea
       ${filmPicks}${pick('audio')}${pick('sub')}
       ${p.kind === 'media' && others.length ? `<span style="display:inline-flex;gap:4px;align-items:center;margin-left:auto">
         <select data-move-to style="max-width:170px">${others.map(o => `<option value="${esc(o.id)}">${esc(o.tv_name ? `${o.tv_name} (${o.name})` : o.name)}</option>`).join('')}</select>
-        ${key('data-move', 'move', 'Move to')}</span>` : ''}</div>` : ''}`;
+        ${key('data-move', 'move', 'Move to')}</span>` : ''}</div>` : ''}${epRow}`;
   const url = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">
       <input data-url type="url" placeholder="${esc(i18n('a film or its page on a site: https://\u2026'))}" style="flex:1;min-width:180px" autocapitalize="off" data-autosave>
       <button class="dlg-btn${on ? '' : ' primary'}" data-play>${esc(i18n('Open'))}</button></div>${p.tv_name && !withName
@@ -146,6 +157,19 @@ function wire(el, redraw){
       ...(b.dataset.by ? {by: Number(b.dataset.by)} : {})}), b));
     one.querySelectorAll('[data-tv]').forEach(b => b.onclick = () => go(() => send(path + '/tv', {on: b.dataset.tv === '1'}), b));   // its TV on / off
     one.querySelectorAll('[data-step]').forEach(b => b.onclick = () => go(() => send(path + '/next', {step: b.dataset.step}), b));   // a series: the episode before / after, the next season
+    one.querySelectorAll('[data-eps]').forEach(b => b.onclick = async () => {        // any episode: the Season / Episode lists, open or closed
+      if(EPS[pid]){ delete EPS[pid]; redraw(); return; }
+      b.disabled = true;
+      try { const d = await Home.api(path + '/episodes'); EPS[pid] = {data: d, season: d.season}; }
+      catch(e){ Home.toast(i18n(e.message || String(e))); }
+      redraw();
+    });
+    const es = one.querySelector('[data-eps-season]');
+    if(es) es.onchange = () => { EPS[pid].season = Number(es.value); redraw(); };
+    const ee = one.querySelector('[data-eps-ep]');
+    if(ee) ee.onchange = () => { if(ee.value === '') return;
+      const season = EPS[pid].season; delete EPS[pid];
+      go(() => send(path + '/next', {step: 'pick', season, episode: Number(ee.value)}), ee); };
     const mv = one.querySelector('[data-move]');                  // a Media player's film goes on on another one
     if(mv) mv.onclick = async () => {
       const to = one.querySelector('[data-move-to]').value;

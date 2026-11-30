@@ -516,30 +516,61 @@ def _order(w: dict) -> list:
 
 
 class StepBody(core.Body):
-    step: str = Field("next", pattern="^(next|prev|season)$")
+    step: str = Field("next", pattern="^(next|prev|season|pick)$")
+    season: int | None = Field(None, ge=0, lt=1000)       # pick: the season and the episode (GET .../episodes lists them)
+    episode: int | None = Field(None, ge=0, lt=10000)
+
+
+def _series_now(pid: str, p: dict) -> dict:
+    """What this player watches of a series: a Media player's film (the media plug-in), else the player's own; {} for none."""
+    mp = core.use("media") if p.get("kind") == "media" else None
+    on = mp.watching(pid) if mp is not None and hasattr(mp, "watching") else {}
+    if on.get("season") is not None:
+        return dict(on)
+    with _lock:
+        return dict(_watch["now"].get(pid) or {})
+
+
+@core.app.get("/api/player/{pid}/episodes")
+async def api_episodes(pid: str):
+    """The seasons and episodes of the series this player watches, for a card's Season / Episode lists:
+    {season, episode, seasons: [[season, [episodes]]]}; 409 when it watches no series."""
+    p = await asyncio.to_thread(_player, pid)
+    w = _series_now(pid, p)
+    order = await asyncio.to_thread(_order, w)
+    if not order:
+        raise HTTPException(409, "this player watches no series now")
+    seasons = {}
+    for s, e in order:
+        seasons.setdefault(s, []).append(e)
+    return {"season": w["season"], "episode": w["episode"], "seasons": [[s, es] for s, es in sorted(seasons.items())]}
 
 
 @core.use_route
 @core.app.post("/api/player/{pid}/next")
 async def api_next(pid: str, body: StepBody | None = None):
-    """A series on this player: step next (the next episode; the default), prev (the one before) or season (the next
-    season's first). A Media player: the media plug-in does it (it also does the TV menu's asks and the end)."""
+    """A series on this player: step next (the next episode; the default), prev (the one before), season (the next
+    season's first) or pick (season and episode). A Media player: the media plug-in does it (it also does the TV menu's
+    asks and the end)."""
     step = body.step if body else "next"
+    to = (body.season, body.episode) if step == "pick" else None
+    if step == "pick" and None in to:
+        raise HTTPException(400, "pick: season and episode")
     p = await asyncio.to_thread(_player, pid)
     mp = core.use("media") if p.get("kind") == "media" else None
     if mp is not None and hasattr(mp, "episode_step"):
         with _lock:
             w = dict(_watch["now"].get(pid) or {})
         on = mp.watching(pid)
-        out = await mp.episode_step(pid, step, None if on.get("season") is not None else (w or None))
+        out = await mp.episode_step(pid, step, None if on.get("season") is not None else (w or None), to)
         return {**_view(p, out.get("state") or {}), "tv_note": out.get("tv_note") or "", "watching": _watch["now"].get(pid)}
     w = _watch["now"].get(pid)
     if not w:
         raise HTTPException(409, "this player watches nothing of a source now")
-    to = await asyncio.to_thread(_step_of, w, step)
+    to = (to if to in await asyncio.to_thread(_order, w) else None) if step == "pick" else await asyncio.to_thread(_step_of, w, step)
     if not to:
         raise HTTPException(409, {"next": "that was the last episode", "prev": "that was the first episode",
-                                  "season": "that was the last season"}[step])
+                                  "season": "that was the last season", "pick": "the series has no such episode"}[step])
     return await _watch_on(p, dict(w, season=to[0], episode=to[1]))
 
 

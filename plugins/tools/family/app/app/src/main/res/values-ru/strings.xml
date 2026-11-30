@@ -272,6 +272,7 @@
     <string name="home_already">Уже на главном</string>
     <string name="film_prev">Предыдущая серия</string>
     <string name="film_next_season">Сезон \u23ED</string>
+    <string name="film_choose_ep">Выбрать серию</string>
     <string name="film_ep_now">Сезон %1$d, серия %2$d</string>
     <string name="problems_title">Проблемы</string>
     <string name="problems_none">В доме нет проблем</string>

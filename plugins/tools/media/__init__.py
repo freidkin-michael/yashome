@@ -43,7 +43,8 @@ PROXY_PORT = 8767
 # the menu's words (media-menu.lua keys) in English; labels.json carries them in the house's language
 LABELS = {"voice": "Voice", "sound": "Sound", "quality": "Quality", "subs": "Subtitles", "off": "off", "subs_off": "Off",
           "auto": "Auto", "pause": "Pause", "resume": "Resume", "stop": "Stop", "close": "Close", "player": "Player",
-          "prev_ep": "Previous episode", "next_ep": "Next episode", "next_season": "Next season", "starting": "Starting..."}
+          "prev_ep": "Previous episode", "next_ep": "Next episode", "next_season": "Next season", "starting": "Starting...",
+          "season": "Season", "episode": "Episode"}
 
 
 def labels(lang: str | None = None) -> dict:
@@ -274,7 +275,8 @@ def _key(f: dict) -> tuple:
 
 
 # ---- series: the previous / next episode, the next season - by hand (the cards, the TV's menu) and by itself at the end ----
-STEPS = ("next", "prev", "season")
+STEPS = ("next", "prev", "season", "pick")       # pick: a season and an episode chosen on the TV's menu or a card
+SEASONS_MAX, EPISODES_MAX = 100, 500              # what the TV's menu lists of a series (ctl.py checks the same)
 NEXT_AT = 0.9                         # an episode seen this far (the credits): the next one starts by itself
 
 
@@ -290,8 +292,11 @@ def episodes(f: dict) -> list:
     return sorted({(int(s["n"]), int(e["n"])) for s in info.get("seasons") or [] if n(s) for e in s.get("episodes") or [] if n(e)})
 
 
-def step_of(order: list, cur: tuple, step: str):
-    """The episode a step goes to: next, prev (the one before), season (the next season's first); None: there is none."""
+def step_of(order: list, cur: tuple, step: str, to: tuple | None = None):
+    """The episode a step goes to: next, prev (the one before), season (the next season's first), pick (`to`, when the
+    series has it); None: there is none."""
+    if step == "pick":
+        return to if to in order else None
     if step == "next":
         return next((x for x in order if x > cur), None)
     if step == "prev":
@@ -304,36 +309,45 @@ def _series(f: dict) -> dict | None:
     if not order:
         return None
     cur = (int(f["season"]), int(f["episode"]))
+    seasons = {}
+    for s, e in order:
+        seasons.setdefault(s, []).append(e)
     return {"season": cur[0], "episode": cur[1], "prev": step_of(order, cur, "prev") is not None,
-            "next": step_of(order, cur, "next") is not None, "season_next": step_of(order, cur, "season") is not None}
+            "next": step_of(order, cur, "next") is not None, "season_next": step_of(order, cur, "season") is not None,
+            "seasons": [[s, es[:EPISODES_MAX]] for s, es in sorted(seasons.items())][:SEASONS_MAX]}   # the menu's Season / Episode lists
 
 
-async def episode_step(sid: str, step: str, f: dict | None = None) -> dict:
-    """The previous / next episode or the next season's first on a screen (what it watches now, or film f); 409 when
-    there is none or it watches no series."""
+async def episode_step(sid: str, step: str, f: dict | None = None, to: tuple | None = None) -> dict:
+    """The previous / next episode, the next season's first or a picked one (`to`: season, episode) on a screen (what it
+    watches now, or film f); 409 when there is none or it watches no series."""
     s = await asyncio.to_thread(_screen, sid)
     if f is None:
         with _lock:
             f = dict(_st["now"].get(s["id"]) or {})
     if f.get("season") is None or f.get("episode") is None:
         raise HTTPException(409, "this screen plays no series now")
-    to = step_of(await asyncio.to_thread(episodes, f), (int(f["season"]), int(f["episode"])), step)
+    to = step_of(await asyncio.to_thread(episodes, f), (int(f["season"]), int(f["episode"])), step, to)
     if to is None:
         raise HTTPException(409, {"next": "that was the last episode", "prev": "that was the first episode",
-                                  "season": "that was the last season"}[step])
+                                  "season": "that was the last season", "pick": "the series has no such episode"}[step])
     f = {k: f.get(k) for k in ("source", "id", "translation", "translation_name", "quality", "title", "poster", "sub")}
     return await launch(s, dict(f, season=to[0], episode=to[1]), None)
 
 
 class EpisodeBody(core.Body):
-    step: str = Field("next", pattern="^(next|prev|season)$")
+    step: str = Field("next", pattern="^(next|prev|season|pick)$")
+    season: int | None = Field(None, ge=0, lt=1000)       # pick: the season and the episode
+    episode: int | None = Field(None, ge=0, lt=10000)
 
 
 @core.use_route
 @core.app.post("/api/media/{sid}/episode")
 async def api_episode(sid: str, body: EpisodeBody):
-    """A series on a screen: step next (the next episode), prev (the one before) or season (the next season's first)."""
-    return await episode_step(sid, body.step)
+    """A series on a screen: step next (the next episode), prev (the one before), season (the next season's first) or
+    pick (season and episode)."""
+    if body.step == "pick" and (body.season is None or body.episode is None):
+        raise HTTPException(400, "pick: season and episode")
+    return await episode_step(sid, body.step, None, (body.season, body.episode) if body.step == "pick" else None)
 
 
 def _play_cmd(f: dict, start) -> dict:
@@ -557,7 +571,9 @@ def _poll_once() -> list:
             ask = st.get("ask") if isinstance(st.get("ask"), dict) else None
             if ask and isinstance(ask.get("n"), int) and ask["n"] > int(f.get("ask_n") or 0) and ask.get("ask") in STEPS:
                 f["ask_n"] = ask["n"]
-                todo.append((sid, ask["ask"], dict(f)))
+                pick = (ask.get("season"), ask.get("episode")) if ask["ask"] == "pick" else None
+                if pick is None or all(isinstance(x, int) and not isinstance(x, bool) for x in pick):
+                    todo.append((sid, ask["ask"], dict(f, pick=list(pick) if pick else None)))
             stall_check(sid, f, st, todo)
             if not st.get("idle") and st.get("pos") is not None:
                 first = not f.get("playing")
@@ -735,7 +751,7 @@ async def _loop():
                     core.log.info(f"[media] {sid}: {step}: {getattr(e, 'detail', e)}")
                 continue
             try:
-                out = await episode_step(sid, step, f)
+                out = await episode_step(sid, step, f, tuple(f["pick"]) if step == "pick" and f.get("pick") else None)
                 core.log.info(f"[media] {sid}: {step} -> {out.get('title')}")
             except HTTPException as e:
                 core.log.info(f"[media] {sid}: {step}: {e.detail}")       # the last episode: the screen stays free

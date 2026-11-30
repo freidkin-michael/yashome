@@ -271,6 +271,7 @@
     <string name="home_already">Already on Home</string>
     <string name="film_prev">Previous episode</string>
     <string name="film_next_season">Season \u23ED</string>
+    <string name="film_choose_ep">Choose an episode</string>
     <string name="film_ep_now">Season %1$d, episode %2$d</string>
     <string name="problems_title">Problems</string>
     <string name="problems_none">No problems in the house</string>

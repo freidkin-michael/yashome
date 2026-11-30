@@ -11,7 +11,8 @@ local utils = require "mp.utils"
 local SCRIPT = debug.getinfo(1, "S").source:gsub("^@", "")
 local L = {voice = "Voice", sound = "Sound", quality = "Quality", subs = "Subtitles", off = "off", subs_off = "Off",
            auto = "Auto", pause = "Pause", resume = "Resume", stop = "Stop", close = "Close", player = "Player",
-           prev_ep = "Previous episode", next_ep = "Next episode", next_season = "Next season", starting = "Starting..."}
+           prev_ep = "Previous episode", next_ep = "Next episode", next_season = "Next season", starting = "Starting...",
+           season = "Season", episode = "Episode"}
 do
     local f = io.open((SCRIPT:match("^(.*)/[^/]*$") or ".") .. "/labels.json", "r")
     if f then
@@ -30,6 +31,7 @@ local overlay = mp.create_osd_overlay("ass-events")
 local menu = nil        -- {level, title, items = {{text, act, cur}}, sel, x0, x1, y0, lh}
 local timer = nil
 -- only while the menu is open (every forced binding of a script shares one section: the open keys are not in here)
+local MAX_ROWS = 12      -- a longer list (the episodes of a season) scrolls with the selection
 local MENU_KEYS = {"UP", "DOWN", "WHEEL_UP", "WHEEL_DOWN", "RIGHT", "LEFT", "BACK", "ESC", "MBTN_LEFT", "MBTN_LEFT_DBL"}
 local OPEN_KEYS = {"ENTER", "KP_ENTER", "MENU", "MBTN_RIGHT"}      -- always: open the menu, or act in it
 
@@ -113,15 +115,20 @@ local function render()
     local rh = 1080
     local rw = math.floor(rh * w / h)
     overlay.res_x, overlay.res_y = rw, rh
-    local fs, lh, n = 50, 70, #menu.items
+    local all = #menu.items
+    local fs, lh, n = 50, 70, math.min(all, MAX_ROWS)
+    menu.top = math.max(1, math.min(menu.top or 1, menu.sel, all - n + 1))
+    if menu.sel > menu.top + n - 1 then menu.top = menu.sel - n + 1 end
     local bw, bh = math.min(1100, rw - 80), (n + 1) * lh + 40
     local x0, y0 = math.floor((rw - bw) / 2), math.floor((rh - bh) / 2)
     menu.x0, menu.x1, menu.lh, menu.y0 = x0, x0 + bw, lh, y0 + 20 + lh
     local a = {string.format("{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H101010&\\1a&H30&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}",
         x0, y0, bw, bw, bh, bh),
-        string.format("{\\an4\\pos(%d,%d)\\fs%d\\bord0\\shad0\\1c&H9A9A9A&}%s", x0 + 40, y0 + 20 + lh / 2, fs - 6, esc(menu.title))}
-    for i, it in ipairs(menu.items) do
-        local y = menu.y0 + (i - 1) * lh + lh / 2
+        string.format("{\\an4\\pos(%d,%d)\\fs%d\\bord0\\shad0\\1c&H9A9A9A&}%s", x0 + 40, y0 + 20 + lh / 2, fs - 6,
+            esc(menu.title .. (all > n and string.format("  (%d/%d)", menu.sel, all) or "")))}
+    for i = menu.top, menu.top + n - 1 do
+        local it = menu.items[i]
+        local y = menu.y0 + (i - menu.top) * lh + lh / 2
         if i == menu.sel then
             a[#a + 1] = string.format("{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H505050&\\1a&H20&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}",
                 x0 + 16, y - lh / 2 + 4, bw - 32, bw - 32, lh - 8, lh - 8)
@@ -200,11 +207,32 @@ build_top = function()
     if #tracks("sub") > 0 then items[#items + 1] = {text = L.subs .. ": " .. subname, act = sub_menu} end
     local sr = film and film.series            -- a series: the previous / next episode, the next season (the house plays it)
     if sr then
-        local function ask(kind)
+        local function ask(kind, s, e)
             ask_n = ask_n + 1
-            mp.set_property_native("user-data/media-ask", {n = ask_n, ask = kind})
+            mp.set_property_native("user-data/media-ask", {n = ask_n, ask = kind, season = s, episode = e})
             close_menu()
             mp.osd_message(L.starting, 8)
+        end
+        -- any episode: Season / Episode lists (the house sent them); the episode playing now is marked
+        local function episode_menu(season, eps)
+            local items = {}
+            for _, e in ipairs(eps) do
+                local here = (season == sr.season and e == sr.episode)
+                items[#items + 1] = {text = L.episode .. " " .. e, cur = here, act = function()
+                    if here then close_menu() else ask("pick", season, e) end end}
+            end
+            show("episode", L.season .. " " .. season, items)
+        end
+        local function season_menu()
+            if #sr.seasons == 1 then return episode_menu(sr.seasons[1][1], sr.seasons[1][2]) end
+            local items = {}
+            for _, s in ipairs(sr.seasons) do
+                items[#items + 1] = {text = L.season .. " " .. s[1], cur = (s[1] == sr.season), act = function() episode_menu(s[1], s[2]) end}
+            end
+            show("season", L.season, items)
+        end
+        if type(sr.seasons) == "table" and #sr.seasons > 0 then
+            items[#items + 1] = {text = L.season .. " " .. sr.season .. " \194\183 " .. L.episode .. " " .. sr.episode, act = season_menu}
         end
         if sr.next then items[#items + 1] = {text = "\226\143\173 " .. L.next_ep, act = function() ask("next") end} end
         if sr.prev then items[#items + 1] = {text = "\226\143\174 " .. L.prev_ep, act = function() ask("prev") end} end
@@ -241,8 +269,8 @@ local function hit()
     local s = h / 1080
     local x, y = m.x / s, m.y / s
     if x < menu.x0 or x > menu.x1 then return nil end
-    local i = math.floor((y - menu.y0) / menu.lh) + 1
-    return (i >= 1 and i <= #menu.items) and i or nil
+    local i = math.floor((y - menu.y0) / menu.lh) + (menu.top or 1)
+    return (i >= (menu.top or 1) and i <= math.min(#menu.items, (menu.top or 1) + MAX_ROWS - 1)) and i or nil
 end
 
 local function on_mouse_move()

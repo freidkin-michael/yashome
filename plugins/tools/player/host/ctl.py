@@ -49,7 +49,7 @@ HEADERS_MAX = 10
 SUBS_MAX = 10
 
 
-ASKS = ("prev", "next", "season")     # what the menu may ask the house for (media-menu.lua, user-data/media-ask)
+ASKS = ("prev", "next", "season", "pick")     # what the menu may ask the house for (media-menu.lua, user-data/media-ask)
 
 
 class Error(Exception):
@@ -80,7 +80,21 @@ def series_of(v):
     s, e = v.get("season"), v.get("episode")
     if not (isinstance(s, int) and isinstance(e, int)) or isinstance(s, bool) or isinstance(e, bool) or not (0 <= s < 1000 and 0 <= e < 10000):
         return None
-    return {"season": s, "episode": e, **{k: v.get(k) is True for k in ("prev", "next", "season_next")}}
+    out = {"season": s, "episode": e, **{k: v.get(k) is True for k in ("prev", "next", "season_next")}}
+    ss = seasons_of(v.get("seasons"))
+    if ss:
+        out["seasons"] = ss
+    return out
+
+
+def seasons_of(v):
+    """The menu's Season / Episode lists: [[season, [episodes]]] of whole numbers in range, at most 100 x 500; else None."""
+    ok = lambda x, top: isinstance(x, int) and not isinstance(x, bool) and 0 <= x < top          # noqa: E731
+    if not isinstance(v, list):
+        return None
+    out = [[s[0], [e for e in s[1][:500] if ok(e, 10000)]] for s in v[:100]
+           if isinstance(s, list) and len(s) == 2 and ok(s[0], 1000) and isinstance(s[1], list)]
+    return [s for s in out if s[1]] or None
 
 
 def check_menu(menu, headers: dict, port) -> dict:
@@ -199,6 +213,12 @@ def state(mpv) -> dict:
     ask = mpv.get("user-data/media-ask") if ROLE_DIR == "yashome-media" else None
     if isinstance(ask, dict) and isinstance(ask.get("n"), int) and ask.get("ask") in ASKS:
         out["ask"] = {"n": ask["n"], "ask": ask["ask"]}  # an episode asked on the TV's menu: the house plays it
+        if ask["ask"] == "pick":                        # a season and an episode chosen in the menu's lists
+            p = series_of({"season": ask.get("season"), "episode": ask.get("episode")})
+            if p is None:
+                out.pop("ask")
+            else:
+                out["ask"].update(season=p["season"], episode=p["episode"])
     out.update({"title": mpv.get("media-title") or "", "url": mpv.get("path") or "", "pause": mpv.get("pause"),
                 "pos": mpv.get("time-pos"), "duration": mpv.get("duration"), "tracks": tracks,
                 "buffering": mpv.get("paused-for-cache") or False})

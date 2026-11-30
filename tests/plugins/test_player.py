@@ -353,6 +353,26 @@ def test_watch_sends_the_sources_stream_with_its_headers_and_the_next_episode_fo
     assert json.loads(me.WATCH.read_text())["now"]["living-pc"]["episode"] == 1
 
 
+
+def test_a_card_lists_the_seasons_and_episodes_and_plays_the_one_picked(films):
+    """A player's card (and the app's): GET .../episodes for the Season / Episode lists; next with step pick plays that one."""
+    assert films.get("/api/player/living-pc/episodes", headers=HOUSE).status_code == 409          # nothing watched yet
+    films.post("/api/player/living-pc/watch", headers=HOUSE, json={"source": "site", "id": "s1", "translation": "10", "season": 1,
+                                                                    "episode": 1, "quality": "1080p", "title": "Series"})
+    assert films.get("/api/player/living-pc/episodes", headers=HOUSE).json() == {"season": 1, "episode": 1, "seasons": [[1, [1, 2]], [2, [1]]]}
+    r = films.post("/api/player/living-pc/next", headers=HOUSE, json={"step": "pick", "season": 2, "episode": 1})
+    assert r.status_code == 200, r.text
+    assert films.calls[-1][1]["url"] == "https://cdn.example.com/2/1.m3u8" and r.json()["watching"]["season"] == 2
+    assert sys.modules["yashome_player_source_site"].CALLS[-1][1] == "10"                          # its translation kept
+    r = films.post("/api/player/living-pc/next", headers=HOUSE, json={"step": "pick", "season": 1, "episode": 9})
+    assert r.status_code == 409 and "no such episode" in r.json()["detail"]
+    assert films.post("/api/player/living-pc/next", headers=HOUSE, json={"step": "pick", "season": 1}).status_code == 400
+    ui = (Path(me.__file__).parent / "ui.js").read_text()
+    assert 'data-eps title="${esc(i18n(\'Choose an episode\'))}"' in ui and "step: 'pick', season, episode" in ui
+    assert "const EPS = {}" in ui                                                                   # the open lists outlive a redraw
+    app = (REPO / "plugins/tools/family/app/app/src/main/java/com/yash/home/MediaActivity.kt").read_text()
+    assert '"/episodes")' in app and 'put("step", "pick")' in app and "R.string.film_choose_ep" in app
+
 def test_an_episode_that_ends_near_its_end_counts_as_seen_and_a_stop_by_hand_ends_the_series(films):
     films.post("/api/player/living-pc/watch", headers=HOUSE, json={"source": "site", "id": "s1", "season": 1, "episode": 1})
     me._seen("living-pc", {"idle": False, "pos": 1300.0, "duration": 1400.0})
