@@ -45,7 +45,11 @@
     "Its setup network, who hears it and how loud, its MAC (red: not an Espressif one, maybe a fake network). A tap puts its name into Setup network.": "Его сеть настройки, кто его слышит и насколько громко, его MAC (красный: не Espressif, возможно, поддельная сеть). Нажатие подставляет имя в «Сеть настройки».",
     "A found device is paired by the loudest relay that heard it (the house computer last), a typed one by the house computer: its setup network, the Wi-Fi, its own account and an update password; about a minute.": "Найденное устройство привязывает самый громкий ретранслятор, который его слышал (компьютер дома последним), введённое вручную - компьютер дома: сеть настройки, Wi-Fi, своя учётка и пароль обновления; около минуты.",
     "open the pairing window first": "сначала откройте окно привязки",
-    "Gives a yashGen device its own broker account, the Wi-Fi and its update password when it is paired.": "Выдаёт устройству yashGen при сопряжении его собственный аккаунт брокера, Wi-Fi и пароль обновления."
+    "Gives a yashGen device its own broker account, the Wi-Fi and its update password when it is paired.": "Выдаёт устройству yashGen при сопряжении его собственный аккаунт брокера, Wi-Fi и пароль обновления.",
+    "this node is paired: its card comes from the pairing": "этот узел привязан: его карточку делает привязка",
+    "the house has a card of this node already": "у дома уже есть карточка этого узла",
+    "no description of this node: it has not described itself yet": "описания этого узла нет: он ещё не описал себя",
+    "the node is not online": "узел не в сети"
   },
   "he": {
     "Device pairing": "צימוד מכשירים",
@@ -93,6 +97,10 @@
     "Its setup network, who hears it and how loud, its MAC (red: not an Espressif one, maybe a fake network). A tap puts its name into Setup network.": "רשת ההגדרה שלו, מי שומע אותו וכמה חזק, ה-MAC שלו (אדום: לא של Espressif, אולי רשת מזויפת). הקשה שמה את השם שלו ב\"רשת הגדרה\".",
     "A found device is paired by the loudest relay that heard it (the house computer last), a typed one by the house computer: its setup network, the Wi-Fi, its own account and an update password; about a minute.": "מכשיר שנמצא מצומד על ידי הממסר ששמע אותו הכי חזק (המחשב של הבית אחרון), מכשיר שהוקלד על ידי המחשב של הבית: רשת ההגדרה שלו, ה-Wi-Fi, חשבון משלו וסיסמת עדכון; כדקה.",
     "open the pairing window first": "פתח קודם את חלון הצימוד",
-    "Gives a yashGen device its own broker account, the Wi-Fi and its update password when it is paired.": "נותן למכשיר yashGen חשבון ברוקר משלו, את ה-Wi-Fi ואת סיסמת העדכון שלו כשהוא מצומד."
+    "Gives a yashGen device its own broker account, the Wi-Fi and its update password when it is paired.": "נותן למכשיר yashGen חשבון ברוקר משלו, את ה-Wi-Fi ואת סיסמת העדכון שלו כשהוא מצומד.",
+    "this node is paired: its card comes from the pairing": "הצומת הזה מצומד: הכרטיס שלו מגיע מהצימוד",
+    "the house has a card of this node already": "לבית כבר יש כרטיס של הצומת הזה",
+    "no description of this node: it has not described itself yet": "אין תיאור של הצומת הזה: הוא עוד לא תיאר את עצמו",
+    "the node is not online": "הצומת לא מחובר"
   }
 }

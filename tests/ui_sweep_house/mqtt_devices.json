@@ -106,6 +106,22 @@
     ],
     "state_topic": "home/relay_2/power_on/state",
     "command_topic": "home/relay_2/power_on/set"
+   },
+   {
+    "kind": "setting_text",
+    "code": "note",
+    "label": "Note",
+    "state_topic": "relay_2/text/note/state",
+    "command_topic": "relay_2/text/note/command",
+    "max": 32
+   },
+   {
+    "kind": "press",
+    "code": "restart",
+    "label": "Restart",
+    "command_topic": "relay_2/button/restart/command",
+    "payload_press": "PRESS",
+    "advanced": true
    }
   ]
  },

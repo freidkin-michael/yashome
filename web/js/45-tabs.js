@@ -1,6 +1,7 @@
 // Tab layout
 const TABS = [
   {id:'fav',     label:i18n('Favourites'),   cats:[]},                // user-curated channels
+  {id:'new',     label:i18n('New'),          cats:[]},                // every device with no room yet (also in its own tab); gone when none
   {id:'switch',  label:i18n('Switches'), cats:['switch'], compact:true},
   {id:'sensor',  label:i18n('Sensors'),     cats:['sensor']},
   {id:'button',  label:i18n('Buttons'),      cats:['button'], compact:true},
@@ -51,7 +52,9 @@ function devsForTab(tabId){
   const tab = tabs.find(t => t.id === tabId) || TABS[0];
   // "Other" -- catch-all for anything not in other tabs (plus its own cats)
   let devs;
-  if(tab.id === 'other'){
+  if(tab.id === 'new'){
+    devs = DEVICES.filter(d => !d.virtual && !HomePlugins.hidden(d) && !roomNameOf(d.id));
+  }else if(tab.id === 'other'){
     const knownCats = new Set(tabs.filter(t=>t.id!=='other').flatMap(t=>t.cats));
     devs = DEVICES.filter(d => !knownCats.has(effCat(d)) && !HomePlugins.hidden(d));
   }else{
@@ -143,7 +146,8 @@ function renderTabs(){
     return (typeof v === 'number' || typeof v === 'string') ? escapeHtml(String(v)) : ''; };
   const empty = t => !t.plugin && t.cats.length && !devsForTab(t.id).length;   // a core section with no device
   bar.innerHTML = placesHtml();
-  const kindTabs = allTabs().filter(t => t.id !== 'fav' && !(t.plugin && (t.plugin.hidden || t.plugin.row === 'places')) && !empty(t) && !(t.id === 'other' && !devsForTab('other').length) && viewTabShown(t.id));
+  if(activeTab === 'new' && DEVICES.length && !devsForTab('new').length){ activeTab = 'fav'; rememberTab('fav'); }     // every device has a room now: the tab goes
+  const kindTabs = allTabs().filter(t => t.id !== 'fav' && !(t.plugin && (t.plugin.hidden || t.plugin.row === 'places')) && !empty(t) && !(['other', 'new'].includes(t.id) && !devsForTab(t.id).length) && viewTabShown(t.id));
   const kindCount = t => t.plugin ? (t.plugin.badge ? pbadge(t) : t.cats && t.cats.length ? devsForTab(t.id).length : '') : (t.id === 'auto') ? RULES.length : devsForTab(t.id).length;
   kinds.classList.toggle('asdrop', kindsDropOn());
   if(kindsDropOn()){

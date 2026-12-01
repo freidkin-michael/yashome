@@ -89,6 +89,7 @@ _nodes = {"list": [], "ts": None, "asked": 0.0}
 _pair: dict = {}                   # the pairing that is open or ended last: {state, eui, until, task, slot, known, router}
 _kicking: dict = {}                # router id -> the thread running its ctl.sh kick (one at a time per router)
 _kicked: dict = {}                 # router id -> what its last kick said, read by the next check
+_checked = {"ts": 0.0}             # the end of the last check: 0 = none since the start (the routers are not read yet)
 
 
 def _load_cfg() -> None:
@@ -592,6 +593,7 @@ def tick() -> None:
     with _lock:
         _routers.clear()
         _routers.update(done)
+        _checked["ts"] = time.time()
     _keep_radio(done)
     try:                                   # a status that just told another installed REST port: its tunnel follows now
         _sync_tunnels(routers)
@@ -985,8 +987,9 @@ def _auto_pair(started: float) -> None:
     while True:
         with _lock:
             p = dict(_pair)
-        if p.get("started") != started or time.time() > p.get("until", 0) + AUTO_PAIR_AFTER_S:
-            return
+        if p.get("started") != started or (p.get("state") == "closed" and not p.get("node")) \
+                or time.time() > p.get("until", 0) + AUTO_PAIR_AFTER_S:
+            return                                           # closed by pair_stop with no node in: nothing left to pair
         main = _main()
         todo = [a for a, srp_name in (_candidates(main).items() if main and main["rest"] else [])
                 if a not in tried and not (srp_name and core.retained_values([f"{srp_name}/status"], timeout=2.0).get(f"{srp_name}/status") == "online")]
@@ -1028,6 +1031,10 @@ def api_pair(body: PairBody, request: Request):
         raise HTTPException(400, "PSKd: 6-32 characters, capital letters and digits, no I, O, Q or Z")
     if eui and not EUI_RE.match(eui):
         raise HTTPException(400, "EUI-64: 16 hexadecimal digits")
+    return _open_pair(pskd, eui)
+
+
+def _open_pair(pskd: str, eui: str) -> dict:
     main = _main()
     if not main or not main["rest"]:
         raise HTTPException(503, "the main Thread border router does not answer")
@@ -1037,7 +1044,7 @@ def api_pair(body: PairBody, request: Request):
         if _pair.get("state") == "open" and time.time() < _pair["until"]:
             raise HTTPException(409, "a pairing is open already")
     p = {"state": "open", "eui": eui or None, "router": main["name"], "slot": main["slot"], "started": time.time(),
-         "until": time.time() + PAIR_S, "task": None, "node": None,
+         "until": time.time() + PAIR_S, "task": None, "node": None, "public": pskd == PUBLIC_PSKD and not eui,
          "known": [d["ext"] for d in (_nodes["list"] if _nodes["ts"] else _nodes.get("kept") or [])]}     # before the first fresh read: the kept list
     if eui:
         code, text = _rest(main["slot"], "POST", "/api/actions", {"data": [{"type": "addThreadDeviceTask",
@@ -1058,6 +1065,55 @@ def api_pair(body: PairBody, request: Request):
     core.log.info(f"[thread] pairing open on {main['name']} for {PAIR_S} s" + (f" (EUI-64 {eui})" if eui else ""))
     threading.Thread(target=_auto_pair, args=(p["started"],), daemon=True, name="thread-pair").start()
     return _pair_view()
+
+
+# ---- the Add / bind window (plug-in connect): the same pairing on the public code, held while a window is open ----
+def _live(p: dict) -> bool:
+    """The router still lets devices in: open, or a node joined and the window has not run out."""
+    return p.get("state") in ("open", "joined") and time.time() < float(p.get("until") or 0)
+
+
+def pairing_open() -> bool:
+    """A pairing is open now (the Thread page's or a window's)."""
+    with _lock:
+        return _live(_pair)
+
+
+def pair_keep() -> dict:
+    """Open the pairing on the public code, or keep it open: a public one is added again on the router and runs PAIR_S
+    from now, the same pairing (its auto pairing and paired list go on; a node that joined counts as known). One opened
+    with an EUI-64 or its own code stays as it is. Right after a start (no check yet) the state is "waiting", no error."""
+    with _lock:
+        p, fresh = dict(_pair), not _checked["ts"]
+    main = _main()
+    if fresh and not (main and main["rest"]):
+        with _lock:                                          # after a start, before the first check: no error, the next renewal opens it
+            if not _live(_pair):
+                _pair.clear()
+                _pair["state"] = "waiting"
+        return _pair_view()
+    if not _live(p):
+        return _open_pair(PUBLIC_PSKD, "")
+    if not p.get("public"):
+        return _pair_view()
+    if not main or not main["rest"]:
+        raise HTTPException(503, "the main Thread border router does not answer")
+    if _ctl(main, "joiner", pskd=PUBLIC_PSKD, eui="*").get("rc") != 0:
+        raise HTTPException(502, "the border router did not open the commissioner")
+    with _lock:
+        if _pair.get("started") == p["started"] and _live(_pair):
+            known = set(_pair.get("known") or []) | {d["ext"] for d in _nodes["list"]}
+            _pair.update(state="open", until=time.time() + PAIR_S, known=sorted(known))
+    return _pair_view()
+
+
+def pair_stop() -> None:
+    """Close the pairing in the house: the view says closed; the auto pairing ends, or finishes a node that joined (its
+    AUTO_PAIR_AFTER_S). The router's joiner entry runs out by itself (PAIR_S at most; ctl.sh cannot take it back)."""
+    with _lock:
+        if _live(_pair):
+            _pair.update(state="closed", until=time.time())
+            core.log.info("[thread] pairing closed")
 
 
 @core.app.get("/api/thread/pair")

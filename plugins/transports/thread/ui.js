@@ -265,7 +265,7 @@
       out.style.color = p.state === 'joined' ? 'var(--ok)' : p.state === 'open' ? 'inherit' : 'var(--bad)';
       out.textContent = p.state === 'open' ? i18n('Waiting for the device: {0} s left. Switch it on (or restart it) now.', p.left)
         : p.state === 'joined' ? i18n('Joined') + (p.node ? ': ' + p.node : '') + ((p.paired || []).length ? '' : '. ' + i18n('The house pairs it\u2026')) : p.state === 'timeout' ? i18n('No device joined in 3 minutes')
-        : p.state === 'failed' ? i18n('The border router could not let it in') : '';
+        : p.state === 'failed' ? i18n('The border router could not let it in') : p.state === 'closed' ? i18n('Pairing closed') : '';
       const done = (p.paired || []).map(x => x.ok ? i18n('Paired: {0}', x.node) : i18n('{0} did not pair: {1}', x.node, x.error || '')).join('; ');
       if(done) out.textContent += (out.textContent ? ' \u00b7 ' : '') + done;
       if(p.state !== 'open' && Date.now() - since > 330000) clearInterval(timer);     // the house pairs up to 2 min after the window

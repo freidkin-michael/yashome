@@ -30,6 +30,9 @@ Add -> Matter (or Settings -> Devices -> Matter -> Pairing) has one field, the c
 - **A device in a phone app** (Google Home, Apple Home: "Share with another app", multi-admin): its code. It is on the
   network already; the controller finds it there, no Bluetooth.
 
+The Add / bind window (plug-in connect) takes the same code in its top box: `start_commission(code)` (what the POST does)
+starts the job and the window follows it.
+
 Both go to `commission_with_code(code, network_only)`: `network_only` is false when the controller has Bluetooth (it then
 looks over Bluetooth and the network), true without it. It runs in the background, up to 5 minutes; the window follows it
 and opens the new card. The code is never logged, kept or answered.

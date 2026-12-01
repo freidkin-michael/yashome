@@ -227,10 +227,15 @@ def process(node: str, desc: dict, h: str) -> None:
     now = time.time()
     with _lock:
         cur = _load("devices", node)
-        if cur and cur.get("hash") == h:                       # case 1: nothing to read again
+        same = bool(cur and cur.get("hash") == h)
+        if same:                                               # case 1: nothing to read again
             cur["seen"] = now
             _save("devices", node, cur)
-            return
+    if same:
+        _follow(node)                                          # a card left behind by a build kept before (a restart) catches up
+        return
+    with _lock:
+        cur = _load("devices", node)
         rec = {"node": node, "state": "yash", "hash": h, "description": desc, "received": now, "seen": now,
                "mismatch": canonical_hash(desc) != h, "build_known": _load("builds", h) is not None,
                "history": list((cur or {}).get("history") or []), "v": 2}
@@ -249,6 +254,17 @@ def process(node: str, desc: dict, h: str) -> None:
         _pending.pop(node, None)
     core.log.info(f"[fwdesc] {node}: build {h} stored" + (" (hash does not match its description)" if rec["mismatch"] else "")
                   + ("" if rec["build_known"] else " (no build record)"))
+    _follow(node)
+
+
+def _follow(node: str) -> None:
+    """Pair's own card of this node (bound or paired) takes the kept description's channels (plug-in pair)."""
+    pm = core.use("pair")
+    try:
+        if pm is not None and hasattr(pm, "follow_description"):
+            pm.follow_description(node)
+    except Exception as e:                                   # noqa: BLE001 - the description is kept whatever the card does
+        core.log.warning(f"[fwdesc] {node}: its card did not follow the description: {e}")
 
 
 def on_node(parts, payload, retain):

@@ -37,7 +37,22 @@ its Wi-Fi and its OTA password. This plug-in holds the accounts and the password
   After the device is online and has described itself (fwdesc) its card is made from the description (`POST /api/pair/{node}/card` does
   it by hand): sensor, binary_sensor, text_sensor and switch entities, and a number with a `command_topic` as a setting (min, max,
   step, unit; folded under Advanced with category config), topics expanded with the node's prefix; a switch's own `command_topic`
-  wins over `<state topic>/../command`, its `payload_on`/`payload_off` over ON/OFF.
+  wins over `<state topic>/../command`, its `payload_on`/`payload_off` over ON/OFF. A light (ESPHome MQTT JSON) is one zone:
+  `state_<z>` (switch), `brightness_<z>` (0-255) and `color_<z>` (`#rrggbb`) on its state topic with `json_key`, commands as
+  JSON on its command topic; `color_modes` / `supported_color_modes` in the description drop what it cannot do (none named:
+  RGB). A select is a `setting_enum` of its `options` (a `setting_text` when the description names none), a text a
+  `setting_text`, a button a `press` (folded, asked first). A command topic the description leaves out is ESPHome's
+  `<state topic>/../command`.
+- A yashGen node on the network with no card (`GET /api/pair/unbound`, house token; `unbound()`): a kept description
+  (`plugin-data/fwgen/devices/<node>.json`), online on `<node>/status`, not paired here, no device of the house answers to the
+  name. Typically a house board (fwgen "House board": plain ESPHome on the shared account `esp`, no `yash_pairing` component,
+  so the house cannot give it its own account over the network; that needs a build with the pairing firmware). ESPHome
+  discovery skips it (fwdesc) and `make_card` wants a pairing, so only this list shows it (the Add / bind window, plug-in
+  connect). `POST /api/pair/{node}/bind {name, category}` (`bind_unpaired`) checks the same again and makes its card from the
+  description (`card_from_description`, `made_by: pair`): a later pairing takes that card over with its name, room and rules.
+- Pair's own card (bound or paired; `id` and `esphome_node` = the node, `made_by: pair`) follows the node's description:
+  `follow_description(node)` (fwdesc calls it after every kept description) rebuilds its channels and model when its
+  `description_hash` (the build its channels come from) is not the kept one; name, room, category, rules and `via` stay.
 - `paired(node)` for other plug-ins (`core.use("pair")`): the Thread Nodes tab knows a yashGen node by it.
 - The house's name a paired device stores: `yashome` (or the one a request names).
 

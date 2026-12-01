@@ -1,14 +1,15 @@
-// Add / bind: the header's Add button opens ONE window that starts every way a device joins at once (Zigbee pairing, ESPHome on
-// MQTT, setup networks, tablets, ESP screens) and lists everything new in one live list; each row binds in place. A code typed in
-// the top box finds the device that shows it. They stay open while the window is (renewed every minute); closing it closes what it
-// opened, not a way someone opened elsewhere. Texts: English source, i18n.json.
+// Add / bind: the header's Add button opens ONE window that starts every way a device joins at once (Zigbee pairing, Thread joiner,
+// ESPHome on MQTT, setup networks, yashGen nodes with no card, tablets, ESP screens) and lists everything new in one live list; each
+// row binds in place. A code typed in the top box finds the device that shows it, or starts a Matter commissioning. The ways stay
+// open while the window is (renewed every minute); closing it closes what it opened, not a way opened elsewhere. Texts: i18n.json.
 (() => {
 const MID = '__connect__';
 const esc = Home.escapeHtml;
 const J = b => ({method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)});
 const IN = 'background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 10px;font:inherit';
-const KIND = {zigbee: 'Zigbee', esphome: 'ESPHome', yashgen: 'yashGen', lostwifi: 'Lost its Wi-Fi', tablet: 'Android tablet', screen: 'ESP screen'};
-const SCAN_EVERY = 40000, FAST = 2000, ESP_EVERY = 6000, KEEP_OPEN = 60000;       // KEEP_OPEN: Zigbee closes after 254 s, the invite after 5 min
+const KIND = {zigbee: 'Zigbee', thread: 'Thread', matter: 'Matter', esphome: 'ESPHome', yashgen: 'yashGen', lostwifi: 'Lost its Wi-Fi',
+  tablet: 'Android tablet', screen: 'ESP screen'};
+const SCAN_EVERY = 40000, FAST = 2000, ESP_EVERY = 6000, KEEP_OPEN = 60000;       // KEEP_OPEN: Zigbee closes after 254 s, Thread 180 s, the invite 5 min
 let S = null;                                    // the open window's state; null when closed
 
 const box = sel => document.getElementById('md').querySelector(sel);
@@ -40,19 +41,23 @@ function stopWays(id){
 
 async function poll(){
   if(!live()) return;
-  const [zb, pn] = await Promise.all([
+  const [zb, pn, th, mt] = await Promise.all([
     Home.api('/api/zigbee/pair/status').catch(() => null),
-    Home.api('/api/panels/discovered').catch(() => null)]);
+    Home.api('/api/panels/discovered').catch(() => null),
+    Home.api('/api/thread/pair').catch(() => null),                  // null: the thread plug-in is off
+    S.mt ? Home.api('/api/matter/commission').catch(() => null) : null]);   // only a commissioning this window started
   if(!live()) return;
-  S.zb = zb; S.pn = pn;
+  S.zb = zb; S.pn = pn; S.th = th;
+  if(mt && S.mt) S.mt = mt;
   paint();
 }
 
 async function pollEsp(){
   if(!live()) return;
-  const r = await Home.api('/api/esphome/discover').catch(() => null);
+  const [r, yg] = await Promise.all([Home.api('/api/esphome/discover').catch(() => null), Home.api('/api/pair/unbound').catch(() => null)]);
   if(!live()) return;
   S.esp = r ? r.nodes || [] : null;
+  S.yg = yg ? yg.nodes || [] : null;
   paint();
 }
 
@@ -88,14 +93,34 @@ function rows(){
     if(f.registered) out.push({key, kind: 'zigbee', title: RAW.test(f.name || '') ? zbName(f) : f.name, done: i18n('added')});
     else if(f.interview !== 'done') out.push({key, kind: 'zigbee', title: i18n('New device'),
       sub: f.interview === 'failed' ? i18n('Not recognised: reset the device and pair it again closer to the gateway.') : i18n('identifying\u2026')});
-    else out.push({key, kind: 'zigbee', title: zbName(f), fields: [['name', zbName(f)]], button: 'Add', act: v =>
-      Home.api('/api/zigbee/pair/add', J({ieee: f.ieee, friendly_name: f.friendly_name, name: v.name}))});
+    else out.push({key, kind: 'zigbee', title: zbName(f), fields: [['name', zbName(f)]], place: {guess: ''}, button: 'Add', act: v =>
+      Home.api('/api/zigbee/pair/add', J({ieee: f.ieee, friendly_name: f.friendly_name, name: v.name, room: v.room})).then(r => r.id)});
+  }
+  // Thread: what the thread plug-in reports of its pairing (a node that joined, then the ones the house paired)
+  const th = S.th || {}, thRows = {};
+  if(th.node) thRows[th.node] = {key: 'th:' + th.node, kind: 'thread', title: th.node, sub: i18n('joined the Thread network: the house pairs it\u2026')};
+  for(const x of th.paired || [])
+    thRows[x.node] = !x.ok ? {key: 'th:' + x.node, kind: 'thread', title: x.node, sub: i18n('did not pair: {0}', x.error || '')}
+      : made(x.node) ? setUp('th:' + x.node, 'thread', made(x.node))
+      : {key: 'th:' + x.node, kind: 'thread', title: x.node, sub: i18n('paired: its card comes in a moment')};
+  out.push(...Object.values(thRows));
+  if(S.mt){
+    const m = S.mt, key = 'mt:job';
+    if(m.state === 'done') out.push(made(m.device) ? setUp(key, 'matter', made(m.device)) : {key, kind: 'matter', title: i18n('Matter device'), done: i18n('added')});
+    else if(m.state === 'failed') out.push({key, kind: 'matter', title: i18n('Matter device'), sub: i18n('commissioning failed: {0}', m.error || '')});
+    else if(m.state === 'running') out.push({key, kind: 'matter', title: i18n('Matter device'), sub: i18n('commissioning\u2026 {0} s (up to 5 min)', m.seconds || 0)});
   }
   for(const n of S.esp || []){
     if(n.registered || n.alive !== 'online' || !n.n_controls) continue;
     out.push({key: 'esp:' + n.node, kind: 'esphome', title: n.title,
-      fields: [['name', n.title]], button: 'Add', act: v => Home.api('/api/esphome/add', J({node: n.node, name: v.name, category: espCat(n)}))});
+      fields: [['name', n.title]], place: {guess: espCat(n)}, button: 'Add',
+      act: v => Home.api('/api/esphome/add', J({node: n.node, name: v.name, category: v.tab || espCat(n)})).then(r => r.id)});
   }
+  // a yashGen node that runs and describes itself but has no card (a house board on the shared account): Bind makes it
+  for(const n of S.yg || [])
+    out.push({key: 'yg:' + n.node, kind: 'yashgen', title: n.title, sub: i18n('on the network, no card yet (shared account: its own needs the pairing firmware)'),
+      fields: [['name', n.title]], place: {guess: n.category || ''},
+      act: v => Home.api('/api/pair/' + encodeURIComponent(n.node) + '/bind', J({name: v.name, category: v.tab})).then(r => r.id)});
   for(const a of S.aps || []){
     if(!a.setup) continue;
     const refuse = a.conflict || a.house_open || (a.bssids || []).length > 1;
@@ -121,6 +146,14 @@ function rows(){
       act: v => Home.api('/api/panels/bind_esp', J({mac: e.mac, code: v.code, panel: v.panel}))});
   return out;
 }
+// a device a pairing made (Thread, Matter): its row asks the same name, tab and room, set on the card that is there now
+const made = id => id && Home.devices().find(d => d.id === id);
+const setUp = (key, kind, d) => ({key, kind, title: d.name, sub: i18n('added: name it, pick its tab and room'), fields: [['name', d.name]],
+  place: {guess: d.category || ''}, button: 'Save', act: async v => {
+    if(v.name && v.name !== d.name) await Home.api('/api/devices/' + encodeURIComponent(d.id) + '/rename', J({name: v.name}));
+    return d.id;
+  }});
+const TABS_PICK = ['switch', 'sensor', 'button', 'indicator', 'other'];
 const slug = s => String(s || 'panel').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'panel';
 
 async function provision(a){
@@ -141,6 +174,7 @@ function rowHtml(r){
   const ctl = r.done ? `<span class="bindcaption">${Home.icon ? Home.icon('check', 14) : ''} ${esc(r.done)}</span>` : !r.act ? '' : `
     ${r.code ? `<input data-f="code" placeholder="${esc(i18n('code from the device'))}" autocomplete="off" maxlength="16" style="${IN};width:150px">` : ''}
     ${(r.fields || []).map(([n, v]) => f(n, v, i18n(n === 'panel' ? 'panel name' : 'name'))).join('')}
+    ${r.place ? placeHtml(r.place) : ''}
     <button class="dlg-btn primary" data-go>${esc(i18n(r.button || 'Bind'))}</button>`;
   return `<div class="row" data-k="${esc(r.key)}" style="flex-wrap:wrap;gap:8px">
     <span class="rlabel"><span class="cn-tag">${esc(i18n(KIND[r.kind]))}</span> ${esc(r.title)}<br>
@@ -150,12 +184,14 @@ function rowHtml(r){
 }
 
 function banner(){
-  const z = S.zb, p = S.pn, bits = [];
+  const z = S.zb, p = S.pn, t = S.th, bits = [];
   if(z) bits.push(z.active ? i18n('Zigbee: pairing open {0} s', z.remaining) : i18n('Zigbee: pairing closed'));
+  if(t) bits.push(t.state === 'open' ? i18n('Thread: pairing open {0} s', t.left)
+    : t.state === 'waiting' ? i18n('Thread: waiting for the border routers (after a restart)') : i18n('Thread: pairing closed'));
   if(p) bits.push(p.pairing > 0 ? i18n('tablets: invited {0} s', p.pairing) : i18n('tablets: invitation closed'));
   bits.push(S.scanning ? i18n('looking for setup networks...') : S.aps ? i18n('setup networks: {0}', S.aps.filter(a => a.setup).length) : '');
   const errs = Object.entries(S.errors || {}).map(([k, v]) => `${k}: ${v}`);
-  const closed = (z && !z.active) || (p && !(p.pairing > 0));
+  const closed = (z && !z.active) || (p && !(p.pairing > 0)) || (t && !['open', 'waiting'].includes(t.state));
   return `${esc(bits.filter(Boolean).join(' \u00b7 '))}${closed ? ` <button class="dlg-btn" data-again style="min-height:30px;padding:2px 10px">${esc(i18n('Open again'))}</button>` : ''}${
     errs.length ? `<div style="color:var(--bad)">${esc(errs.join('; '))}</div>` : ''}`;
 }
@@ -184,6 +220,28 @@ function paint(){
   }
 }
 
+// a device row's tab (pre-picked from what it has, with the hint) and room (the map's rooms; none is fine)
+function placeHtml(p){
+  const sel = 'style="' + IN + ';width:150px"';
+  return `<select data-f="tab" ${sel} title="${esc(i18n('tab'))}"><option value="">${esc(i18n('tab: as it is'))}</option>${
+      TABS_PICK.map(t => `<option value="${t}"${t === p.guess ? ' selected' : ''}>${esc(Home.tabForCategory(t))}</option>`).join('')}</select>
+    <select data-f="room" ${sel} title="${esc(i18n('room'))}"><option value="">${esc(i18n('no room'))}</option>${
+      Home.rooms().map(x => `<option value="${esc(x.id)}">${esc(Home.showName(x.name))}</option>`).join('')}</select>
+    ${p.guess ? `<span class="bindcaption">${esc(i18n('looks like a {0}', Home.kindOf(p.guess)))}</span>` : ''}`;
+}
+
+// after a device row bound: its tab and room as picked, then its window opens (the Add window closes with it)
+async function settle(id, v){
+  if(!id) return false;
+  await Home.reloadDevices();
+  if(!Home.devices().some(d => d.id === id)) return false;              // not on the dashboard yet: it comes when it reports
+  if(v.tab) await Home.api('/api/devices/' + encodeURIComponent(id) + '/tab', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({tab: v.tab})});
+  if(v.room && !Home.roomLocked(id)) await Home.moveToRoom(id, v.room);
+  await Home.reloadDevices();
+  Home.openDevice(id);
+  return true;
+}
+
 async function bind(r, row, go){
   const v = {};
   row.querySelectorAll('[data-f]').forEach(i => { v[i.dataset.f] = i.value.trim(); });
@@ -191,22 +249,31 @@ async function bind(r, row, go){
   go.disabled = true;
   S.msgs[r.key] = [i18n('Binding...')]; paint();
   try {
-    await r.act(v);
+    const id = await r.act(v);
+    if(r.place && await settle(typeof id === 'string' ? id : '', v)) return;
     if(S) S.msgs[r.key] = [i18n('Done: its card appears once it reports.')];
     Home.reloadDevices().catch(() => {});
   } catch(e){ if(S) S.msgs[r.key] = [e.message || String(e)]; }
   if(S){ paint(); poll(); }
 }
 
-// the top code box: which waiting device shows this code (tablets and ESP screens); a yashGen code is its network's key
+// the top code box: which waiting device shows this code (tablets and ESP screens); a yashGen code is its network's key;
+// a Matter setup code starts its commissioning in the house (its row follows it)
 async function findCode(){
   const code = box('#cn-code').value.trim(), out = box('#cn-code-out');
   if(!code) return;
-  let m = [];
-  try { m = (await Home.api('/api/connect/code', J({code}))).matches || []; } catch(e){ out.textContent = e.message || String(e); return; }
+  let m = [], res;
+  try { res = await Home.api('/api/connect/code', J({code})); m = res.matches || []; } catch(e){ out.textContent = e.message || String(e); return; }
+  if(res.matter){
+    S.mt = res.matter;
+    out.textContent = res.matter.state === 'failed' ? i18n('Matter code: {0}', res.matter.error || i18n('failed'))
+      : i18n('Matter code: commissioning started. Keep the device on and near the house.');
+    paint();
+    return;
+  }
   if(m.length === 1 && m[0].bound) return rebindAsk(m[0], code, out);
   const key = m.length === 1 ? (m[0].kind === 'tablet' ? 'tab:' : 'scr:') + m[0].id : null;
-  const yg = rows().filter(r => r.kind === 'yashgen' && r.act);
+  const yg = rows().filter(r => r.kind === 'yashgen' && r.act && r.code);      // a setup network's row (not a node on the network)
   const target = key || (!m.length && yg.length === 1 ? yg[0].key : null);
   if(!target){
     out.textContent = m.length ? i18n('Two devices show this code: power one off') : i18n('No device shows this code: type it in its row');
@@ -242,10 +309,10 @@ function open(){
   const other = HomePlugins.addMenu.filter(e => !e.scan);
   Home.openModal(`<div class="head"><button class="closebtn" onclick="Home.closeModal()">\u00d7</button>
       <h2>${esc(i18n('Add / bind'))}</h2>
-      <div class="sub">${esc(i18n('Every way a device joins is open while this window is: Zigbee pairing, ESPHome on the network, setup networks, tablets and screens. Put the device into pairing; it shows up below.'))}</div></div>
+      <div class="sub">${esc(i18n('Every way a device joins is open while this window is: Zigbee and Thread pairing, ESPHome and yashGen on the network, setup networks, tablets and screens; a Matter code goes in the box. Put the device into pairing; it shows up below.'))}</div></div>
     <div class="body"><section>
       <div class="bindcaption" id="cn-state"></div>
-      <div class="row" style="gap:8px;flex-wrap:wrap"><input id="cn-code" placeholder="${esc(i18n('code from the device screen or label'))}" autocomplete="off" maxlength="16" style="${IN};flex:1 1 180px">
+      <div class="row" style="gap:8px;flex-wrap:wrap"><input id="cn-code" placeholder="${esc(i18n('code from the device screen or label, or a Matter code'))}" autocomplete="off" maxlength="64" style="${IN};flex:1 1 180px">
         <button class="dlg-btn" id="cn-find">${esc(i18n('Find by code'))}</button><button class="dlg-btn" id="cn-scan">${esc(i18n('Look for networks again'))}</button></div>
       <div class="bindcaption" id="cn-code-out"></div>
       <div id="cn-list" style="margin-top:8px"></div></section>
@@ -254,7 +321,7 @@ function open(){
           <button class="dlg-btn" data-other="${i}">${esc(i18n(e.button || 'Open'))}</button></div>`).join('')}</details></section>` : ''}</div>
     <style>.cn-tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:9px;border:1px solid var(--line);color:var(--dim);margin-right:4px}</style>`,
     MID, {onClose: stop});
-  S = {zb: null, pn: null, esp: null, aps: null, scanning: false, errors: {}, msgs: {}, names: {}, timers: [], id: Math.random().toString(36).slice(2, 12)};
+  S = {zb: null, pn: null, th: null, mt: null, esp: null, yg: null, aps: null, scanning: false, errors: {}, msgs: {}, names: {}, timers: [], id: Math.random().toString(36).slice(2, 12)};
   box('#cn-find').onclick = findCode;
   box('#cn-code').onkeydown = ev => { if(ev.key === 'Enter') findCode(); };
   box('#cn-scan').onclick = scan;
@@ -266,13 +333,15 @@ function open(){
 }
 
 HomePlugins.register({addFlow: [open], help: [
-  {id: 'connect.code', screen: 'connect', screenName: 'Add / bind', sel: '#cn-code', title: 'Code', text: 'The code a tablet or a screen shows (or its label has): it finds that device and fills its row.'},
+  {id: 'connect.code', screen: 'connect', screenName: 'Add / bind', sel: '#cn-code', title: 'Code', text: 'The code a tablet or a screen shows (or its label has): it finds that device and fills its row. A Matter setup code (MT:... or its 11 or 21 digits) starts its commissioning.'},
   {id: 'connect.find', screen: 'connect', screenName: 'Add / bind', sel: '#cn-find', title: 'Find by code', text: 'Looks for the device that shows the code typed beside it; Enter does the same.'},
   {id: 'connect.scan', screen: 'connect', screenName: 'Add / bind', sel: '#cn-scan', title: 'Look for networks again', text: 'Scans for setup networks now; it does so every 40 s by itself.'},
-  {id: 'connect.again', screen: 'connect', screenName: 'Add / bind', sel: '[data-again]', title: 'Open again', text: 'Opens again the ways that closed: Zigbee pairing after 254 s, the tablet invitation after 5 min.'},
+  {id: 'connect.again', screen: 'connect', screenName: 'Add / bind', sel: '[data-again]', title: 'Open again', text: 'Opens again the ways that closed: Zigbee pairing after 254 s, Thread pairing after 3 min, the tablet invitation after 5 min.'},
   {id: 'connect.name', screen: 'connect', screenName: 'Add / bind', sel: '#cn-list [data-f="name"]', title: 'Name', text: 'The name the new device gets.'},
   {id: 'connect.panel', screen: 'connect', screenName: 'Add / bind', sel: '#cn-list [data-f="panel"]', title: 'Panel', text: 'The panel an Android tablet or an ESP screen shows.'},
   {id: 'connect.devcode', screen: 'connect', screenName: 'Add / bind', sel: '#cn-list [data-f="code"]', title: 'Code', text: 'The code the device shows on its screen or label.'},
+  {id: 'connect.tab', screen: 'connect', screenName: 'Add / bind', sel: '#cn-list [data-f="tab"]', title: 'Tab', text: 'The tab the device goes to; pre-picked from what it has.'},
+  {id: 'connect.room', screen: 'connect', screenName: 'Add / bind', sel: '#cn-list [data-f="room"]', title: 'Room', text: 'The room the device goes to (the map\'s rooms); none is fine: it then shows in New.'},
   {id: 'connect.go', screen: 'connect', screenName: 'Add / bind', sel: '[data-go]', title: 'Bind', text: 'Binds the device of this row with what is filled in.'},
   {id: 'connect.rbpanel', screen: 'connect', screenName: 'Add / bind', sel: '[data-rb="panel"]', title: 'Panel', text: 'The panel this tablet, bound already, shows from now on.'},
   {id: 'connect.rbgo', screen: 'connect', screenName: 'Add / bind', sel: '[data-rb="go"]', title: 'Bind again', text: 'Binds the tablet to that panel; its key stays and it switches within a minute.'},

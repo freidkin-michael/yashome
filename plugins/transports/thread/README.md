@@ -219,6 +219,16 @@ request comes from inside the Thread network). The probes of a round go out at o
 broker, and the pair plug-in makes its card from its description. A node that never answers (an older or a foreign
 firmware) gets no account. The pairing's status lists the nodes paired.
 
+The Add / bind window (plug-in connect) opens the same pairing while it is open: `pair_keep()` opens it on the public code,
+or adds the public joiner again on the router and runs it 3 minutes from now (the same pairing: its auto pairing and its
+paired list go on, a node that joined counts as known); `pair_stop()` closes it in the house (state `closed`; the auto
+pairing still finishes a node that had joined). The router's joiner entry then runs out by itself within 3 minutes: ctl.sh
+has no command to take it back. A pairing opened with an EUI-64 or its own code is left as it is by both. `pairing_open()`
+says whether one is open; the window never closes one it did not open. Right after a start, before the first check has
+read the routers (about 20 s and the check), `pair_keep()` answers state `waiting` instead of an error (the window says it
+waits for the border routers) and the window's next renewal opens the pairing; a main router that does not answer after
+a check keeps its error.
+
 Another Thread device (`POST /api/thread/pair` with `pskd`, no control in the UI: such devices are rare, Matter ones
 use their own code): its PSKd from the label and its EUI-64 when known. With an EUI-64: the REST task
 `addThreadDeviceTask`, followed to joined / timeout / failed; without: `ctl.sh joiner` with `*`, and "joined" when a new

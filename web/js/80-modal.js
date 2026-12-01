@@ -223,7 +223,7 @@ function buildModal(){
         </div>`).join('')
     }</section>` : '';
 
-  const settings = [...C.set_bool, ...C.set_enum, ...C.set_int].filter(s => !hidden.has(s.code));
+  const settings = [...C.set_bool, ...C.set_enum, ...C.set_int, ...C.set_text, ...C.presses].filter(s => !hidden.has(s.code));
   // settings marked advanced, and those a plug-in calls technical (a Zigbee device's power-on state...): folded
   const rare = s => !!s.advanced || HomePlugins.folded(d, s);
   const setMain = settings.filter(s => !rare(s) && !techEntity(s)), setRare = settings.filter(s => rare(s) && !techEntity(s));
@@ -365,6 +365,12 @@ function buildModal(){
       const val = parseInt(inp.value,10);
       if(!isNaN(val)) sendControl(d.id, inp.dataset.code, val);
     };
+  });
+  md.querySelectorAll('[data-act="set_text"]').forEach(inp=>{     // a text of the device (a select with no options known): Enter or leaving sends it
+    inp.onchange = ()=> sendControl(d.id, inp.dataset.code, inp.value);
+  });
+  md.querySelectorAll('[data-act="press"]').forEach(btn=>{        // a button of the device: asks first, nothing is kept
+    btn.onclick = ()=>{ if(confirm(i18n('Press "{0}" on the device?', btn.dataset.label))) sendControl(d.id, btn.dataset.code, 'press'); };
   });
 
   // auto-off timeout of each switch channel (0 = never): the same server-side window the Automations tab sets
@@ -620,8 +626,8 @@ function updateModal(){
       const buttons = md.querySelectorAll(`[data-code="${CSS.escape(ctl.code)}"][data-act="set_enum"]`);
       buttons.forEach(b => b.classList.toggle('sel', b.dataset.value === String(val)));
     }
-    if(ctl.kind==='setting_int'){
-      const inp = md.querySelector(`[data-code="${CSS.escape(ctl.code)}"][data-act="set_int"]`);
+    if(ctl.kind==='setting_int' || ctl.kind==='setting_text'){
+      const inp = md.querySelector(`[data-code="${CSS.escape(ctl.code)}"][data-act="${ctl.kind==='setting_int' ? 'set_int' : 'set_text'}"]`);
       if(inp && document.activeElement !== inp && val!=null) inp.value = val;
     }
   }
@@ -658,6 +664,16 @@ function settings_html(d, list){
                        data-code="${escapeHtml(s.code)}" data-act="set_int">
                 <span class="unit">${escapeHtml(i18n(s.unit||''))}</span>
               </div>
+            </div>`;
+    } else if(s.kind==='setting_text'){
+      h += `<div class="row${adv}">
+              <span class="rlabel">${escapeHtml(s.label)}${s.hint ? `<br><span class="bindcaption">${escapeHtml(i18n(s.hint))}</span>` : ''}</span>
+              <input type="text" maxlength="${escapeHtml(String(s.max || 255))}" data-code="${escapeHtml(s.code)}" data-act="set_text" style="min-width:0;flex:0 1 180px">
+            </div>`;
+    } else if(s.kind==='press'){
+      h += `<div class="row${adv}">
+              <span class="rlabel">${escapeHtml(s.label)}</span>
+              <button class="dlg-btn" data-code="${escapeHtml(s.code)}" data-label="${escapeHtml(s.label)}" data-act="press">${escapeHtml(i18n('Press'))}</button>
             </div>`;
     }
   }

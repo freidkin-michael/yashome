@@ -447,12 +447,14 @@ Where the values come from:
 - **`name`** -- what the dashboard shows. Rooms are not a device field: put devices into rooms
   in the dashboard itself (the "+" chip next to the room names).
 - **`category`** -- the dashboard tab: `switch`, `sensor`, `button`, `indicator`; anything
-  else lands under "Other".
+  else lands under "Other". The tab its owner picks in the Add window wins (`PUT /api/devices/{id}/tab`). A device in no
+  room also shows under **New** (beside its own tab); New goes once every device has a room.
 - **`code`** -- the channel name inside the device (`power`, `brightness`, `temperature`).
   A device may have several channels, one entry per channel. **`label`** is what the channel
   is called on the card.
 - **`kind`** -- `switch` (on/off), `bright` (a level with `min`/`max`), `sensor` (a number or
-  a `vtype: bool` yes/no to display), `sensor_text`, `setting_enum`.
+  a `vtype: bool` yes/no to display), `sensor_text`, `setting_enum`, `setting_text`, `press`, `color`
+  (all fields in [docs/mqtt-contract.md](docs/mqtt-contract.md), with `json_key` for an ESPHome JSON light).
 - **`state_topic`**, **`command_topic`**, **`payload_on`/`payload_off`** -- from the device's
   documentation. Tasmota: `stat/<topic>/POWER` and `cmnd/<topic>/POWER` with `ON`/`OFF`; Shelly
   Gen1: `shellies/<id>/relay/0` and `.../relay/0/command` with `on`/`off`; ESPHome: whatever the

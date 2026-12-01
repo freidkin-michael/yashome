@@ -1,8 +1,8 @@
 """One "Add / bind" window for every way a device joins the house. Opening it opens every window at once: Zigbee
-permit-join (zigbee) and the tablet invite (panels); the dashboard reads each source's own list (Zigbee joins,
-ESPHome on MQTT, setup networks of yashGen devices and of nodes that lost their Wi-Fi, tablets, new ESP screens)
-and adds through each source's own endpoint. Here only what spans them: start, stop, and a code typed once that
-is matched against every pending device that shows one. A source whose plug-in is off is skipped."""
+permit-join (zigbee), the Thread joiner on the public code (thread) and the tablet invite (panels); the dashboard reads
+each source's own list (Zigbee joins, Thread joiners, ESPHome on MQTT, setup networks, yashGen nodes with no card,
+tablets, new ESP screens) and adds through each source's own endpoint. Here only what spans them: start, stop, and a
+code typed once (a waiting device that shows it, or a Matter setup code). A source whose plug-in is off is skipped."""
 import hmac
 import threading
 import time
@@ -14,8 +14,8 @@ import app as core
 
 PLUGIN = {"name": "Connect", "version": "1.0.0", "icon": "pen",
           "title": "Add a device",
-          "description": ("The one Add window: Zigbee, ESP, tablets and codes found together in one live "
-                          "list, each bound in place.")}
+          "description": ("The one Add window: Zigbee, Thread, Matter, ESP, yashGen, tablets and codes found "
+                          "together in one live list, each bound in place.")}
 PAIRING_MIN = 5                           # the tablet invite, minutes (the dialog refreshes it while open)
 
 
@@ -25,7 +25,10 @@ def _plugin(name: str):
 
 def _try(out: dict, key: str, fn, *args):
     try:
-        fn(*args)
+        r = fn(*args)
+        if isinstance(r, dict) and r.get("state") == "waiting":   # thread right after a start: not open, no error; the next renewal
+            out.setdefault("waiting", []).append(key)
+            return
         out["opened"].append(key)
     except HTTPException as e:
         out["errors"][key] = str(e.detail)
@@ -35,9 +38,11 @@ def _try(out: dict, key: str, fn, *args):
 
 def _open_now(key: str) -> bool:
     """Is this way open already (opened elsewhere: the Zigbee page, the Panels page, another window)?"""
-    zb, pn = _plugin("zigbee"), _plugin("panels")
+    zb, pn, th = _plugin("zigbee"), _plugin("panels"), _plugin("thread")
     if key == "zigbee" and zb is not None:
         return bool(zb._pairing.get("active")) and float(zb._pairing.get("until") or 0) > time.time()
+    if key == "thread" and th is not None:
+        return th.pairing_open()
     if key == "tablet" and pn is not None:
         return float((pn._pair_load(pn.PAIR_FLAG, {}) or {}).get("until") or 0) > time.time()
     return False
@@ -63,7 +68,7 @@ def _release(window: str = "", now: float = None) -> dict:
     """Let go of a window (closed), and of every window whose lease ran out; a way a dialog opened closes when nobody keeps it."""
     now = time.monotonic() if now is None else now
     out = {"opened": [], "errors": {}}
-    zb, pn = _plugin("zigbee"), _plugin("panels")
+    zb, pn, th = _plugin("zigbee"), _plugin("panels"), _plugin("thread")
     for k in list(_owners):
         _owners[k] = {w: t for w, t in _owners[k].items() if w != window and now - t <= LEASE_S}
         if _owners[k] or k not in _ours:
@@ -72,6 +77,8 @@ def _release(window: str = "", now: float = None) -> dict:
         _ours.discard(k)
         if k == "zigbee" and zb is not None:
             _try(out, "zigbee", zb.pair_stop)
+        if k == "thread" and th is not None:
+            _try(out, "thread", th.pair_stop)
         if k == "tablet" and pn is not None:
             _try(out, "tablet", pn.pairing, pn.PairingBody(off=True))
     return out
@@ -80,7 +87,8 @@ def _release(window: str = "", now: float = None) -> dict:
 @core.app.post("/api/connect/start")
 def connect_start(request: Request, body: WindowBody = WindowBody()):
     """Open every way a device can join through, or keep it open: the dialog calls this every KEEP_OPEN (60 s, ui.js) while it is open
-    (Zigbee closes after PERMIT_JOIN_SEC, the tablet invite after PAIRING_MIN: protocol pacing, not settings). What failed is named."""
+    (Zigbee closes after PERMIT_JOIN_SEC, Thread after its PAIR_S, the tablet invite after PAIRING_MIN: protocol pacing, not
+    settings). What failed is named."""
     core.house_token_only(request)
     window = _need_window(body)
     with _owners_lock:
@@ -94,10 +102,12 @@ def _start(window: str) -> dict:
             held[window] = now
     _release(now=now)                             # then leases that ran out
     out = {"opened": [], "errors": {}, "started": []}
-    zb, pn = _plugin("zigbee"), _plugin("panels")
-    was = {k: _open_now(k) for k in ("zigbee", "tablet")}
+    zb, pn, th = _plugin("zigbee"), _plugin("panels"), _plugin("thread")
+    was = {k: _open_now(k) for k in ("zigbee", "thread", "tablet")}
     if zb is not None:
         _try(out, "zigbee", zb.pair_start)
+    if th is not None:
+        _try(out, "thread", th.pair_keep)             # the public code; one the Thread page opened with its own code stays
     if pn is not None:
         _try(out, "tablet", pn.pairing, pn.PairingBody(minutes=PAIRING_MIN))
     for k in out["opened"]:
@@ -112,7 +122,7 @@ def _start(window: str) -> dict:
 @core.app.post("/api/connect/stop")
 def connect_stop(request: Request, body: WindowBody = WindowBody()):
     """A dialog closed: a way it kept open closes once no other dialog keeps it, and only when a dialog opened it (one opened on the
-    Zigbee or Panels page stays open)."""
+    Zigbee, Thread or Panels page stays open)."""
     core.house_token_only(request)
     window = _need_window(body)
     with _owners_lock:
@@ -121,7 +131,7 @@ def connect_stop(request: Request, body: WindowBody = WindowBody()):
 
 
 class CodeBody(core.Body):
-    code: str = Field(max_length=16)
+    code: str = Field(max_length=64)          # a Matter QR text (MT:...) is longer than a screen's code
 
 
 def _same(a, b) -> bool:
@@ -132,7 +142,8 @@ def _same(a, b) -> bool:
 def connect_code(body: CodeBody, request: Request):
     """The devices with this code on their screen: a waiting tablet, a bound one that shows its code again (it is
     known: bound again over its heartbeat, no UDP), a new ESP screen; with the model, so the owner sees what binds.
-    A yashGen code is its setup network's key: no list knows it."""
+    A yashGen code is its setup network's key: no list knows it. A Matter setup code no device shows starts its
+    commissioning (plug-in matter); `matter` is that job, GET /api/matter/commission follows it."""
     core.house_token_only(request)
     code = body.code.strip()
     if not code:
@@ -156,4 +167,20 @@ def connect_code(body: CodeBody, request: Request):
         for e in new:
             if _same(e.get("code"), code):
                 hits.append({"kind": "esp_screen", "id": e.get("mac"), "model": e.get("hw") or "", "ip": e.get("ip") or ""})
-    return {"matches": hits}
+    mt = _plugin("matter")
+    if hits or mt is None or not is_matter(mt, code):
+        return {"matches": hits}
+    try:
+        job = mt.start_commission(code)
+    except HTTPException as e:                            # no controller, or a commissioning runs already
+        job = {"state": "failed", "error": str(e.detail)}
+    return {"matches": [], "matter": job}
+
+
+def is_matter(mt, code: str) -> bool:
+    """A Matter setup code by the matter plug-in's own rule (MT:... or 11 / 21 digits, dashes and spaces allowed)."""
+    try:
+        mt.parse_code(code)
+    except HTTPException:
+        return False
+    return True

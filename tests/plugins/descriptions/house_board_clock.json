@@ -1,0 +1,120 @@
+{
+ "node": "demo-clock",
+ "hash": "0123456789ab",
+ "description": {
+  "schema": 1,
+  "device": {
+   "name": "demo-clock",
+   "topic_prefix": "demo-clock",
+   "friendly": "demo-clock",
+   "chip": "esp32-c3",
+   "board": {
+    "id": "house-node-demo-clock",
+    "kind": "house",
+    "physical": false
+   }
+  },
+  "modules": [
+   {
+    "type": "gpio",
+    "pins": {
+     "pin": "GPIO9"
+    },
+    "title": "btn_boot"
+   },
+   {
+    "type": "gpio",
+    "pins": {
+     "pin": "GPIO7"
+    },
+    "title": "btn_ap"
+   },
+   {
+    "type": "gpio",
+    "pins": {
+     "pin": "GPIO5"
+    },
+    "title": "btn_gnd"
+   },
+   {
+    "type": "esp32_rmt_led_strip",
+    "pins": {
+     "pin": "GPIO4"
+    },
+    "title": "lc4_strip"
+   }
+  ],
+  "buses": {},
+  "power_from_gpio": [
+   {
+    "pin": "GPIO5",
+    "level": "low",
+    "for": "btn_gnd"
+   }
+  ],
+  "entities": [
+   {
+    "domain": "sensor",
+    "name": "Uptime",
+    "state_topic": "demo-clock/sensor/uptime/state",
+    "role": "uptime"
+   },
+   {
+    "domain": "sensor",
+    "name": "WiFi Signal",
+    "state_topic": "demo-clock/sensor/wifi_signal/state",
+    "role": "rssi"
+   },
+   {
+    "domain": "sensor",
+    "name": "Heap Free",
+    "state_topic": "demo-clock/sensor/heap_free/state"
+   },
+   {
+    "domain": "text_sensor",
+    "name": "Reset Reason",
+    "state_topic": "demo-clock/sensor/reset_reason/state"
+   },
+   {
+    "domain": "light",
+    "name": "Demo Clock",
+    "state_topic": "demo-clock/light/demo_clock/state"
+   },
+   {
+    "domain": "light",
+    "name": "Matrix Glow",
+    "state_topic": "demo-clock/light/matrix_glow/state"
+   },
+   {
+    "domain": "light",
+    "name": "Matrix 1 32x8",
+    "state_topic": "demo-clock/light/matrix_1_32x8/state"
+   },
+   {
+    "domain": "select",
+    "name": "Matrix Mode",
+    "state_topic": "demo-clock/select/matrix_mode/state",
+    "command_topic": "demo-clock/select/matrix_mode/command"
+   },
+   {
+    "domain": "button",
+    "name": "demo-clock factory reset",
+    "state_topic": "demo-clock/button/demo_clock_factory_reset/state",
+    "command_topic": "demo-clock/button/demo_clock_factory_reset/command",
+    "payload_press": "PRESS"
+   },
+   {
+    "domain": "text",
+    "name": "Matrix Text",
+    "state_topic": "demo-clock/text/matrix_text/state"
+   }
+  ],
+  "fwgen": {
+   "version": "0.8"
+  },
+  "build": {
+   "hash": "0123456789ab",
+   "date": "2026-01-01T00:00:00+00:00"
+  }
+ }
+}

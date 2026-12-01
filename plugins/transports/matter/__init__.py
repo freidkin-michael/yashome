@@ -602,7 +602,12 @@ def api_commission(body: CommissionBody, request: Request):
     """A device into the house's Matter network by its code: a new one (Bluetooth, near the controller's computer) or one
     shared from a phone app (already on the network). Runs in the background: GET follows it."""
     core.house_token_only(request)
-    kind, code = parse_code(body.code)
+    return start_commission(body.code)
+
+
+def start_commission(text: str) -> dict:
+    """The commissioning of a code (POST above, and the Add window's code box through connect): the job's view."""
+    kind, code = parse_code(text)
     _, loop = _client_now()
     with _lock:
         if _job.get("state") == "running":

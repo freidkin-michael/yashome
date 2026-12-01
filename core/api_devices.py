@@ -25,7 +25,7 @@ def _controls_with_dimrange(dev_id, controls):
 @app.get("/api/devices")
 def list_devices():
     return [{
-        "id": d["id"], "name": d["name"], "category": d.get("category"),
+        "id": d["id"], "name": d["name"], "category": _tabs.get(d["id"]) or d.get("category"),   # the tab its owner picked wins
         "transport": d.get("transport"),
         "controls": _controls_with_dimrange(d["id"], d.get("controls", [])),
         "room": d.get("room", ""),
@@ -123,7 +123,7 @@ async def control(dev_id: str, body: ControlBody):
         except (TypeError, ValueError, OverflowError):
             raise HTTPException(400, f"brightness must be a number 0-100, got {val!r}")
     if ctl["kind"] == "color" and cfg.get("transport") == "mqtt":
-        # picked "#rrggbb" -> raw 0-255 to each channel command topic
+        # picked "#rrggbb" -> raw 0-255 to each channel command topic, or one JSON command (json_key: a JSON light)
         hexv = str(val).lstrip("#")
         try:
             r = int(hexv[0:2], 16); g = int(hexv[2:4], 16); b = int(hexv[4:6], 16)
@@ -132,17 +132,29 @@ async def control(dev_id: str, body: ControlBody):
         ch = ctl.get("channels") or {}
         if _mqtt_client is None or not _mqtt_client.is_connected():
             raise HTTPException(503, "broker not reachable")
+        val = "#%02x%02x%02x" % (r, g, b)
+        if ctl.get("json_key") and ctl.get("command_topic"):
+            _mqtt_generic_publish_set(cfg, body.code, val, "color")
         for _nm, _cv in (("r", r), ("g", g), ("b", b)):
             _t = ch.get(_nm)
             if _t:
                 _mqtt_client.publish(_t, str(_cv))
-        val = "#%02x%02x%02x" % (r, g, b)
         cur = _status_copy(dev_id, {"values": {}, "raw": {}})
         cur.setdefault("values", {})[body.code] = val
-        _store_status(dev_id, cur, report=False)     # a colour is never reported back: the value sent
+        _store_status(dev_id, cur, report=False)     # the value sent (a JSON light reports its own back on its state topic)
         _last_control_ts[dev_id] = time.time()
-        log.info(f"[control] {cfg['name']}/{body.code}={val} via mqtt(color 3ch)")
+        log.info(f"[control] {cfg['name']}/{body.code}={val} via mqtt(color)")
         return {"ok": True, "code": body.code, "value": val}
+    if ctl["kind"] == "press":                       # a button: the press goes out, no value is kept
+        if cfg.get("transport") == "mqtt" and (_mqtt_client is None or not _mqtt_client.is_connected()):
+            raise HTTPException(503, "broker not reachable")
+        try:
+            _mqtt_generic_publish_set(cfg, body.code, None, "press")
+        except Exception as e:
+            raise HTTPException(500, f"mqtt error: {e}")
+        _last_control_ts[dev_id] = time.time()
+        log.info(f"[control] {cfg['name']}/{body.code} pressed via mqtt")
+        return {"ok": True, "code": body.code, "pressed": True}
     if cfg.get("transport") == "mqtt" and (_mqtt_client is None or not _mqtt_client.is_connected()):
         raise HTTPException(503, "broker not reachable")
     t, pcfg = ctl.get("_transport") or cfg.get("transport"), _part_cfg(dev_id, cfg, ctl)
@@ -396,6 +408,26 @@ def set_device_kind(dev_id: str, body: KindBody):
             _kinds.pop(dev_id, None)
         _save_settings()
     return {"ok": True, "kind": body.kind}
+
+
+class TabBody(Body):
+    tab: str = ""           # a category (switch, sensor, button, indicator, other, ...); "" = the device's own
+
+
+@app.put("/api/devices/{dev_id}/tab")
+def set_device_tab(dev_id: str, body: TabBody):
+    """The dashboard tab its owner picks for a device (the Add window); "" goes back to its own category."""
+    if dev_id not in DEVICES:
+        raise HTTPException(404, "unknown device")
+    if body.tab and not TAB_RE.fullmatch(body.tab):
+        raise HTTPException(400, "tab: 1-32 lowercase letters or _")
+    with _settings_lock:
+        if body.tab:
+            _tabs[dev_id] = body.tab
+        else:
+            _tabs.pop(dev_id, None)
+        _save_settings()
+    return {"ok": True, "tab": body.tab}
 
 
 class ServesBody(Body):

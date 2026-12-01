@@ -947,6 +947,77 @@ def test_one_button_pairing_uses_the_public_code_and_pairs_the_new_yash_node_ove
     assert sent[0][2]["mqtt_host"] == "192.0.2.10" and "ssid" not in sent[0][2] and "code" not in sent[0][2]
     assert net.get("/api/thread/pair", headers=HOUSE).json()["paired"] == [{"node": "node-a-0a0b0c", "ok": True}]
 
+def test_the_add_window_holds_the_pairing_on_the_public_code_and_closes_it(net, monkeypatch):
+    """connect's way: pair_keep opens the joiner on the public code, renews the same pairing (the router gets the joiner
+    again, the paired list and a joined node stay), pair_stop closes it in the house; a pairing with an EUI-64 or its own
+    code (the Thread page's) is never renewed or replaced by it."""
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    me.tick()
+    joiners = lambda: [b for p, b in net.calls if p == "/v1/hosts/thread" and b["cmd"] == "joiner"]
+    assert me.pairing_open() is False
+    v = me.pair_keep()
+    assert v["state"] == "open" and me.pairing_open() and [(j["pskd"], j["eui"]) for j in joiners()] == [(me.PUBLIC_PSKD, "*")]
+    started = me._pair["started"]
+    with me._lock:
+        me._pair.update(state="joined", node="kitchen-c6", until=me.time.time() + 5, paired=[{"node": "kitchen-c6", "ok": True}])
+    net.otbrs[1].devices = []
+    with me._lock:
+        me._nodes["list"] = [{"ext": "0011223344556688", "name": "kitchen-c6"}]
+    assert me.pairing_open() is True                                  # joined: the router still lets devices in
+    v = me.pair_keep()
+    assert len(joiners()) == 2 and me._pair["started"] == started and v["state"] == "open" and v["left"] > 170
+    assert v["paired"] == [{"node": "kitchen-c6", "ok": True}] and v["node"] == "kitchen-c6"
+    assert "0011223344556688" in me._pair["known"]                    # the node that joined is no new one next time
+    me.pair_stop()
+    assert me.pairing_open() is False and net.get("/api/thread/pair", headers=HOUSE).json()["state"] == "closed"
+    me.pair_stop()                                                    # twice: nothing more
+    assert me._pair["state"] == "closed"
+    v = me.pair_keep()                                                # closed: a new pairing
+    assert me._pair["started"] != started and v["paired"] == [] and len(joiners()) == 3
+    me.pair_stop()
+    r = net.post("/api/thread/pair", headers=HOUSE, json={"pskd": "PSKD0BBB22"})        # the Thread page, its own code
+    assert r.status_code == 200 and me._pair["public"] is False
+    until = me._pair["until"]
+    assert me.pair_keep()["state"] == "open" and len(joiners()) == 4 and me._pair["until"] == until   # left as it is
+    with me._lock:
+        me._pair["until"] = me.time.time() - 1
+    assert me.pairing_open() is False
+
+
+def test_the_window_waits_for_the_routers_after_a_start_and_opens_at_its_next_renewal(net, monkeypatch):
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    monkeypatch.setitem(me._checked, "ts", 0.0)                       # just started: no check has read the routers
+    joiners = lambda: [b for p, b in net.calls if p == "/v1/hosts/thread" and b["cmd"] == "joiner"]
+    v = me.pair_keep()
+    assert v["state"] == "waiting" and joiners() == [] and me.pairing_open() is False
+    me.tick()                                                         # the first check
+    assert me._checked["ts"] > 0
+    assert me.pair_keep()["state"] == "open" and len(joiners()) == 1  # the next renewal opens it
+    me.pair_stop()
+    net.otbrs[1].up = False                                           # a main router that does not answer after a check
+    me.tick()
+    with pytest.raises(me.HTTPException) as e:
+        me.pair_keep()
+    assert e.value.status_code == 503
+
+
+def test_a_closed_pairing_ends_the_auto_pairing_unless_a_node_joined(net, monkeypatch):
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    me.tick()
+    asked = []
+    monkeypatch.setattr(me, "_candidates", lambda main=None: asked.append(1) or {})
+    monkeypatch.setattr(me.time, "sleep", lambda s: me._pair.update(until=0))     # one round, then the loop runs out
+    monkeypatch.setenv("BIND_ADDRESS", "192.0.2.10")
+    me.pair_keep()
+    me.pair_stop()
+    net.auto_pair(me._pair["started"])
+    assert asked == []                                                # closed with nothing in: no request
+    with me._lock:
+        me._pair.update(node="kitchen-c6", until=me.time.time())
+    net.auto_pair(me._pair["started"])
+    assert asked == [1]                                               # a node joined before the close: it is still paired
+
+
 def _dev(ext, kind="threadDevice", omr="::", **a):
     """A /api/devices entry as the live OTBR gives it (hostname empty: the nodes registered with the other router's SRP)."""
     return {"id": ext, "type": kind, "attributes": {"extAddress": ext, "mlEidIid": "0011223344556677", "omrIpv6Address": omr, "hostname": "",

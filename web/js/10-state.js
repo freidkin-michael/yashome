@@ -24,7 +24,7 @@ function lifeOf(id){
   else if(l.shown !== real && Date.now() - l.since >= 3000) l.shown = real;
   return l.shown;
 }
-const DEVOFF_ACTS = '[data-act="toggle"], [data-act="set_bool"], [data-act="bright"], [data-act="set_enum"], [data-act="set_int"]';
+const DEVOFF_ACTS = '[data-act="toggle"], [data-act="set_bool"], [data-act="bright"], [data-act="set_enum"], [data-act="set_int"], [data-act="set_text"], [data-act="press"]';
 function hhmm(sec){ return sec ? new Date(sec * 1000).toTimeString().slice(0, 5) : ''; }
 // the word of an offline device: one its transport asked in vain (no_reply) is "not answering", not just offline
 function offlineWord(st){ return i18n(st && st.no_reply ? 'not answering since' : 'offline since'); }

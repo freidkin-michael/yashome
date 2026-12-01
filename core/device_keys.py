@@ -144,7 +144,7 @@ def device_relink(body: RelinkBody):
     return {"ok": True, "id": into, "from": stale, "migrated": touched}
 
 
-DATA_REF_KINDS = ("name-override", "channel-names", "channel-dimrange", "favorite", "room", "tab-order", "tile-size", "room-sensor")      # references that are data only: no rule, no firmware
+DATA_REF_KINDS = ("name-override", "channel-names", "channel-dimrange", "favorite", "room", "tab-order", "tile-size", "room-sensor", "tab")      # references that are data only: no rule, no firmware
 
 
 def _orphan_refs() -> dict:
@@ -189,6 +189,8 @@ def _prune_data_refs(keys) -> list:
             gone.append(("serves", k, _serves.pop(k)))
         for k in [d for d in _kinds if d in keys]:
             gone.append(("kind", k, _kinds.pop(k)))
+        for k in [d for d in _tabs if d in keys]:
+            gone.append(("tab", k, _tabs.pop(k)))
         for rid, picks in list(_room_sensors.items()):              # a room's thermometer picked by hand: the room goes back to auto
             for kind in [k for k, src in picks.items() if src.rpartition("/")[0] in keys]:
                 gone.append(("room-sensor", picks.pop(kind).rpartition("/")[0], rid))

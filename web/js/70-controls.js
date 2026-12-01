@@ -673,6 +673,8 @@ function controlsOf(d){
     set_int:  k('setting_int'),
     set_enum: k('setting_enum'),
     set_bool: k('setting_bool'),
+    set_text: k('setting_text'),
+    presses:  k('press'),
     trig_txt: k('trigger_text'),
   };
 }

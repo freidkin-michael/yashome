@@ -571,9 +571,14 @@ def _resume() -> None:
             threading.Thread(target=_finish, args=(node,), daemon=True, name=f"pair-{node}").start()
 
 
+def _descriptions():
+    """Where fwdesc keeps each node's description (plugin-data/fwgen/devices/<node>.json)."""
+    return core.plugin_data("fwgen") / "devices"
+
+
 def _description(node: str):
     try:
-        return json.loads((core.plugin_data("fwgen") / "devices" / f"{node}.json").read_text(encoding="utf-8"))
+        return json.loads((_descriptions() / f"{node}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
@@ -587,10 +592,30 @@ def _num(v, default):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else default
 
 
+RGB_MODES = {"rgb", "rgbw", "rgbww", "rgbct"}
+
+
+def _light(code: str, label: str, t: str, cmd: str, e: dict) -> list:
+    """An ESPHome light (MQTT JSON schema: one state and one command topic, {"state", "brightness" 0-255, "color" {r,g,b}}):
+    on/off, a brightness and a colour on the same zone (state_/brightness_/color_<zone>: the dashboard pairs them). A
+    description that names its colour modes drops what the light cannot do; one that names none is taken as RGB."""
+    modes = {str(m).lower() for m in e.get("color_modes") or e.get("supported_color_modes") or []}
+    out = [{"kind": "switch", "code": f"state_{code}", "label": label, "state_topic": t, "command_topic": cmd, "json_key": "state",
+            "payload_on": "ON", "payload_off": "OFF"}]
+    if modes != {"onoff"}:
+        out.append({"kind": "bright", "code": f"brightness_{code}", "label": f"{label} brightness", "min": 0, "max": 255,
+                    "state_topic": t, "command_topic": cmd, "json_key": "brightness"})
+    if not modes or modes & RGB_MODES:
+        out.append({"kind": "color", "code": f"color_{code}", "label": f"{label} colour", "state_topic": t, "command_topic": cmd,
+                    "json_key": "color"})
+    return out
+
+
 def card_from_description(node: str, rec: dict) -> dict:
     """The house's card of a device that describes itself (no discovery): its entities as channels (sensor, binary_sensor,
-    text_sensor, switch, number with a command topic: a setting; others are left for later), the topics expanded with the
-    node's prefix."""
+    text_sensor, switch, light, select, text, button, number with a command topic: a setting; others are left for later),
+    the topics expanded with the node's prefix. A command topic the description leaves out is ESPHome's: <...>/command
+    beside the state topic."""
     d = rec["description"]
     dev = d.get("device") or {}
     controls, skipped = [], []
@@ -604,7 +629,23 @@ def card_from_description(node: str, rec: dict) -> dict:
         code, label, dom = _code_of(t, node), str(e.get("name") or "")[:60] or _code_of(t, node), e.get("domain")
         adv = e.get("role") in ("rssi", "uptime", "wifi_signal", "ip_address", "ssid", "mac_address") \
             or e.get("category") in ("config", "diagnostic")              # the device's own setting or diagnostic: folded
-        if dom == "sensor":
+        own = cmd or t.rsplit("/", 1)[0] + "/command"
+        if dom == "light":
+            controls += [dict(c, advanced=True) if adv else c for c in _light(code, label, t, own, e)]
+            continue
+        if dom == "select" and isinstance(e.get("options"), list) and e["options"]:
+            c = {"kind": "setting_enum", "code": code, "label": label, "state_topic": t, "command_topic": own,
+                 "range": [str(o)[:64] for o in e["options"]][:64]}
+        elif dom == "select":                                             # no options in the description: typed by name
+            c = {"kind": "setting_text", "code": code, "label": label, "state_topic": t, "command_topic": own, "max": 64,
+                 "hint": "one of the device's options, as it names it"}
+        elif dom == "text":
+            c = {"kind": "setting_text", "code": code, "label": label, "state_topic": t, "command_topic": own,
+                 "max": int(_num(e.get("max_length"), 255))}
+        elif dom == "button":                                             # a rare act (a restart, a reset): folded, asked first
+            c = {"kind": "press", "code": code, "label": label, "command_topic": own,
+                 "payload_press": str(e.get("payload_press") or "PRESS"), "advanced": True}
+        elif dom == "sensor":
             c = {"kind": "sensor", "code": code, "label": label, "ro": True, "vtype": "num", "state_topic": t}
             if e.get("unit"):
                 c["unit"] = e["unit"]
@@ -631,6 +672,8 @@ def card_from_description(node: str, rec: dict) -> dict:
             "category": "switch" if has_switch else "sensor",
             "esphome_node": node, "model": str((dev.get("board") or {}).get("id") or dev.get("chip") or "")[:40],
             "availability_topic": f"{node}/status", "payload_online": "online", "payload_offline": "offline", "controls": controls}
+    if rec.get("hash"):
+        card["description_hash"] = str(rec["hash"])[:12]       # the build the channels come from: a new one renews them
     card["_skipped"] = skipped
     return card
 
@@ -700,6 +743,46 @@ def pair_twins(request: Request, dry: bool = False):
     return {"boards": plan, "done": not dry}
 
 
+def _renewed(have: dict, card: dict) -> dict:
+    """Pair's own card with the channels and model of a new description; its name, room, category, rules and the rest stay
+    (a pairing over Wi-Fi again drops an old Thread mark)."""
+    kept = {k: v for k, v in have.items() if not k.startswith("_") and (k != "via" or "via" in card)}
+    return {**kept, **{k: card[k] for k in ("controls", "model", "via", "description_hash") if k in card}}
+
+
+def _own_card(node: str):
+    """The card pair made for this node (bound from its description or paired), else None."""
+    have = core.DEVICES.get(node)
+    ok = bool(have) and have.get("id") == node and have.get("esphome_node") == node and have.get("made_by") == "pair"
+    return have if ok else None
+
+
+def follow_description(node: str) -> bool:
+    """fwdesc kept a description of this node (a new build, or the same one at a connect): pair's own card follows it,
+    channels and model from the description, the rest kept. Written only for a build the card was not made from
+    (description_hash); True when it was."""
+    have, rec = _own_card(node), _description(node)
+    if have is None or not isinstance(rec, dict) or not isinstance(rec.get("description"), dict):
+        return False
+    try:
+        card = card_from_description(node, rec)
+    except ValueError:
+        return False                                        # nothing the house can show: the card stays as it is
+    card.pop("_skipped")
+    if paired(node) and ((_load(PAIRINGS) or {}).get(node) or {}).get("via") == "thread":
+        card["via"] = "thread"
+    elif "via" in have:
+        card["via"] = have["via"]                            # bound, not paired: how it is connected stays as it was
+    if have.get("description_hash") == card.get("description_hash"):
+        return False                                        # made from this build already
+    new = _renewed(have, card)
+    core.mqtt_devices_upsert(new)
+    core.register_mqtt_device(new)
+    core.mqtt_resubscribe_generic()
+    core.log.info(f"[pair] card {node} follows its new description: {len(new['controls'])} channels")
+    return True
+
+
 def make_card(node: str) -> dict:
     """Make the house's card of a paired device from its description (the person confirms nothing here: it is the device's own list)."""
     rec = _description(node)
@@ -717,8 +800,7 @@ def make_card(node: str) -> dict:
     if pairing.get("via") == "thread":                       # the card says how the node is connected, even when it is offline
         card["via"] = "thread"
     if mine:                                                # its own card again (a new build, a new pairing): the channels and model
-        kept = {k: v for k, v in have.items() if not k.startswith("_") and (k != "via" or "via" in card)}   # pairing over Wi-Fi again drops an old Thread mark
-        card = {**kept, **{k: card[k] for k in ("controls", "model", "via") if k in card}}
+        card = _renewed(have, card)
     core.mqtt_devices_upsert(card)
     core.register_mqtt_device(card)
     core.mqtt_resubscribe_generic()
@@ -735,6 +817,92 @@ def pair_card(node: str, request: Request):
     except ValueError as e:
         raise HTTPException(409, str(e))
     return {"ok": True, "id": card["id"], "channels": len(card.get("controls", []))}
+
+
+CAT_RE = re.compile(r"[a-z_]{1,32}")
+
+
+def unbound() -> list:
+    """yashGen nodes on the network with no card: a kept description (fwdesc), online on <node>/status, not paired here and
+    no device of the house answers to the name. A house board on the shared broker account is one (ESPHome discovery skips
+    a node with a description, make_card wants a pairing): the Add window lists it, Bind makes its card."""
+    root = _descriptions()
+    pairs = _load(PAIRINGS) or {}
+    cand = []
+    for f in sorted(root.glob("*.json")) if root.is_dir() else []:
+        node = f.stem
+        if not NODE_RE.fullmatch(node) or node in pairs or _device_for(node):
+            continue
+        rec = _description(node)
+        if isinstance(rec, dict) and isinstance(rec.get("description"), dict):
+            cand.append((node, rec))
+    st = core.retained_values([f"{n}/status" for n, _ in cand], timeout=2.0) if cand else {}
+    out = []
+    for node, rec in cand:
+        if st.get(f"{node}/status") != "online":
+            continue
+        dev = rec["description"].get("device") or {}
+        board = dev.get("board") if isinstance(dev.get("board"), dict) else {}
+        try:
+            cat = card_from_description(node, rec)["category"]       # the tab its card would get: the window's pick and hint
+        except ValueError:
+            cat = ""
+        out.append({"node": node, "title": str(dev.get("friendly") or node)[:60], "board": str(board.get("id") or "")[:40],
+                    "chip": str(dev.get("chip") or "")[:20], "hash": rec.get("hash"), "category": cat})
+    return out
+
+
+def bind_unpaired(node: str, name: str = "", category: str = "") -> dict:
+    """The card of a node of unbound(), from its description. Made by pair under the node's name: a later pairing (a firmware
+    with the pairing component) takes this card over, its name, room and rules stay. The node keeps the shared account: a
+    house board has no pairing in its firmware, so the house cannot give it its own over the network."""
+    if not NODE_RE.fullmatch(node or ""):
+        raise HTTPException(400, "node: a small latin letter first, then letters, digits, - or _, at most 28")
+    if category and not CAT_RE.fullmatch(category):
+        raise HTTPException(400, "category: 1-32 lowercase letters or _")
+    if paired(node):
+        raise HTTPException(409, "this node is paired: its card comes from the pairing")
+    have = _device_for(node)
+    if have:
+        raise HTTPException(409, "the house has a card of this node already")
+    rec = _description(node)
+    if not isinstance(rec, dict) or not isinstance(rec.get("description"), dict):
+        raise HTTPException(404, "no description of this node: it has not described itself yet")
+    if core.retained_values([f"{node}/status"], timeout=3.0).get(f"{node}/status") != "online":
+        raise HTTPException(409, "the node is not online")
+    try:
+        card = card_from_description(node, rec)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    skipped = card.pop("_skipped")
+    if name.strip():
+        card["name"] = name.strip()[:60]
+    if category:
+        card["category"] = category
+    core.mqtt_devices_upsert(card)
+    core.register_mqtt_device(card)
+    core.mqtt_resubscribe_generic()
+    core.log.info(f"[pair] card {node} from its description (not paired, shared account): {len(card['controls'])} channels"
+                  + (f", not shown yet: {', '.join(skipped)}" if skipped else ""))
+    one_card(node)
+    return {"ok": True, "id": node, "name": card["name"], "channels": len(card["controls"]), "skipped": skipped}
+
+
+class BindBody(core.Body):
+    name: str = ""
+    category: str = ""
+
+
+@core.app.get("/api/pair/unbound")
+def pair_unbound(request: Request):
+    core.house_token_only(request)
+    return {"nodes": unbound()}
+
+
+@core.app.post("/api/pair/{node}/bind")
+def pair_bind(node: str, request: Request, body: BindBody = BindBody()):
+    core.house_token_only(request)
+    return bind_unpaired(node, body.name[:60], body.category)
 
 
 def mark_moved(node: str) -> bool:

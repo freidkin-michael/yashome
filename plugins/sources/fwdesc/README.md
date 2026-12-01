@@ -14,7 +14,10 @@ hardware description, JSON schema v1) and `<node>/fwgen/hash` on every connect. 
   holds secrets, or carries an SVG with a script or a reference. Who may call: the dashboard, or the builder with
   `FWGEN_BUILDER_TOKEN` (these two routes only).
 
-A new hash never changes the device's card by itself: `changes` lists the channels the card lacks and the ones the description lost.
+A new hash never changes a card made by hand or by HA discovery: `changes` lists the channels the card lacks and the ones the
+description lost. A card the pair plug-in made (bound from the description or paired) follows it: after every kept
+description (a new hash, or the same one at a connect) `pair.follow_description(node)` rebuilds its channels and model when
+the card was made from another build (its `description_hash`), its name, room, category and rules stay.
 
 - other plug-ins ask through `core.use("fwdesc")`: `known(node)` (a description of the node is kept: a yashGen node; the
   Thread Nodes tab) and `description_of(device)` (its node and description with every `~/` topic expanded; the radar plug-in);

@@ -57,11 +57,43 @@ def _mqtt_truthy(rawv, on_str=None) -> bool:
     return s in ("on", "true", "1", "yes", "open", "detected")
 
 
+def _json_field(ctl, txt: str):
+    """The value of a control with json_key (an ESPHome JSON light: one state topic for on/off, brightness and colour)
+    in its JSON frame; "color" {r, g, b} as "#rrggbb". None when the frame does not carry it."""
+    try:
+        d = _json_state(txt)
+    except ValueError:
+        return None
+    v = d.get(ctl["json_key"]) if isinstance(d, dict) else None
+    if ctl["json_key"] == "color":
+        try:
+            return "#%02x%02x%02x" % tuple(max(0, min(255, int(v[k]))) for k in ("r", "g", "b"))
+        except (TypeError, KeyError, ValueError):
+            return None
+    return v
+
+
+def _json_command(ctl, val, kind) -> str:
+    """The JSON command of a json_key control (ESPHome's JSON light schema): on/off as "state", a brightness or a colour
+    switches the light on with it (a brightness of 0 switches it off)."""
+    if kind == "switch":
+        return json.dumps({"state": ctl.get("payload_on", "ON") if val else ctl.get("payload_off", "OFF")})
+    if kind == "bright":
+        n = int(val)
+        return json.dumps({"state": "ON", ctl["json_key"]: n} if n > 0 else {"state": "OFF"})
+    if kind == "color":
+        h = str(val).lstrip("#")
+        return json.dumps({"state": "ON", "color": {"r": int(h[0:2], 16), "g": int(h[2:4], 16), "b": int(h[4:6], 16)}})
+    return json.dumps({ctl["json_key"]: val})
+
+
 def _mqtt_coerce(ctl, rawv):
     """Normalise a raw MQTT value to the type the UI/binding engine expects for
     this control kind: switch/bool -> bool, bright -> int, numeric -> float.
     NaN/inf become None: they are not JSON and would break every /ws frame."""
     kind = ctl.get("kind")
+    if kind in ("setting_enum", "setting_text", "color"):       # an option, a text, "#rrggbb": never a number
+        return None if rawv is None else str(rawv)
     if kind == "switch" or ctl.get("vtype") == "bool":
         return _mqtt_truthy(rawv, ctl.get("payload_on"))
     if kind == "bright":
@@ -99,7 +131,10 @@ def _handle_mqtt_state(dev_id, role, code, payload, retain=False):
         return
     txt = payload.decode("utf-8", "replace")
     if role == "ctl":
-        rawd = {code: txt.strip()}
+        jc = next((c for c in cfg["controls"] if c["code"] == code and c.get("json_key")), None)
+        rawd = {code: txt.strip()} if jc is None else {code: _json_field(jc, txt)}
+        if rawd[code] is None:
+            return
     else:                                    # device-level JSON {code: value}
         try:
             d = _json_state(txt)
@@ -178,9 +213,14 @@ def _mqtt_generic_publish_set(cfg, code, val, kind):
         scalar = ctl.get("payload_on", "ON") if val else ctl.get("payload_off", "OFF")
     elif kind == "bright":
         scalar = str(int(val))
+    elif kind == "press":
+        scalar = ctl.get("payload_press", "PRESS")
     else:
         scalar = val if isinstance(val, str) else str(val)
     ctopic = ctl.get("command_topic")
+    if ctopic and ctl.get("json_key"):
+        _mqtt_pub(cli, ctopic, _json_command(ctl, val, kind))
+        return
     if ctopic:
         _mqtt_pub(cli, ctopic, str(scalar))
         return

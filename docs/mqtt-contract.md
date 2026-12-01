@@ -99,12 +99,17 @@ warning in the log), `controls`.
 
 Control fields: `kind` (`switch`; `bright`; `color`: `#rrggbb`, sent as 0-255 to its `channels`
 {r, g, b} topics, never reported back (generic MQTT devices; a plug-in's colour channel is its own); `sensor`, `sensor_text`: read only; `trigger`, `trigger_text`:
-an event (a press, a text), read only; `setting_bool`, `setting_int`, `setting_enum`: a device
-setting shown in its window), `code`,
+an event (a press, a text), read only; `setting_bool`, `setting_int`, `setting_enum`, `setting_text` (a text field; the text
+is the command): a device setting shown in its window; `press`: a button, sends `payload_press` (default `PRESS`) to its
+`command_topic` after a question in the window, keeps no value), `code`,
 `label`, `state_topic`, `command_topic`, `payload_on`, `payload_off`, `unit`, `ro`,
 `vtype` (`bool` | `num` | `text`), `min` / `max` for `bright`, `text_on` / `text_off` for a
 switch whose state is shown as words, `labels` for `setting_enum`; `on_card: true` puts a
 `setting_enum` on the card as a toggle + picker, where "off" sends `off_option` (default `Static`).
+`json_key` (an ESPHome JSON light: on/off, brightness and colour on one state and one command topic): the
+value is that key of the JSON state frame (`color` {r, g, b} read as `#rrggbb`), the command is JSON - a switch
+`{"state": "ON"|"OFF"}`, a brightness `{"state": "ON", "brightness": n}` (0: `{"state": "OFF"}`), a colour
+`{"state": "ON", "color": {"r", "g", "b"}}`; a frame without the key changes nothing.
 `confirm: true` (a lock): after a command the channel keeps its reported value until the device
 reports the new one; like any device it is refused (409) while offline, never while it only waits.
 A brightness channel and the switch it dims are confirm channels by themselves (`<x>_bright` dims

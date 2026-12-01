@@ -360,7 +360,7 @@ _TRANSPORT_OWNER: dict = {}    # transport -> the plug-in that registered it (it
 _CORE_TRANSPORTS = {"mqtt"}
 _CORE_NAMESPACES = {"home", "homeassistant"}
 _CORE_KINDS = {"switch", "bright", "color", "sensor", "sensor_text", "trigger", "trigger_text",
-               "setting_bool", "setting_enum", "setting_int"}
+               "setting_bool", "setting_enum", "setting_int", "setting_text", "press"}
 _CORE_DEVICE_KEYS = {"id", "name", "category", "transport", "controls", "room", "ieee", "model", "vendor", "description",
                      "esphome", "unsupported"}
 

@@ -285,6 +285,27 @@ def _migrate_kinds(v, old, new, lost):
 _store("kinds", "_kinds", {}, clean=_clean_kinds, migrate=_migrate_kinds, refs=lambda v: [("kind", d, k) for d, k in v.items()])
 
 
+# The dashboard tab its owner picked for a device (the Add window): {device: category}; none = its own category.
+TAB_RE = re.compile(r"[a-z_]{1,32}")
+_tabs: dict = {}
+
+
+def _clean_tabs(raw) -> dict:
+    return {d: t for d, t in raw.items() if isinstance(d, str) and isinstance(t, str) and TAB_RE.fullmatch(t)} if isinstance(raw, dict) else {}
+
+
+def _migrate_tabs(v, old, new, lost):
+    if old not in v:
+        return {"tabs": 0}
+    t = v.pop(old)
+    if not lost:
+        v.setdefault(new, t)
+    return {"tabs": 1}
+
+
+_store("tabs", "_tabs", {}, clean=_clean_tabs, migrate=_migrate_tabs, refs=lambda v: [("tab", d, t) for d, t in v.items()])
+
+
 _store("room_sensors", "_room_sensors", {}, migrate=_migrate_room_sensors,
        refs=lambda v: [("room-sensor", src.rpartition("/")[0], rid) for rid, picks in v.items() for src in picks.values()])
 

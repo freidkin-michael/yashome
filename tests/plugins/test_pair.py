@@ -466,3 +466,221 @@ def test_the_twins_already_in_the_house_merge_into_the_card_paired_last(monkeypa
     assert r.json() == {"boards": {"3f2a1c": {"into": "air-3f2a1c", "from": ["thread-kitchen-3f2a1c"]}}, "done": False} and not gone
     assert t.post("/api/pair/twins", headers=h).json()["done"] and gone == ["thread-kitchen-3f2a1c"] and me.twins() == {}
     core.DEVICES.pop("air-3f2a1c", None)
+
+
+HOUSE_BOARD = {"device": {"name": "clock", "friendly": "Matrix clock", "chip": "esp32-c3", "board": {"id": "house-node-clock", "kind": "house"}},
+               "entities": [{"domain": "sensor", "name": "Uptime", "role": "uptime", "unit": "s", "state_topic": "clock/sensor/uptime/state"},
+                            {"domain": "switch", "name": "Power", "state_topic": "clock/switch/power/state"},
+                            {"domain": "light", "name": "Matrix", "state_topic": "clock/light/matrix/state"}]}
+
+
+@pytest.fixture
+def kept(pr, monkeypatch, tmp_path):
+    """Descriptions kept by fwdesc for: clock (online, no card), off-node (offline), card-node (has a card), paired-node
+    (paired here), Bad_Name (not a node name); the broker's retained status per node; the cards made recorded."""
+    d = tmp_path / "devices"
+    d.mkdir()
+    for n in ("clock", "off-node", "card-node", "paired-node", "Bad_Name"):
+        (d / f"{n}.json").write_text(json.dumps({"node": n, "hash": "f44be9f26d3e", "description": HOUSE_BOARD}))
+    (d / "broken.json").write_text("{not json")
+    monkeypatch.setattr(me, "_descriptions", lambda: d)
+    online = {"clock/status": "online", "off-node/status": "offline", "card-node/status": "online", "paired-node/status": "online",
+              "broken/status": "online"}
+    asked = []
+    monkeypatch.setattr(core, "_retained_values", lambda topics, timeout=3.0: asked.append(list(topics)) or {t: online[t] for t in topics if t in online})
+    monkeypatch.setitem(core.DEVICES, "card-node", {"id": "card-node", "transport": "mqtt", "esphome_node": "card-node", "controls": []})
+    me.prepare("paired-node")
+    made = []
+    monkeypatch.setattr(core, "_mqtt_devices_upsert", lambda e: made.append(dict(e)))
+    monkeypatch.setattr(core, "_register_mqtt_device", lambda e: core.DEVICES.__setitem__(e["id"], e))
+    monkeypatch.setattr(core, "_mqtt_resubscribe_generic", lambda *a, **k: None)
+    yield {"online": online, "made": made, "asked": asked}
+    core.DEVICES.pop("clock", None)
+
+
+def test_a_yashgen_node_online_with_no_card_and_not_paired_is_listed(kept):
+    nodes = me.unbound()
+    assert nodes == [{"node": "clock", "title": "Matrix clock", "board": "house-node-clock", "chip": "esp32-c3", "hash": "f44be9f26d3e",
+                      "category": "switch"}]
+    assert kept["asked"] == [["clock/status", "off-node/status"]]           # one broker read for all, only the candidates
+    kept["online"]["off-node/status"] = "online"
+    assert [n["node"] for n in me.unbound()] == ["clock", "off-node"]
+
+
+def test_bind_makes_its_card_from_the_description_and_a_later_pairing_takes_it_over(kept, monkeypatch):
+    r = me.bind_unpaired("clock", "Kitchen clock")
+    assert r == {"ok": True, "id": "clock", "name": "Kitchen clock", "channels": 5, "skipped": []}
+    card = kept["made"][0]
+    assert card["made_by"] == "pair" and card["esphome_node"] == "clock" and card["category"] == "switch"
+    assert card["availability_topic"] == "clock/status" and "_skipped" not in card
+    assert [n["node"] for n in me.unbound()] == []                          # it has its card now
+    with pytest.raises(HTTPException) as e:
+        me.bind_unpaired("clock")
+    assert e.value.status_code == 409                                       # one physical thing, one card
+    assert me._taken("clock") == ""                                         # a pairing later may take the name and the card
+    me.prepare("clock")
+    monkeypatch.setattr(me, "_description", lambda node: {"description": HOUSE_BOARD})
+    again = me.make_card("clock")
+    assert again["name"] == "Kitchen clock" and len(kept["made"]) == 2      # its own card, the person's name kept
+
+
+@pytest.mark.parametrize("node,status", [("off-node", 409), ("card-node", 409), ("paired-node", 409), ("nobody", 404),
+                                         ("Bad_Name", 400), ("../x", 400)])
+def test_bind_refuses_an_offline_paired_carded_unknown_or_bad_node(kept, node, status):
+    with pytest.raises(HTTPException) as e:
+        me.bind_unpaired(node)
+    assert e.value.status_code == status and kept["made"] == []
+
+
+def test_bind_takes_a_tab_and_refuses_a_bad_one_and_the_routes_need_the_house_token(kept):
+    from fastapi.testclient import TestClient
+    import os
+    c = TestClient(core.app)
+    house = {"Authorization": "Bearer " + os.environ["DASHBOARD_TOKEN"]}
+    assert c.get("/api/pair/unbound").status_code in (401, 403)
+    assert c.post("/api/pair/clock/bind", json={}).status_code in (401, 403)
+    assert [n["node"] for n in c.get("/api/pair/unbound", headers=house).json()["nodes"]] == ["clock"]
+    assert c.post("/api/pair/clock/bind", headers=house, json={"category": "Bad Tab"}).status_code == 400
+    r = c.post("/api/pair/clock/bind", headers=house, json={"name": "", "category": "sensor"})
+    assert r.status_code == 200 and r.json()["name"] == "Matrix clock" and kept["made"][0]["category"] == "sensor"
+
+
+
+CLOCK = json.loads((__import__("pathlib").Path(__file__).parent / "descriptions" / "house_board_clock.json").read_text())
+
+
+def test_the_clock_fixture_holds_no_secret_and_is_a_valid_description():
+    fw = sys.modules["yashome_plugins.fwdesc"]
+    assert fw.secret_in(CLOCK["description"]) == ""
+    fw.check(CLOCK["description"], "demo-clock")
+
+
+def test_a_house_board_clock_gets_every_zone_with_colour_and_brightness_its_mode_text_and_a_folded_button():
+    card = me.card_from_description("demo-clock", CLOCK)
+    by = {c["code"]: c for c in card["controls"]}
+    assert [(c["kind"], c["code"]) for c in card["controls"]] == [
+        ("sensor", "uptime"), ("sensor", "wifi_signal"), ("sensor", "heap_free"), ("sensor_text", "reset_reason"),
+        ("switch", "state_demo_clock"), ("bright", "brightness_demo_clock"), ("color", "color_demo_clock"),
+        ("switch", "state_matrix_glow"), ("bright", "brightness_matrix_glow"), ("color", "color_matrix_glow"),
+        ("switch", "state_matrix_1_32x8"), ("bright", "brightness_matrix_1_32x8"), ("color", "color_matrix_1_32x8"),
+        ("setting_text", "matrix_mode"), ("press", "demo_clock_factory_reset"), ("setting_text", "matrix_text")]
+    assert card["_skipped"] == [] and card["category"] == "switch"
+    z = [by[f"{k}_demo_clock"] for k in ("state", "brightness", "color")]
+    assert {c["state_topic"] for c in z} == {"demo-clock/light/demo_clock/state"}
+    assert {c["command_topic"] for c in z} == {"demo-clock/light/demo_clock/command"}        # ESPHome's, beside the state topic
+    assert [c["json_key"] for c in z] == ["state", "brightness", "color"] and (z[1]["min"], z[1]["max"]) == (0, 255)
+    assert by["matrix_mode"]["command_topic"] == "demo-clock/select/matrix_mode/command" and by["matrix_mode"]["hint"]   # no options known
+    assert by["matrix_text"]["command_topic"] == "demo-clock/text/matrix_text/command"
+    btn = by["demo_clock_factory_reset"]
+    assert btn["payload_press"] == "PRESS" and btn["advanced"] is True and "state_topic" not in btn
+    assert by["wifi_signal"]["advanced"] is True and by["uptime"]["advanced"] is True
+
+
+def test_a_select_with_options_is_an_enum_and_colour_modes_limit_a_light():
+    desc = {"device": {"name": "lamp"}, "entities": [
+        {"domain": "select", "name": "Mode", "state_topic": "~/select/mode/state", "options": ["Clock", "Glow"]},
+        {"domain": "light", "name": "White", "state_topic": "~/light/white/state", "color_modes": ["brightness"]},
+        {"domain": "light", "name": "Relay", "state_topic": "~/light/relay/state", "color_modes": ["onoff"]},
+        {"domain": "light", "name": "Strip", "state_topic": "~/light/strip/state", "command_topic": "~/light/strip/set",
+         "supported_color_modes": ["rgbw"]},
+        {"domain": "text", "name": "Note", "state_topic": "~/text/note/state", "max_length": 32}]}
+    by = {c["code"]: c for c in me.card_from_description("lamp-0a0b0c", {"description": desc})["controls"]}
+    assert by["mode"]["kind"] == "setting_enum" and by["mode"]["range"] == ["Clock", "Glow"]
+    assert "brightness_white" in by and "color_white" not in by                    # brightness only
+    assert "state_relay" in by and "brightness_relay" not in by and "color_relay" not in by
+    assert by["color_strip"]["command_topic"] == "lamp-0a0b0c/light/strip/set"     # its own command topic wins
+    assert by["note"]["kind"] == "setting_text" and by["note"]["max"] == 32
+
+
+class _Cli:
+    def is_connected(self):
+        return True
+
+    def publish(self, *a, **k):
+        return type("R", (), {"rc": 0})()
+
+
+@pytest.fixture
+def clock_card(pr):
+    card = me.card_from_description("demo-clock", CLOCK)
+    card.pop("_skipped")
+    core._register_mqtt_device(card)
+    yield card
+    core.DEVICES.pop("demo-clock", None)
+
+
+def test_the_clock_card_drives_the_light_by_json_reads_its_state_and_sends_text_and_press(clock_card, monkeypatch):
+    from fastapi.testclient import TestClient
+    import os
+    pub = []
+    monkeypatch.setattr(core, "_mqtt_client", _Cli())
+    monkeypatch.setattr(core, "_mqtt_pub", lambda cli, topic, payload=None, retain=False: pub.append((topic, payload)))
+    core._handle_mqtt_state("demo-clock", "avail", None, b"online")
+    frame = json.dumps({"state": "ON", "color_mode": "rgb", "brightness": 128, "color": {"r": 255, "g": 16, "b": 0}}).encode()
+    core._handle_mqtt_state("demo-clock", "ctl", "state_demo_clock", frame)
+    core._handle_mqtt_state("demo-clock", "ctl", "brightness_demo_clock", frame)
+    core._handle_mqtt_state("demo-clock", "ctl", "color_demo_clock", frame)
+    core._handle_mqtt_state("demo-clock", "ctl", "matrix_text", b"1234")
+    v = core.get_status("demo-clock")["values"]
+    assert v["state_demo_clock"] is True and v["brightness_demo_clock"] == 128 and v["color_demo_clock"] == "#ff1000"
+    assert v["matrix_text"] == "1234"                                               # a text stays a text
+    core._handle_mqtt_state("demo-clock", "ctl", "color_demo_clock", b"not json")   # a broken frame changes nothing
+    assert core.get_status("demo-clock")["values"]["color_demo_clock"] == "#ff1000"
+    c = TestClient(core.app)
+    h = {"Authorization": "Bearer " + os.environ["DASHBOARD_TOKEN"]}
+    cmd = "demo-clock/light/demo_clock/command"
+    ctl = lambda code, value: c.post("/api/devices/demo-clock/control", headers=h, json={"code": code, "value": value})
+    assert ctl("state_demo_clock", False).status_code == 200
+    assert ctl("brightness_demo_clock", 50).status_code == 200
+    assert ctl("brightness_demo_clock", 0).status_code == 200
+    assert ctl("color_demo_clock", "#00ff80").status_code == 200
+    assert ctl("matrix_mode", "Glow").status_code == 200
+    assert ctl("matrix_text", "Hello").status_code == 200
+    r = ctl("demo_clock_factory_reset", "press")
+    assert r.status_code == 200 and r.json()["pressed"] is True
+    sent = [(t, json.loads(p) if t == cmd else p) for t, p in pub]
+    assert sent == [(cmd, {"state": "OFF"}), (cmd, {"state": "ON", "brightness": 127}), (cmd, {"state": "OFF"}),
+                    (cmd, {"state": "ON", "color": {"r": 0, "g": 255, "b": 128}}),
+                    ("demo-clock/select/matrix_mode/command", "Glow"), ("demo-clock/text/matrix_text/command", "Hello"),
+                    ("demo-clock/button/demo_clock_factory_reset/command", "PRESS")]
+    assert "demo_clock_factory_reset" not in core.get_status("demo-clock")["values"]   # a press keeps no value
+
+
+def test_a_bound_card_follows_its_nodes_new_description_and_keeps_name_room_and_tab(kept, monkeypatch):
+    me.bind_unpaired("clock", "Kitchen clock", "sensor")
+    first = kept["made"][-1]
+    assert first["description_hash"] == "f44be9f26d3e"
+    assert me.follow_description("clock") is False                     # the same build: nothing written
+    new = json.loads(json.dumps(HOUSE_BOARD))
+    new["entities"] += [{"domain": "select", "name": "Mode", "state_topic": "clock/select/mode/state",
+                         "command_topic": "clock/select/mode/command", "options": ["Clock", "Glow"]},
+                        {"domain": "button", "name": "Reset", "state_topic": "clock/button/clock-reset/state",
+                         "command_topic": "clock/button/clock-reset/command"}]
+    (me._descriptions() / "clock.json").write_text(json.dumps({"node": "clock", "hash": "721a90cfcb25", "description": new}))
+    core.DEVICES["clock"]["room_note"] = "kept"                         # anything of the card beside the channels stays
+    assert me.follow_description("clock") is True
+    card = kept["made"][-1]
+    by = {c["code"]: c for c in card["controls"]}
+    assert card["name"] == "Kitchen clock" and card["category"] == "sensor" and card["room_note"] == "kept"
+    assert card["description_hash"] == "721a90cfcb25" and by["mode"]["kind"] == "setting_enum" and by["mode"]["range"] == ["Clock", "Glow"]
+    assert by["clock_reset"]["command_topic"] == "clock/button/clock-reset/command"
+    assert me.follow_description("clock") is False
+
+
+def test_only_pairs_own_card_follows(kept, monkeypatch):
+    monkeypatch.setitem(core.DEVICES, "card-node", {"id": "card-node", "transport": "mqtt", "esphome_node": "card-node", "controls": []})
+    assert me.follow_description("card-node") is False                 # a card made by hand or by discovery is never touched
+    assert me.follow_description("nobody") is False and kept["made"] == []
+
+
+def test_fwdesc_has_pairs_card_follow_every_kept_description(monkeypatch):
+    fw = sys.modules["yashome_plugins.fwdesc"]
+    asked = []
+    monkeypatch.setattr(me, "follow_description", lambda node: asked.append(node) or True)
+    monkeypatch.setattr(fw, "_load", lambda kind, name: {"hash": "721a90cfcb25"} if kind == "devices" else None)
+    monkeypatch.setattr(fw, "_save", lambda kind, name, obj: None)
+    fw.process("clock", HOUSE_BOARD, "721a90cfcb25")                   # the same build again (a connect after a restart)
+    fw.process("clock", HOUSE_BOARD, "0123456789ab")                   # a new build
+    assert asked == ["clock", "clock"]
+    monkeypatch.setattr(me, "follow_description", lambda node: (_ for _ in ()).throw(RuntimeError("boom")))
+    fw.process("clock", HOUSE_BOARD, "0123456789ab")                   # a card that fails never stops the description

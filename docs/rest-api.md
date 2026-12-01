@@ -25,6 +25,7 @@ POST   /api/devices/{id}/control                {code, value} -> {ok, code, valu
 POST   /api/devices/{id}/rename                 {name}: the display name only
 PUT    /api/devices/{id}/serves                 {room}: the room it serves (voice, the room tabs, family rights); "" = the room it stands in
 PUT    /api/devices/{id}/kind                   {kind}: the kind the owner gives it (the Kind field of its window; 400 for an unknown one); "" = worked out from its channels
+PUT    /api/devices/{id}/tab                    {tab}: the dashboard tab the owner picks (the Add window): the device list gives it as the category; "" = its own category
 POST   /api/devices/{id}/channel/{code}/rename  {name}: the channel label
 POST   /api/devices/{id}/channel/{code}/dimrange {floor, ceil} -> {ok, code, floor, ceil}: the window of a
                                                 brightness channel
