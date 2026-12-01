@@ -640,7 +640,7 @@ function attachDimmerDot(dot, d, b, toggleFn, longpressFn){
 
 // Gang suffix of a control code: 'state_l2' -> 'l2', 'brightness' -> ''.
 function chanOf(code){
-  for(const base of ['state','brightness'])
+  for(const base of ['state','brightness','color'])
     if(String(code||'').startsWith(base))
       return String(code).slice(base.length).replace(/^_/,'');
   return '';
@@ -661,6 +661,7 @@ function ctlForCode(d, code, kind){
   return (list.length === 1 && sw.length === 1) ? list[0] : null;
 }
 function brightForCode(d, code){ return ctlForCode(d, code, 'bright'); }
+function colorForCode(d, code){ return ctlForCode(d, code, 'color'); }      // a light zone's colour: color_<zone> with state_<zone>
 
 function controlsOf(d){
   const k = type => d.controls.filter(c=>c.kind===type);

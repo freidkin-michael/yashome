@@ -129,6 +129,8 @@ const HELP = [
    text: 'A text of the device (or its option by name): it is sent when you press Enter or leave the field.'},
   {id: 'device.press', screen: 'device', sel: '#md [data-act="press"]', title: 'Press',
    text: 'A button of the device: it is pressed after you confirm. Nothing is kept.'},
+  {id: 'device.color', screen: 'device', sel: '#md [data-act="color"]', title: 'Colour',
+   text: 'The colour of this light zone; it is sent when you pick it.'},
   {id: 'device.dimwin', screen: 'device', sel: '#md .dimwin:not([hidden])', title: 'Limits',
    text: 'The lowest and highest level the slider and the card use. 0 and 100: no limits.'},
   {id: 'device.readings', screen: 'device', sel: '#md h3[data-h="readings"]', title: 'Readings',

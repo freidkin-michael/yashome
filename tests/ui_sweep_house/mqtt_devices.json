@@ -202,5 +202,169 @@
   "payload_online": "online",
   "payload_offline": "offline",
   "controls": []
+ },
+ {
+  "id": "sweep_clock2",
+  "name": "Sweep Clock2",
+  "category": "switch",
+  "transport": "mqtt",
+  "esphome_node": "sweep_clock2",
+  "availability_topic": "sweep_clock2/status",
+  "payload_online": "online",
+  "payload_offline": "offline",
+  "controls": [
+   {
+    "kind": "switch",
+    "code": "state_clock",
+    "label": "Clock",
+    "state_topic": "sweep_clock2/light/clock/state",
+    "command_topic": "sweep_clock2/light/clock/command",
+    "json_key": "state",
+    "payload_on": "ON",
+    "payload_off": "OFF"
+   },
+   {
+    "kind": "bright",
+    "code": "brightness_clock",
+    "label": "Clock brightness",
+    "min": 0,
+    "max": 255,
+    "state_topic": "sweep_clock2/light/clock/state",
+    "command_topic": "sweep_clock2/light/clock/command",
+    "json_key": "brightness"
+   },
+   {
+    "kind": "color",
+    "code": "color_clock",
+    "label": "Clock colour",
+    "state_topic": "sweep_clock2/light/clock/state",
+    "command_topic": "sweep_clock2/light/clock/command",
+    "json_key": "color"
+   },
+   {
+    "kind": "switch",
+    "code": "state_background",
+    "label": "Background",
+    "state_topic": "sweep_clock2/light/background/state",
+    "command_topic": "sweep_clock2/light/background/command",
+    "json_key": "state",
+    "payload_on": "ON",
+    "payload_off": "OFF"
+   },
+   {
+    "kind": "bright",
+    "code": "brightness_background",
+    "label": "Background brightness",
+    "min": 0,
+    "max": 255,
+    "state_topic": "sweep_clock2/light/background/state",
+    "command_topic": "sweep_clock2/light/background/command",
+    "json_key": "brightness"
+   },
+   {
+    "kind": "color",
+    "code": "color_background",
+    "label": "Background colour",
+    "state_topic": "sweep_clock2/light/background/state",
+    "command_topic": "sweep_clock2/light/background/command",
+    "json_key": "color"
+   }
+  ]
+ },
+ {
+  "id": "sweep_clock3",
+  "name": "Sweep Clock3",
+  "category": "switch",
+  "transport": "mqtt",
+  "esphome_node": "sweep_clock3",
+  "availability_topic": "sweep_clock3/status",
+  "payload_online": "online",
+  "payload_offline": "offline",
+  "controls": [
+   {
+    "kind": "switch",
+    "code": "state_clock",
+    "label": "Clock",
+    "state_topic": "sweep_clock3/light/clock/state",
+    "command_topic": "sweep_clock3/light/clock/command",
+    "json_key": "state",
+    "payload_on": "ON",
+    "payload_off": "OFF"
+   },
+   {
+    "kind": "bright",
+    "code": "brightness_clock",
+    "label": "Clock brightness",
+    "min": 0,
+    "max": 255,
+    "state_topic": "sweep_clock3/light/clock/state",
+    "command_topic": "sweep_clock3/light/clock/command",
+    "json_key": "brightness"
+   },
+   {
+    "kind": "color",
+    "code": "color_clock",
+    "label": "Clock colour",
+    "state_topic": "sweep_clock3/light/clock/state",
+    "command_topic": "sweep_clock3/light/clock/command",
+    "json_key": "color"
+   },
+   {
+    "kind": "switch",
+    "code": "state_glow",
+    "label": "Glow",
+    "state_topic": "sweep_clock3/light/glow/state",
+    "command_topic": "sweep_clock3/light/glow/command",
+    "json_key": "state",
+    "payload_on": "ON",
+    "payload_off": "OFF"
+   },
+   {
+    "kind": "bright",
+    "code": "brightness_glow",
+    "label": "Glow brightness",
+    "min": 0,
+    "max": 255,
+    "state_topic": "sweep_clock3/light/glow/state",
+    "command_topic": "sweep_clock3/light/glow/command",
+    "json_key": "brightness"
+   },
+   {
+    "kind": "color",
+    "code": "color_glow",
+    "label": "Glow colour",
+    "state_topic": "sweep_clock3/light/glow/state",
+    "command_topic": "sweep_clock3/light/glow/command",
+    "json_key": "color"
+   },
+   {
+    "kind": "switch",
+    "code": "state_matrix_1_32x8",
+    "label": "Matrix 1 32X8",
+    "state_topic": "sweep_clock3/light/matrix_1_32x8/state",
+    "command_topic": "sweep_clock3/light/matrix_1_32x8/command",
+    "json_key": "state",
+    "payload_on": "ON",
+    "payload_off": "OFF"
+   },
+   {
+    "kind": "bright",
+    "code": "brightness_matrix_1_32x8",
+    "label": "Matrix 1 32X8 brightness",
+    "min": 0,
+    "max": 255,
+    "state_topic": "sweep_clock3/light/matrix_1_32x8/state",
+    "command_topic": "sweep_clock3/light/matrix_1_32x8/command",
+    "json_key": "brightness"
+   },
+   {
+    "kind": "color",
+    "code": "color_matrix_1_32x8",
+    "label": "Matrix 1 32X8 colour",
+    "state_topic": "sweep_clock3/light/matrix_1_32x8/state",
+    "command_topic": "sweep_clock3/light/matrix_1_32x8/command",
+    "json_key": "color"
+   }
+  ]
  }
 ]

@@ -113,7 +113,8 @@ value is that key of the JSON state frame (`color` {r, g, b} read as `#rrggbb`),
 `confirm: true` (a lock): after a command the channel keeps its reported value until the device
 reports the new one; like any device it is refused (409) while offline, never while it only waits.
 A brightness channel and the switch it dims are confirm channels by themselves (`<x>_bright` dims
-`<x>`, `brightness[_g]` dims `state[_g]`, and a device with one switch and one brightness pairs
+`<x>`, `brightness[_g]` dims `state[_g]` (and `color[_g]` is that zone's colour: the card and the window show a light
+zone's switch, brightness and colour together, for any number of zones), and a device with one switch and one brightness pairs
 them) when the device reports them: a state topic on the channel or on the device, or a plug-in's
 transport; `confirm: false` in the entry keeps one showing the value sent (a channel never
 reported). A toggle or a step (`up` / `down`, a rule's brightness step) right after a command builds

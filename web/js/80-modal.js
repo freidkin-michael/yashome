@@ -160,6 +160,15 @@ function buildModal(){
   const chanPairs = C.switches.map(s => ({s, b: brightForCode(d, s.code)}));
   const pairedBr = new Set(chanPairs.filter(p=>p.b).map(p=>p.b.code));
   const loneBrights = C.brights.filter(b => !pairedBr.has(b.code));
+  // a light zone's colour sits in its zone's group (color_<zone> with state_<zone>); one no switch takes has a group of its own
+  const pairedCol = new Set(chanPairs.map(p => colorForCode(d, p.s.code)).filter(Boolean).map(c => c.code));
+  const loneColors = C.colors.filter(c => !pairedCol.has(c.code));
+  const colourRow = c => c ? `
+        <div class="row">
+          <span class="rlabel" style="opacity:.7">${escapeHtml(i18n('Colour'))}</span>
+          <input type="color" id="m_col_${escapeHtml(c.code)}" data-code="${escapeHtml(c.code)}" data-act="color"
+                 value="${escapeHtml(((STATE[d.id] || {}).values || {})[c.code] || c.default || '#00b0ff')}" style="width:56px;height:30px;padding:0;border:0;background:none;cursor:pointer">
+        </div>` : '';
   const rename = s => C.switches.length>1
     ? ' ' + iconBtn('pen', i18n('Rename channel'), {'data-ren-chan': s.code}) : '';
   // a service switch (engineering mode, Bluetooth): the plain toggle with its label, no power sign
@@ -195,12 +204,13 @@ function buildModal(){
             <span class="unit">${i18n('sec')} - ${i18n('0 = never')}</span>
           </div>
         </div>` : '';
-    return `<div class="chgroup">${head}${auto}${bright}</div>`;
+    return `<div class="chgroup">${head}${auto}${bright}${colourRow(s ? colorForCode(d, s.code) : null)}</div>`;
   };
-  const sectSwitches = (chanPairs.length || loneBrights.length) ? `
+  const sectSwitches = (chanPairs.length || loneBrights.length || loneColors.length) ? `
     <section><h3>${i18n('Controls')}</h3>${
       chanPairs.map((p, i) => chanGroup(p.s, p.b, i)).join('') +
-      loneBrights.map(b => chanGroup(null, b)).join('')
+      loneBrights.map(b => chanGroup(null, b)).join('') +
+      loneColors.map(c => `<div class="chgroup"><div class="row"><span class="rlabel">${escapeHtml(c.label || i18n('Colour'))}</span></div>${colourRow(c)}</div>`).join('')
     }</section>` : '';
   const sectBright = '';   // brightness now lives inside each channel group above
 
@@ -352,6 +362,9 @@ function buildModal(){
         if(hi) hi.value = r.ceil;
       }catch(err){ inp.style.borderColor = 'var(--bad)'; }
     };
+  });
+  md.querySelectorAll('[data-act="color"]').forEach(inp=>{          // a zone's colour: sent when picked
+    inp.onchange = ()=> sendControl(d.id, inp.dataset.code, inp.value);
   });
   md.querySelectorAll('[data-act="set_enum"]').forEach(btn=>{
     btn.onclick = ()=>{
@@ -621,6 +634,10 @@ function updateModal(){
         cell.textContent = ctl.kind === 'trigger_text' ? (val==null ? '\u2014' : String(val)) : ctl.code === 'uptime' && val != null ? fmtUptime(val) : fmtReading(val, d.id, ctl.code);
         cell.classList.toggle('blob', typeof val==='string' && val.length > 24 && !/\s/.test(val));   // raw data, not a sentence
       }
+    }
+    if(ctl.kind==='color'){
+      const inp = document.getElementById('m_col_' + ctl.code);
+      if(inp && document.activeElement !== inp && /^#[0-9a-f]{6}$/i.test(String(val || ''))) inp.value = val;
     }
     if(ctl.kind==='setting_enum'){
       const buttons = md.querySelectorAll(`[data-code="${CSS.escape(ctl.code)}"][data-act="set_enum"]`);

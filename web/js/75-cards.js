@@ -88,7 +88,10 @@ function card(d){
   if(row.childElementCount) c.append(row);   // a reading-only card has no dot row
 
   // sliders only for brightness controls not bound to a dimmer dot
-  for(const cc of C.colors){ c.append(colorRow(d, cc)); }
+  // a light zone's colour goes under its own pill (below); the rest here
+  const zoneCol = new Map(grouped ? dimPairs.map(p => [p.s.code, colorForCode(d, p.s.code)]).filter(x => x[1]) : []);
+  const pairedCol = new Set([...zoneCol.values()].map(x => x.code));
+  for(const cc of C.colors){ if(!pairedCol.has(cc.code)) c.append(colorRow(d, cc)); }
   for(const s of C.switches.filter(x=>x.card_toggle)){
     const trow=el('div','brightrow'); trow.onclick=ev=>ev.stopPropagation();
     const lbl=el('span','brlbl'); lbl.style.cssText='font-size:12px;opacity:.75;flex:1'; lbl.textContent=s.label||s.code;
@@ -99,7 +102,9 @@ function card(d){
     trow.append(lbl,stw,tg); c.append(trow);
   }
   for(const p of dimPairs){                  // one row per gang: dot, bar, %
-    if(grouped) c.append(dimGroupRow(d, p.s, p.b));
+    if(!grouped) continue;
+    c.append(dimGroupRow(d, p.s, p.b));
+    if(zoneCol.has(p.s.code)) c.append(colorRow(d, zoneCol.get(p.s.code)));
   }
   for(const b of C.brights){
     if(b===dimB || pairedBr.has(b.code)) continue;
