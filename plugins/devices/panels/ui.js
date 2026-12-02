@@ -13,7 +13,10 @@
   let panels = [], rooms = [], hwLabels = {}, hwFirmware = new Set(), hwChip = {}, hwKind = {}, tabBox = null, published = null;
   const load = async () => {
     try { panels = await Home.api('/api/panels') || []; } catch(e){ panels = []; }
-    try { published = await Home.api('/plugins/panels/app'); } catch(e){ published = null; }   // the launcher the tablets update to
+    // the launcher the tablets update to; a restricted server (the demo) that refuses the route is not asked
+    const appOpen = !window.RESTRICTED || !Array.isArray(window.RESTRICTED_ROUTES) || window.RESTRICTED_ROUTES.includes('GET /plugins/panels/app');
+    published = null;
+    if (appOpen) try { published = await Home.api('/plugins/panels/app'); } catch(e){ published = null; }
     try { rooms = await Home.api('/api/rooms') || []; } catch(e){ rooms = []; }
     try {
       const hw = await Home.api('/api/panels/hw') || [];

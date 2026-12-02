@@ -41,13 +41,11 @@ class Server(unittest.TestCase):
             other = self.c.get(path, headers={"If-None-Match": '"0000"'})
             self.assertEqual(other.status_code, 200, path)
 
-    def test_packed_files_are_not_gzipped_again(self):
-        gz = [m for m in app.app.user_middleware if getattr(m.cls, "__name__", "") == "GZipMiddleware"]
-        self.assertEqual(len(gz), 1)
-        kw = getattr(gz[0], "kwargs", None) or getattr(gz[0], "options", {})
-        self.assertIn("application/vnd.android.package-archive", kw["exclude_content_types"])
-        self.assertIn("text/event-stream", kw["exclude_content_types"])
-
+    def test_gzip_wraps_the_whole_stack_and_skips_packed_files(self):
+        top = app.app.build_middleware_stack()
+        self.assertEqual(type(top).__name__, "GZipMiddleware")     # outside every middleware, those of plug-ins too
+        self.assertIn("application/vnd.android.package-archive", top.exclude_content_types)
+        self.assertIn("text/event-stream", top.exclude_content_types)
 
 class Client(unittest.TestCase):
     js = (ROOT / "web" / "js" / "30-init.js").read_text(encoding="utf-8")

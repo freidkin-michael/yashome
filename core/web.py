@@ -88,9 +88,12 @@ def _load_webpage():
 webpage = _load_webpage()
 
 from starlette.middleware.gzip import GZipMiddleware, DEFAULT_EXCLUDED_CONTENT_TYPES  # noqa: E402
-# text (scripts, JSON, the page) goes gzipped: ~1.5 MB of a first load becomes ~0.4 MB; packages are already packed
-app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6, exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES
-                   + ("application/vnd.android.package-archive", "application/octet-stream", "application/x-tar"))
+# text (scripts, JSON, the page) goes gzipped: ~1.5 MB of a first load becomes ~0.4 MB; packages are already packed.
+# GZip wraps the whole built stack, outside every middleware a plug-in adds later: one that rewrites a body (the
+# list trimming of panels and family) must see it plain, never compressed
+_GZIP_SKIP = DEFAULT_EXCLUDED_CONTENT_TYPES + ("application/vnd.android.package-archive", "application/octet-stream", "application/x-tar")
+_build_stack = app.build_middleware_stack
+app.build_middleware_stack = lambda: GZipMiddleware(_build_stack(), minimum_size=1024, compresslevel=6, exclude_content_types=_GZIP_SKIP)
 
 
 def _tagged(request: Request, body: str, media: str) -> Response:

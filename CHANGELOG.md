@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- gzip wraps the whole stack: the list trimming of panels and family (a panel key, a restricted phone) read the
+  packed body and failed when the client asked for gzip. The panels plug-in does not ask the launcher route where
+  a restricted server (the demo) refuses it.
+
 - Start over a far link (home.freidkin.dev through the tunnel): the dashboard asks its start lists together and
   fetches every plug-in script at once (each still runs in turn), instead of ~40 requests one after another; text
   goes gzipped and app.js / app.css / i18n.js carry an ETag (a current copy gets 304). Behind an emulated 400 ms
