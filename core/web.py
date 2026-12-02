@@ -87,15 +87,31 @@ def _load_webpage():
 
 webpage = _load_webpage()
 
+from starlette.middleware.gzip import GZipMiddleware, DEFAULT_EXCLUDED_CONTENT_TYPES  # noqa: E402
+# text (scripts, JSON, the page) goes gzipped: ~1.5 MB of a first load becomes ~0.4 MB; packages are already packed
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6, exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES
+                   + ("application/vnd.android.package-archive", "application/octet-stream", "application/x-tar"))
+
+
+def _tagged(request: Request, body: str, media: str) -> Response:
+    """A built text (app.js, app.css, i18n.js, a joined plug-in script) with an ETag of its content: a reload
+    whose copy is current gets 304 and no body. no-cache stays: the browser still asks every time."""
+    tag = '"' + hashlib.sha256(body.encode("utf-8")).hexdigest()[:32] + '"'
+    head = {"ETag": tag, "Cache-Control": "no-cache"}
+    asked = request.headers.get("if-none-match", "") if request is not None else ""   # None: called directly (tests)
+    if tag in [t.strip().removeprefix("W/") for t in asked.split(",")]:
+        return Response(status_code=304, headers=head)
+    return Response(body, media_type=media, headers=head)
+
 
 @app.get("/app.js")
-def dashboard_js():
-    return Response(webpage.app_js(CHECKOUT), media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+def dashboard_js(request: Request = None):
+    return _tagged(request, webpage.app_js(CHECKOUT), "application/javascript")
 
 
 @app.get("/app.css")
-def dashboard_css():
-    return Response(webpage.app_css(CHECKOUT), media_type="text/css", headers={"Cache-Control": "no-cache"})
+def dashboard_css(request: Request = None):
+    return _tagged(request, webpage.app_css(CHECKOUT), "text/css")
 
 
 # -- PWA: installable web app (manifest + service worker + icons) --------------

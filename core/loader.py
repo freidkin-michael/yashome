@@ -153,7 +153,7 @@ def api_plugins():
             "off": sorted(_PLUGIN_OFF), "dirs": [str(PLUGINS_DIR), str(PLUGINS_EXTRA)], "about": about(set(_PLUGIN_OFF) | set(_PLUGIN_ERRORS))}
 
 
-def plugin_asset(name: str, path: str):
+def plugin_asset(name: str, path: str, request: Request = None):
     """Public files of a loaded plug-in: ui.js (or its ui/ parts joined), i18n.json and anything in its static/ folder.
     Nothing else of the package is served (no source, no config). One answer for every miss,
     so the route does not tell which plug-ins exist."""
@@ -166,7 +166,7 @@ def plugin_asset(name: str, path: str):
             raise miss                               # a part linked out of the package
         js = webpage.plugin_ui_js(base)
         if js is not None:
-            return Response(js, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+            return _tagged(request, js, "application/javascript")
     target = (base / path).resolve()
     if base not in target.parents or not target.is_file() or not target.name.lower().endswith(_PLUGIN_ASSETS):
         raise miss                                   # symlinks out of the package, directories

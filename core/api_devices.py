@@ -200,14 +200,13 @@ def health():
 
 
 @app.get("/i18n.js")
-def i18n_js():
+def i18n_js(request: Request = None):
     """The dashboard's words, led by the house language (the default of a screen where nobody picked one)."""
     head = f"window.HOUSE_LANG = {json.dumps(house_lang())};\nwindow.RESTRICTED = {json.dumps(RESTRICTED)};\n"
     if RESTRICTED:                                    # what runs here: Settings greys a page whose routes are not in it
         head += f"window.RESTRICTED_ROUTES = {json.dumps(sorted(f'{m} {p}' for m, p in RESTRICTED_ALLOW))};\n"
         head += f"window.RESTRICTED_LANGS = {json.dumps(RESTRICTED_LANGS)};\n"
-    return Response(head + (ROOT / "i18n.js").read_text(encoding="utf-8"), media_type="application/javascript",
-                    headers={"Cache-Control": "no-cache"})
+    return _tagged(request, head + (ROOT / "i18n.js").read_text(encoding="utf-8"), "application/javascript")
 
 
 class HouseBody(Body):

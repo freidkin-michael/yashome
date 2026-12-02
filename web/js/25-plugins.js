@@ -207,9 +207,9 @@ function pluginThenTitle(t){
   if(t.type === 'plugin-absent') return `${t.action} (${i18n('plug-in not loaded')})`;
   return t.title || t.action || t.type;
 }
-async function loadPlugins(){
+async function loadPlugins(asked){
   let r = {loaded: [], failed: []};
-  try{ r = await api('/api/plugins'); }catch(e){ /* a core without plug-ins answers too */ }
+  try{ r = (await (asked || api('/api/plugins'))) || r; }catch(e){ /* a core without plug-ins answers too */ }
   HomePlugins.list = r.loaded || []; HomePlugins.failed = r.failed || []; HomePlugins.off = r.off || [];
   HomePlugins.about = r.about && typeof r.about === 'object' ? r.about : {};
   const words = d => {                                   // a plug-in's dictionary: words the core and an earlier plug-in have not
@@ -222,11 +222,18 @@ async function loadPlugins(){
     }
   };
   for(const a of Object.values(HomePlugins.about)) words(a && a.i18n);     // the title of one that is off, in the Plug-ins list
+  const uiSrc = p => p.ui + (p.ui_v ? '?v=' + p.ui_v : '');   // the build is in the address: a changed script is never taken from a cache
+  // every script fetched at once (a far link pays one round trip, not one per plug-in); each still runs in turn below,
+  // from the preloaded copy, since a plug-in registers under HomePlugins._cur
+  for(const p of HomePlugins.list) if(p.ui && !document.querySelector(`link[rel=preload][href="${CSS.escape(uiSrc(p))}"]`)){
+    const l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = uiSrc(p);
+    document.head.appendChild(l);
+  }
   for(const p of HomePlugins.list){
     words(p.i18n);
     HomePlugins._cur = p;                                  // the plug-in whose script registers now
     if(p.ui) await new Promise(res => {
-      const sc = document.createElement('script'); sc.src = p.ui + (p.ui_v ? '?v=' + p.ui_v : '');          // the build is in the address: a changed script is never taken from a cache
+      const sc = document.createElement('script'); sc.src = uiSrc(p);
       const onErr = e => {
         if(document.currentScript === sc || (e.filename && e.filename.split('?')[0].endsWith(p.ui))) p.uiFailed = true;
       };

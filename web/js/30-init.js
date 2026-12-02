@@ -66,9 +66,9 @@ async function init(){
     }
   }
   BY_ID = Object.fromEntries(DEVICES.map(d => [d.id, d]));
-  await loadFavorites();
-  try { RULES = await api('/api/rules'); } catch(e){ RULES = []; }
-  await loadPlugins();
+  const plugins = api('/api/plugins').catch(() => null);   // asked with the lists below, not after them
+  await Promise.all([loadFavorites(), api('/api/rules').then(r => { RULES = r; }, () => { RULES = []; })]);
+  await loadPlugins(plugins);
   translateDom(document);   // again: plug-in dictionaries are in now
   HomePlugins.renderHeader();
   helpDrag();                                      // the header "?": a tap opens the sheet, a drag points at one control
@@ -115,16 +115,13 @@ async function init(){
 }
 
 async function loadFavorites(){
-  try{ HOUSE_FAVORITES = await api('/api/favorites'); }
-  catch(e){ HOUSE_FAVORITES = []; }
+  // independent lists, asked together: over a far link (a tunnel) one round trip instead of six
+  const get = (path, none) => api(path).catch(() => none);
+  const [fav, rooms, , , order, sizes] = await Promise.all([get('/api/favorites', []), get('/api/rooms', []),
+    loadRoomLocks(), loadScenes(), get('/api/tab_order', {}), get('/api/tile_sizes', {})]);
+  HOUSE_FAVORITES = fav;
   FAVORITES = favEffective(HOUSE_FAVORITES, favOwnList(), favOwnOn());
-  try{ ROOMS = await api('/api/rooms'); await loadRoomLocks(); }
-  catch(e){ ROOMS = []; }
-  await loadScenes();
-  try{ TAB_ORDER = await api('/api/tab_order'); }
-  catch(e){ TAB_ORDER = {}; }
-  try{ TILE_SIZES = await api('/api/tile_sizes'); }
-  catch(e){ TILE_SIZES = {}; }
+  ROOMS = rooms; TAB_ORDER = order; TILE_SIZES = sizes;
 }
 
 

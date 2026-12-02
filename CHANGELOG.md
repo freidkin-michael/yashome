@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Start over a far link (home.freidkin.dev through the tunnel): the dashboard asks its start lists together and
+  fetches every plug-in script at once (each still runs in turn), instead of ~40 requests one after another; text
+  goes gzipped and app.js / app.css / i18n.js carry an ETag (a current copy gets 304). Behind an emulated 400 ms
+  link the last plug-in script arrives at 1.4-2.6 s instead of 5.2-7.5 s.
+
 - Matrix clock: its channels (Clock brightness, Background colour, Heap Free, Reset Reason) and modes (Clock, Text, Test,
   Off) read whole in Russian and Hebrew; the prefix lookup had left them half English.
 
