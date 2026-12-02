@@ -64,7 +64,7 @@
     "Paired.": "מצומד.",
     "Name": "שם",
     "Address": "כתובת",
-    "A fixed one: reserve it in the router": "כתובת קבועה: שמור אותה בנתב",
+    "A fixed one: reserve it in the router": "כתובת קבועה: שריין אותה בנתב",
     "For power-on (Wake-on-LAN)": "להדלקה (Wake-on-LAN)",
     "name = input id (HDMI_1), one a line": "שם = מזהה כניסה (HDMI_1), אחד בשורה",
     "name = app id, one a line": "שם = מזהה אפליקציה, אחד בשורה",
@@ -94,7 +94,7 @@
     "LG webOS TVs over the network: power, volume, inputs, apps.": "טלוויזיות LG webOS דרך הרשת: הדלקה, עוצמת שמע, כניסות, אפליקציות.",
     "Wi-Fi address": "כתובת Wi-Fi",
     "Wi-Fi MAC": "MAC של Wi-Fi",
-    "Spare, over Wi-Fi: used while the address above does not answer; reserve it in the router": "רזרבית, דרך Wi-Fi: בשימוש כל עוד הכתובת למעלה לא עונה; שמור אותה בנתב",
-    "Its Wi-Fi MAC: woken with every power-on too": "ה-MAC של ה-Wi-Fi שלה: מתעורר גם בכל הדלקה"
+    "Spare, over Wi-Fi: used while the address above does not answer; reserve it in the router": "רזרבית, דרך Wi-Fi: בשימוש כל עוד הכתובת למעלה לא עונה; שריין אותה בנתב",
+    "Its Wi-Fi MAC: woken with every power-on too": "ה-MAC של ה-Wi-Fi שלה: גם אליו נשלחת התעוררות בכל הדלקה"
   }
 }

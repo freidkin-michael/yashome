@@ -53,14 +53,14 @@
     "One a line: name = package (com.netflix.ninja) or link (https://www.youtube.com)": "אחד בשורה: שם = חבילה (com.netflix.ninja) או קישור (https://www.youtube.com)",
     "Advanced": "מתקדם",
     "Address": "כתובת",
-    "A fixed one: reserve it in the router": "כתובת קבועה: שמור אותה בנתב",
+    "A fixed one: reserve it in the router": "כתובת קבועה: שריין אותה בנתב",
     "For power-on (Wake-on-LAN)": "להדלקה (Wake-on-LAN)",
     "Save": "שמור",
     "Name": "שם",
     "Living room TV": "טלוויזיית הסלון",
     "Give the TV a name": "תן לטלוויזיה שם",
     "Pair": "צמד",
-    "The TV shows a code: type it here and confirm. Once is enough; the TV trusts the house from then on.": "הטלוויזיה מציגה קוד: הקלד אותו כאן ואשר. פעם אחת מספיקה; מאז הטלוויזיה סומכת על הבית.",
+    "The TV shows a code: type it here and confirm. Once is enough; the TV trusts the house from then on.": "הטלוויזיה מציגה קוד: הקלד אותו כאן ואשר. פעם אחת מספיקה; מעכשיו הטלוויזיה סומכת על הבית.",
     "Android TV / Google TV over the network: power, volume, inputs, apps, the remote's keys": "Android TV / Google TV דרך הרשת: הפעלה, עוצמת שמע, כניסות, אפליקציות, מקשי השלט",
     "the androidtvremote2 package is missing: {0}": "החבילה androidtvremote2 חסרה: {0}",
     "Add them to EXTRA_PIP in .env and run make update": "הוסף אותן ל-EXTRA_PIP בקובץ ‎.env והרץ make update",
@@ -68,7 +68,7 @@
     "Pair it on the TVs page": "צמד אותה בדף הטלוויזיות",
     "Wi-Fi address": "כתובת Wi-Fi",
     "Wi-Fi MAC": "MAC של Wi-Fi",
-    "Spare, over Wi-Fi: used while the address above does not answer; reserve it in the router": "רזרבית, דרך Wi-Fi: בשימוש כל עוד הכתובת למעלה לא עונה; שמור אותה בנתב",
-    "Its Wi-Fi MAC: woken with every power-on too": "ה-MAC של ה-Wi-Fi שלה: מתעורר גם בכל הדלקה"
+    "Spare, over Wi-Fi: used while the address above does not answer; reserve it in the router": "רזרבית, דרך Wi-Fi: בשימוש כל עוד הכתובת למעלה לא עונה; שריין אותה בנתב",
+    "Its Wi-Fi MAC: woken with every power-on too": "ה-MAC של ה-Wi-Fi שלה: גם אליו נשלחת התעוררות בכל הדלקה"
   }
 }

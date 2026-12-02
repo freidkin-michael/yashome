@@ -80,7 +80,7 @@
     "In that time it counts as on only after answering this long without a gap": "בזמן הזה היא נחשבת פועלת רק אחרי שענתה כל הזמן הזה בלי הפסקה",
     "IR on key": "מקש הדלקה IR",
     "A separate \"on\" key of its IR remote: pressed with every power-on": "מקש \"הדלקה\" נפרד של שלט ה-IR שלה: נלחץ בכל הדלקה",
-    "Only a key that switches on and never off (learned apart from \"off\"). It lights the screen in any state, so a power-on is this key plus one Wake-on-LAN; without it, Wake-on-LAN is repeated for 90 s.": "רק מקש שמדליק ואף פעם לא מכבה (נלמד בנפרד מ\"כיבוי\"). הוא מדליק את המסך בכל מצב, ולכן הדלקה היא המקש הזה ועוד Wake-on-LAN אחד; בלעדיו, Wake-on-LAN חוזר 90 שנ׳.",
+    "Only a key that switches on and never off (learned apart from \"off\"). It lights the screen in any state, so a power-on is this key plus one Wake-on-LAN; without it, Wake-on-LAN is repeated for 90 s.": "רק מקש שמדליק ואף פעם לא מכבה (נלמד בנפרד מ\"כיבוי\"). הוא מדליק את המסך בכל מצב, ולכן הדלקה היא המקש הזה ועוד Wake-on-LAN אחד; בלעדיו, Wake-on-LAN נשלח שוב ושוב במשך 90 שנ׳.",
     "Pair it on the TVs page": "צמד אותה בדף הטלוויזיות",
     "Samsung": "Samsung",
     "{0}: the TV does not answer. Is it on and on the network? ({1})": "{0}: הטלוויזיה לא עונה. האם היא דולקת וברשת? ({1})",

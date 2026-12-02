@@ -714,6 +714,7 @@ async function renameChannel(id, code){
     // the list may have been read again while the question was open (a window's focus does it): BY_ID has other objects now
     const now = ((BY_ID[id] || {}).controls || []).find(x => x.code === code) || c;
     now.label = r.label;
+    if(now.label_src !== undefined) now.label_src = r.label;   // a later pass translates from it
     if(now.label_real !== undefined) now.label_real = r.label;
     // only the name in the open modal: a rebuild would drop unsaved edits of plug-in sections
     const btn = openModalId === id && document.querySelector(`#md [data-ren-chan="${CSS.escape(code)}"]`);

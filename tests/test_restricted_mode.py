@@ -239,6 +239,22 @@ console.log(JSON.stringify(localizeDevices(once)[0]));"""
         d = self.localized(False)
         self.assertEqual((d["name"], d["controls"][0]), ("Radar-ru", {"label": "Left-ru"}))
 
+    def test_a_second_pass_translates_the_source_not_the_first_pass_s_half(self):
+        # the core knows "Power", a plug-in's dictionary (in only at the second pass) knows "Power draw"
+        head = "const window={RESTRICTED:false,HOUSE_LANG:'en'};const location={search:'?lang=he'};const navigator={language:'en'};"
+        head += "const store={};const localStorage={getItem:k=>store[k],setItem:(k,v)=>{store[k]=v}};"
+        tail = """\nI18N.he=Object.assign(I18N.he||{},{Power:'P-he',Radar:'R-he'});
+const once=localizeDevices([{transport:'presence',name:'Radar zone',controls:[{label:'Power draw'}]}]);
+const first=[once[0].name,once[0].controls[0].label];
+Object.assign(I18N.he,{'Power draw':'PD-he','Radar zone':'RZ-he'});
+const d=localizeDevices(once)[0];
+console.log(JSON.stringify({first,second:[d.name,d.controls[0].label],json:JSON.stringify(d)}));"""
+        src = head + (pathlib.Path(app.__file__).parent / "i18n.js").read_text(encoding="utf-8") + tail
+        o = json.loads(subprocess.run([NODE, "-"], input=src, capture_output=True, text=True, check=True, timeout=20).stdout)
+        self.assertEqual(o["first"], ["R-he zone", "P-he draw"])
+        self.assertEqual(o["second"], ["RZ-he", "PD-he"])
+        self.assertNotIn("_src", o["json"])                  # hidden from what is saved
+
     def in_node(self, restricted, tail):
         head = f"const window={{RESTRICTED:{json.dumps(restricted)},RESTRICTED_LANGS:['ru'],HOUSE_LANG:'en'}};"
         head += "const location={search:'?lang=ru'};const navigator={language:'en'};"

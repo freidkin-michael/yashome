@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Matrix clock: its channels (Clock brightness, Background colour, Heap Free, Reset Reason) and modes (Clock, Text, Test,
+  Off) read whole in Russian and Hebrew; the prefix lookup had left them half English.
+
+- Hebrew: a review of every Hebrew string fixed 246 of them (a latched lock read as locked, Unlocked read as the door
+  word Open, Link as contact, Model as a product model, a load as a burden, a repeater as an amplifier, the room
+  outline edge, made-up abbreviations, plural imperatives); a channel label is translated from its English text at
+  every pass, so a word a plug-in brings later no longer leaves a half-translated label (Power draw).
+
 - Computers: a reinstalled computer is taken in with its user and password ("Connect and set up access" in Add by
   address and on a card the house cannot log in to): the helper takes its new host key, puts the house's key and
   passwordless sudo (checked with visudo) for that user there, checks them, installs the hello responder and adds it;

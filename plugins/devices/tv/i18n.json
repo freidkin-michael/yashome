@@ -58,12 +58,12 @@
     "Every TV: address, pairing, inputs, apps": "Все телевизоры: адрес, сопряжение, входы, приложения"
   },
   "he": {
-    "Appliances": "מכשירים",
+    "Appliances": "מכשירי חשמל",
     "TV": "טלוויזיה",
     "Volume": "עוצמת שמע",
     "Input": "כניסה",
     "Mute": "השתק",
-    "Sound on": "צליל פועל",
+    "Sound on": "בטל השתקה",
     "More": "עוד",
     "Less": "פחות",
     "TVs": "טלוויזיות",
@@ -112,7 +112,7 @@
     "Finds the TVs on the network and tells their make itself; one that is not listed: type its address. A TV that is off does not answer: switch it on first.": "מוצא את הטלוויזיות ברשת ומזהה את היצרן שלהן בעצמו; אחת שלא מופיעה: הקלד את הכתובת שלה. טלוויזיה כבויה לא עונה: הדלק אותה קודם.",
     "Change remote": "החלף שלט",
     "TV cards": "כרטיסי טלוויזיה",
-    "The face of every TV on the dashboard (power, volume, inputs) and the Appliances tab. The TV itself is driven by Samsung, LG, Android TV or IR.": "הפנים של כל טלוויזיה בלוח הבקרה (הפעלה, עוצמת שמע, כניסות) ולשונית המכשירים. הטלוויזיה עצמה נשלטת דרך Samsung, LG, Android TV או IR.",
+    "The face of every TV on the dashboard (power, volume, inputs) and the Appliances tab. The TV itself is driven by Samsung, LG, Android TV or IR.": "הפנים של כל טלוויזיה בלוח הבקרה (הפעלה, עוצמת שמע, כניסות) ולשונית מכשירי החשמל. הטלוויזיה עצמה נשלטת דרך Samsung, LG, Android TV או IR.",
     "Every TV: address, pairing, inputs, apps": "כל טלוויזיה: כתובת, צימוד, כניסות, אפליקציות"
   }
 }
