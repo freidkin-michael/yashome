@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Voice: a satellite whose node is also an MQTT device (the ReSpeaker: its mute and listen switches) is online right
+  after a restart; the node's retained status went to the device only, and the satellite cards stayed offline until
+  the node next woke (15-20 min).
+
 - gzip wraps the whole stack: the list trimming of panels and family (a panel key, a restricted phone) read the
   packed body and failed when the client asked for gzip. The panels plug-in does not ask the launcher route where
   a restricted server (the demo) refuses it.

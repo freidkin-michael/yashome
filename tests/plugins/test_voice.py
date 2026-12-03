@@ -1149,3 +1149,24 @@ def test_after_the_late_seed_the_read_has_every_listening_field_an_empty_list_to
     conf.put("/api/voice/config?seed=1", headers=HOUSE, json={**SEED, **TUNE, "nowake_peers": []})
     got = conf.get("/api/voice/config", headers=HOUSE).json()
     assert me.LATE_SEED <= set(got) and got["nowake_peers"] == []                          # voice-vad finds them all: it seeds no more
+
+
+def test_a_satellite_whose_node_is_also_an_mqtt_device_takes_its_retained_online(vo, monkeypatch):
+    """The node of a satellite is often a generic MQTT device too (its mute / listen switches, availability <node>/status):
+    the core routes that topic to the device and, now, to the voice plug-in as well, so after a restart the retained
+    "online" makes the satellite cards online at once, not when the node next wakes."""
+    c = TestClient(core.app)
+    assert add(c, node="dual-node").status_code == 200
+    dev = {"id": "dual-node", "name": "Dual node", "transport": "mqtt", "availability_topic": "dual-node/status",
+           "payload_online": "online", "payload_offline": "offline", "controls": []}
+    monkeypatch.setitem(core.DEVICES, "dual-node", dev)
+    monkeypatch.setattr(core, "_MQTT_TOPIC_IDX", core._mqtt_topic_index())
+    try:
+        for did in ("kitchen_mic", "kitchen_spk"):
+            core.store_status_exact(did, {"online": False, "values": {}, "raw": {}})
+        msg = types.SimpleNamespace(topic="dual-node/status", payload=b"online", retain=True)
+        core._mqtt_on_message(None, None, msg)
+        assert core.status_copy("kitchen_mic", {})["online"] and core.status_copy("kitchen_spk", {})["online"]
+        assert core.status_copy("dual-node", {}).get("online")                   # the device still gets it
+    finally:
+        core._status_cache.pop("dual-node", None)

@@ -127,12 +127,18 @@ def _shared_read(topic: str) -> bool:
 def _mqtt_on_message(cli, userdata, msg):
     try:
         hits = _MQTT_TOPIC_IDX.get(msg.topic)   # generic-MQTT DIY devices (exact topic)
+        parts = msg.topic.split("/")
         if hits:
             for _did, _role, _code in hits:
                 _handle_mqtt_state(_did, _role, _code, msg.payload, msg.retain)
             if msg.topic.split("/", 1)[0] not in MQTT_NAMESPACES:   # a shared one is its plug-in's frame too
+                # a node's topic is also read by a plug-in that listens under that node (a voice satellite's status):
+                # without this its retained "online" never reached the plug-in, whose card stayed offline after a restart
+                for pre, fn in MQTT_HANDLERS:
+                    if len(pre) == 1 and parts[0] == pre[0]:
+                        fn(parts, msg.payload, msg.retain)
+                        break
                 return
-        parts = msg.topic.split("/")
         if len(parts) >= 3 and parts[1] in NODE_SUBTOPICS and parts[0] != "home" and parts[0] not in MQTT_NAMESPACES:
             NODE_SUBTOPICS[parts[1]](parts, msg.payload, msg.retain)    # <node>/<name>/...: a plug-in reads what a node says of itself
             return
