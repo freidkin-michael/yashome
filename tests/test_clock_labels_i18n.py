@@ -26,6 +26,7 @@ def words(lang):
 @unittest.skipUnless(NODE, "no node here")
 class ClockLabels(unittest.TestCase):
     def test_every_channel_and_mode_reads_whole_in_russian_and_hebrew(self):
+        # i18n: the letter ranges a translated label must be in (Cyrillic, Hebrew)
         for lang, letters in (("ru", "[\u0400-\u04ff]"), ("he", "[\u0590-\u05ff]")):
             got = words(lang)
             for en, x in zip(LABELS, got["labels"]):
