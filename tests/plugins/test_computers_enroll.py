@@ -601,6 +601,7 @@ def test_several_serial_devices_or_no_thread_plug_in_give_the_reason(house, monk
     assert s["thread"]["detail"] == "the plug-in thread is off: turn it on, then Install"
 
 
+@pytest.mark.skipif(os.getgid() == 0, reason="as root the test device belongs to group root, which the helper never adds a user to")
 def test_the_helper_adds_the_user_to_the_group_of_the_serial_device(box, monkeypatch):
     import grp
     dev = box["tmp"] / "dev"
