@@ -1252,7 +1252,8 @@ PLAYER_TIMEOUT = 15
 PLAYER_FIELDS = {"status": (), "play": ("url", "title", "start", "headers", "subs", "proxy", "menu"), "pause": ("on",), "mute": ("on",), "seek": ("by", "to"),
                  "volume": ("level", "by"), "audio": ("id",), "sub": ("id",), "stop": (),
                  "pick": ("voice", "quality"),                     # the Media player's film: another voice / quality
-                 "note": ("text", "secs")}                         # a line on its screen: why a film waits, what is done
+                 "note": ("text", "secs"),                         # a line on its screen: why a film waits, what is done
+                 "warm": ("url", "headers")}                       # the next episode's start into its proxy (nothing shown)
 PLAYER_URL_RE = re.compile(r"^https?://[^\s\x00-\x1f]{1,2000}$")
 MENU_VOICES, MENU_QUALITIES, MENU_SUBS = 12, 8, 10
 

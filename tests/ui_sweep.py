@@ -253,6 +253,7 @@ CHECK_JS = r"""
   const UNREACHABLE = new Set(['panels.back', 'panels.mac', 'esp.download', 'esp.usb', 'esp.code', 'esp.name', 'esp.bind', 'voiceset.needwake',
     'header.viewlock',    // shown only while View only is on
     'window.apply', 'window.exit',     // the automation editor: test_rule_editor_accept_ui covers it in a real page
+    'rule.toff',          // the editor's Turn off after (a time rule that turns on): test_autooff_kept_ui covers it
     'auto.end',           // a rule with an end or an old on/off pair: the sweep's house has neither
     'device.roommap',     // a map-set room: the house has no map (test_room_map_ui covers it)
     'device.apply', 'device.renchan', 'tabs.roommenu', 'tabs.alloff',     // Apply of a device with a deferred section; a channel's name; a room tab (test_dashboard_js covers All lights off)

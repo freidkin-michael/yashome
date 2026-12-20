@@ -316,8 +316,15 @@ mp.register_event("file-loaded", function() mp.set_property_bool("fullscreen", t
 -- the controls (mpv's OSC) only while the pointer moves: shown on a move, gone OSC_HIDE_S after the last one, wherever the
 -- pointer rests (the OSC's own "auto" keeps them while the pointer is over them - the touchmouse leaves it at the bottom)
 local OSC_HIDE_S = 3       -- time to reach a button of it and tap
-local osc_timer, last_xy
-local function osc(mode) mp.commandv("script-message", "osc-visibility", mode, "no-osd") end
+local osc_timer, last_xy, osc_on
+-- the OSC's osc-visibility hides it and turns its buttons off on EVERY call, the same mode too (mpv 0.37 visibility_mode:
+-- always_on(false) + disable_key_bindings("input")): sent on each move it flickered and took no click. So only a change
+-- is sent; a move while it shows only puts its hiding off.
+local function osc(mode)
+    if osc_on == (mode == "auto") then return end
+    osc_on = (mode == "auto")
+    mp.commandv("script-message", "osc-visibility", mode, "no-osd")
+end
 mp.observe_property("mouse-pos", "native", function(_, p)
     if type(p) ~= "table" or p.x == nil then return end
     local xy = p.x .. ":" .. p.y
@@ -329,7 +336,7 @@ mp.observe_property("mouse-pos", "native", function(_, p)
     if osc_timer then osc_timer:kill() end
     osc_timer = mp.add_timeout(OSC_HIDE_S, function() osc("never") end)
 end)
-mp.register_event("file-loaded", function() osc("never") end)
+mp.register_event("file-loaded", function() osc_on = nil; osc("never") end)
 
 -- the mouse of a TV player (the touchmouse): a click on the picture pauses / goes on, a double click never leaves full
 -- screen (it showed the window's title), the wheel (two fingers) seeks 10 s; the OSC's buttons win while it is shown

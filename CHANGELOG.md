@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Media: moving the mouse over a playing film no longer makes the controls flicker and swallow every click. The menu
+  script told mpv's OSC "visibility auto" on each pointer move, and mpv hides the OSC and turns its buttons off on every
+  such message; it is now sent only when the controls should appear or go.
+
+- Media: the next episode of a series starts at once. 150 s before an episode ends the house asks the source for the
+  next one and the screen's proxy loads its first minutes (new ctl.py command `warm`, allowed by the helper); the
+  episode that follows, by itself or asked, starts from that play instead of asking the site again.
+
 - Thread: a border router's Wi-Fi on the same LAN as its cable no longer takes its routes away. The role sets
   `arp_ignore=1` / `arp_announce=2`; before, NetworkManager saw an address conflict, dropped the cable's routes and the
   MQTT forward rules were never added, so after a power cut the nodes on the n150 could not reach the broker. A

@@ -278,6 +278,10 @@ def _key(f: dict) -> tuple:
 STEPS = ("next", "prev", "season", "pick")       # pick: a season and an episode chosen on the TV's menu or a card
 SEASONS_MAX, EPISODES_MAX = 100, 500              # what the TV's menu lists of a series (ctl.py checks the same)
 NEXT_AT = 0.9                         # an episode seen this far (the credits): the next one starts by itself
+PREFETCH_S = 150                      # this long before an episode's end the next one is made ready: its stream asked of
+PREFETCH_TTL_S = 900                  # the source and its first minutes loaded into the screen's proxy; used this long after
+_ready: dict = {}                     # screen id -> {"key": the episode's picks, "cmd": its ready play, "at": when}
+_FILM_KEYS = ("source", "id", "translation", "translation_name", "quality", "title", "poster", "sub")
 
 
 def episodes(f: dict) -> list:
@@ -330,8 +334,43 @@ async def episode_step(sid: str, step: str, f: dict | None = None, to: tuple | N
     if to is None:
         raise HTTPException(409, {"next": "that was the last episode", "prev": "that was the first episode",
                                   "season": "that was the last season", "pick": "the series has no such episode"}[step])
-    f = {k: f.get(k) for k in ("source", "id", "translation", "translation_name", "quality", "title", "poster", "sub")}
+    f = {k: f.get(k) for k in _FILM_KEYS}
     return await launch(s, dict(f, season=to[0], episode=to[1]), None)
+
+
+def _ready_key(f: dict) -> tuple:
+    return tuple(f.get(k) for k in ("source", "id", "translation", "quality", "sub", "season", "episode"))
+
+
+def _take_ready(sid: str, f: dict, start):
+    """The play made ready for screen sid (prefetch) when it is of episode f from its start and not too old; else None."""
+    with _lock:
+        r = _ready.pop(sid, None)
+    if r is None or start or r["key"] != _ready_key(f) or time.time() - r["at"] > PREFETCH_TTL_S:
+        return None
+    return json.loads(json.dumps(r["cmd"]))
+
+
+async def prefetch(sid: str, f: dict) -> str:
+    """The next episode of what screen sid plays, made ready before this one ends: its stream asked of the source now
+    (launch takes it instead of asking again) and its first minutes loaded into the screen's proxy (ctl.py warm). What
+    was done, for the log; "" when there is no next episode."""
+    to = step_of(await asyncio.to_thread(episodes, f), (int(f["season"]), int(f["episode"])), "next")
+    if to is None:
+        return ""
+    g = dict({k: f.get(k) for k in _FILM_KEYS}, season=to[0], episode=to[1])
+    cmd = await asyncio.to_thread(_play_cmd, g, None)
+    with _lock:
+        _ready[sid] = {"key": _ready_key(g), "cmd": cmd, "at": time.time()}
+    done = f"S{to[0]}E{to[1]} ready"
+    if cmd.get("proxy"):
+        s = await asyncio.to_thread(_screen, sid)
+        try:
+            await asyncio.to_thread(_send, s, {"cmd": "warm", "url": cmd["url"], "headers": cmd.get("headers") or {}})
+            done += ", its start loaded"
+        except HTTPException as e:       # an older ctl.py there (no warm): the stream is ready all the same
+            done += f" (warm: {e.detail})"
+    return done
 
 
 class EpisodeBody(core.Body):
@@ -434,7 +473,7 @@ async def api_open(body: OpenBody):
 async def launch(s: dict, f: dict, start) -> dict:
     """Film f on screen s from start: the source's stream asked again (its addresses age), the TV on, the play sent;
     kept as what s plays, the film's place and the source's last picks."""
-    cmd = await asyncio.to_thread(_play_cmd, f, start)
+    cmd = _take_ready(s["id"], f, start) or await asyncio.to_thread(_play_cmd, f, start)
     duration = cmd.pop("_duration", None)
     if not f.get("quality") and isinstance(cmd.get("menu"), dict) and cmd["menu"].get("quality"):
         f["quality"] = str(cmd["menu"]["quality"])[:20]          # the source's own pick: shown, and kept as the last
@@ -579,6 +618,10 @@ def _poll_once() -> list:
                 first = not f.get("playing")
                 f["playing"] = True
                 f["pos"], f["duration"] = st["pos"], st.get("duration") or f.get("duration")
+                d = float(f.get("duration") or 0)
+                if f.get("season") is not None and d > PREFETCH_S * 2 and d - float(st["pos"]) <= PREFETCH_S and not f.get("prefetch"):
+                    f["prefetch"] = True                    # once per episode: launch writes a new "now" for the next one
+                    todo.append((sid, "prefetch", dict(f)))
                 rec = next((x for x in _st["recent"] if _key(x) == _key(f)), None)
                 if rec is not None:
                     rec.update(pos=st["pos"], duration=st.get("duration"), ts=time.time())
@@ -739,6 +782,14 @@ async def _loop():
             core.log.warning(f"[media] {getattr(e, 'detail', e)}")
             continue
         for sid, step, f in todo:
+            if step == "prefetch":
+                try:
+                    done = await prefetch(sid, f)
+                    if done:
+                        core.log.info(f"[media] {sid}: next episode {done}")
+                except Exception as e:  # noqa: BLE001 - not ready: the episode is asked at its start as before
+                    core.log.info(f"[media] {sid}: prefetch: {getattr(e, 'detail', e)}")
+                continue
             if step in ("fix", "note"):
                 try:
                     if step == "fix":

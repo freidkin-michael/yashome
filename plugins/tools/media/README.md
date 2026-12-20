@@ -46,6 +46,12 @@ quality (Continue: the house asks a playing screen where it is every 10 s); else
 by name (Yarotsky stays Yarotsky from film to film), or its first; the quality asked, the last, or the source's default;
 a series from its first episode. Kept in `plugin-state/media/state.json`.
 
+A series goes on by itself: an episode seen to 90% that ends starts the next one. 150 s before an episode's end
+(`PREFETCH_S`) the house makes the next one ready - its stream asked of the source then, and its start loaded into the
+screen's proxy (ctl.py `warm {url, headers}`: the playlist and its first segment, the proxy fetches the next 30 itself),
+so the next episode starts at once instead of waiting for the site; a ready play older than 15 min, or another episode
+asked, is asked of the source as before.
+
 - `GET /api/media` - `{screens: [{id, name, host, tv, tv_name, now, state, error}], recent: [...]}`; `state` is ctl.py's
   (title, pos, duration, pause, volume, mute; asked at most every 2 s) (host: the Yash! app opens
   the touchmouse receiver of that computer)

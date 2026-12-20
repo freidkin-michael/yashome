@@ -13,6 +13,9 @@ on a command line): {"cmd": "status" | "play" | "pause" | "seek" | "volume" | "m
   touchmouse's keys and the desktop set), mpv's when wpctl is not there; mute the same;
 - audio {id}, sub {id}: a track of the playing file (the status lists them), 0 = none.
 - note {text, secs?}: a line on the screen (the house says why a film waits and what it does about it).
+- warm {url, headers?}: the media player's proxy loads the start of a stream before it plays (the next episode of a
+  series, made ready while this one ends): its playlist and first segment asked through the proxy, which fetches the
+  segments after it itself; nothing changes on the screen. At most WARM_S; the plain player (no proxy) refuses it.
 Out: {"ok": true, "state": {...}} or {"ok": false, "error": "..."}; exit code 0 either way (1: not JSON in).
 
 The same file serves the role Media player (plug-in media, installed in /opt/yashome-media): the socket follows the
@@ -31,6 +34,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from urllib.parse import quote
 
@@ -63,6 +67,41 @@ def proxy_port():
     except (OSError, ValueError):
         return None
     return port if 0 < port < 65536 else None
+
+
+WARM_S = 10                       # warm waits this long at most (the helper gives ctl.py 15 s): the proxy goes on fetching ahead without it
+
+
+def warm(url: str, headers: dict, port: int) -> int:
+    """The stream's start into the proxy's cache: a master playlist's best variant, then its first segment (the proxy
+    fetches the next ones itself after it). The bytes of the segment loaded, 0 when it did not come within WARM_S."""
+    end = time.time() + WARM_S
+
+    def get(u, limit):
+        left = end - time.time()
+        if left <= 0:
+            raise TimeoutError
+        with urllib.request.urlopen(u, timeout=left) as r:
+            return r.read(limit)
+    u = proxied(url, headers, port)
+    try:
+        for _ in range(2):                # a master playlist, then the variant's
+            text = get(u, 1 << 20).decode("utf-8", "replace")
+            lines = [x.strip() for x in text.splitlines()]
+            if "#EXTM3U" not in text[:200]:
+                return 0
+            if any(x.startswith("#EXT-X-STREAM-INF") for x in lines):
+                best = max(((int((re.search(r"BANDWIDTH=(\d+)", a) or [0, 0])[1]), b) for a, b in zip(lines, lines[1:])
+                            if a.startswith("#EXT-X-STREAM-INF") and b and not b.startswith("#")), default=None)
+                if best is None:
+                    return 0
+                u = urllib.parse.urljoin(u, best[1])
+                continue
+            seg = next((x for x in lines if x and not x.startswith("#")), None)
+            return len(get(urllib.parse.urljoin(u, seg), 64 << 20)) if seg else 0
+    except (OSError, TimeoutError, ValueError):
+        return 0
+    return 0
 
 
 def proxied(url: str, headers: dict, port: int) -> str:
@@ -242,19 +281,32 @@ def num(v, name, lo=None, hi=None) -> float:
     return v
 
 
+def check_headers(headers) -> dict:
+    headers = headers or {}
+    if not isinstance(headers, dict) or len(headers) > HEADERS_MAX or not all(
+            HEADER_RE.match(str(k)) and isinstance(v, str) and len(v) <= 4000 and not re.search(r"[\x00-\x1f]", v) for k, v in headers.items()):
+        raise Error(f"headers: at most {HEADERS_MAX} {{name: value}}, one line each")
+    return headers
+
+
 def run(req: dict, mpv=None) -> dict:
     cmd = req.get("cmd")
-    if cmd not in ("status", "play", "pause", "seek", "volume", "mute", "audio", "sub", "stop", "pick", "note"):
-        raise Error("cmd: status, play, pause, seek, volume, mute, audio, sub, stop, pick or note")
+    if cmd not in ("status", "play", "pause", "seek", "volume", "mute", "audio", "sub", "stop", "pick", "note", "warm"):
+        raise Error("cmd: status, play, pause, seek, volume, mute, audio, sub, stop, pick, note or warm")
     mpv = mpv or Mpv()
+    if cmd == "warm":                     # the proxy only: what mpv plays is not touched
+        url, headers = str(req.get("url") or ""), check_headers(req.get("headers"))
+        if not URL_RE.match(url):
+            raise Error("url: an http(s) address")
+        port = proxy_port()
+        if port is None:
+            raise Error("warm: this computer has no media player proxy")
+        return dict(state(mpv), warm=warm(url, headers, port))
     if cmd == "play":
         url = str(req.get("url") or "")
         if not URL_RE.match(url):
             raise Error("url: an http(s) address")
-        headers, subs = req.get("headers") or {}, req.get("subs") or []
-        if not isinstance(headers, dict) or len(headers) > HEADERS_MAX or not all(
-                HEADER_RE.match(str(k)) and isinstance(v, str) and len(v) <= 4000 and not re.search(r"[\x00-\x1f]", v) for k, v in headers.items()):
-            raise Error(f"headers: at most {HEADERS_MAX} {{name: value}}, one line each")
+        headers, subs = check_headers(req.get("headers")), req.get("subs") or []
         if not isinstance(subs, list) or len(subs) > SUBS_MAX or not all(isinstance(u, str) and URL_RE.match(u) for u in subs):
             raise Error(f"subs: at most {SUBS_MAX} http(s) addresses")
         port = None

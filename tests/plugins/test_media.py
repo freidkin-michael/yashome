@@ -713,6 +713,97 @@ def test_an_episode_asked_on_the_tvs_menu_or_seen_to_its_end_starts_the_next_by_
     assert me._poll_once() == [] and "living-pc" not in me._st["now"]
 
 
+def test_the_next_episode_is_made_ready_before_this_one_ends_and_starts_from_it(series, monkeypatch):
+    """PREFETCH_S before an episode's end the house asks the source for the next one and has the screen's proxy load its
+    start (ctl.py warm); when this one ends (or the next is asked) the play made ready goes at once, the source not asked
+    again. Too old, or another episode asked: asked as before."""
+    import asyncio
+    monkeypatch.setattr(me, "_ready", {})
+    series.post("/api/media/open", headers=HOUSE, json={"url": "https://series.example.com/show", "screen": "living-pc"})
+    calls = sys.modules["yashome_player_source_series"].CALLS
+    series.status.update(idle=False, pos=1000.0, duration=2700.0)
+    assert me._poll_once() == []                                                                  # far from the end
+    series.status.update(pos=2700.0 - me.PREFETCH_S + 10)
+    todo = me._poll_once()
+    assert [(sid, step, f["episode"]) for sid, step, f in todo] == [("living-pc", "prefetch", 1)]
+    assert me._poll_once() == []                                                                  # once an episode
+    asked = len(calls)
+    assert asyncio.run(me.prefetch(todo[0][0], todo[0][2])) == "S1E2 ready, its start loaded"
+    assert calls[asked:] == [(1, 2, "LostFilm")]
+    warm = [b for p, b in series.calls if p == "/v1/hosts/player" and b.get("cmd") == "warm"]
+    assert warm == [{"host": "192.0.2.61", "user": "tester", "kind": "media", "cmd": "warm",
+                     "url": "https://cdn.example.com/s1e2.m3u8", "headers": {}}]
+    series.status.update(pos=2650.0)
+    me._poll_once()
+    series.status.clear()
+    series.status.update(idle=True)
+    nxt = me._poll_once()
+    assert [(sid, step) for sid, step, f in nxt] == [("living-pc", "next")]
+    asked = len(calls)
+    out = asyncio.run(me.episode_step(*nxt[0]))
+    assert out["title"].endswith("S1E2") and eps_sent(series)[0][0] == "https://cdn.example.com/s1e2.m3u8"
+    assert calls[asked:] == [] and me._ready == {}                                               # the ready one, used up
+    assert eps_sent(series)[0][1]["episode"] == 2                                                # its menu: where it is
+    # made ready but too old, or another episode asked: the source is asked as before
+    asyncio.run(me.prefetch("living-pc", dict(me._st["now"]["living-pc"])))                     # S2E1 ready
+    me._ready["living-pc"]["at"] -= me.PREFETCH_TTL_S + 1
+    asked = len(calls)
+    asyncio.run(me.episode_step("living-pc", "next"))
+    assert calls[asked:] == [(2, 1, "LostFilm")]
+    asyncio.run(me.prefetch("living-pc", dict(me._st["now"]["living-pc"], season=1, episode=1)))   # S1E2 ready
+    asked = len(calls)
+    asyncio.run(me.episode_step("living-pc", "pick", None, (1, 1)))
+    assert calls[asked:] == [(1, 1, "LostFilm")] and me._ready == {}
+    assert asyncio.run(me.prefetch("living-pc", dict(me._st["now"]["living-pc"], season=2, episode=1))) == ""   # the last
+
+
+def test_ctl_warms_the_proxy_with_a_streams_best_variant_and_first_segment(media_ctl, monkeypatch):
+    got = []
+    pages = {"master.m3u8": b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow/v.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\nhigh/v.m3u8\n",
+             "high/v.m3u8": b"#EXTM3U\n#EXTINF:6,\nseg-1.ts\n#EXTINF:6,\nseg-2.ts\n", "high/seg-1.ts": b"x" * 5000}
+
+    class R(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(u, timeout=None):
+        got.append(u)
+        assert u.startswith("http://127.0.0.1:8767/p/") and timeout <= media_ctl.WARM_S
+        return R(pages[next(k for k in pages if u.endswith(k))])
+    monkeypatch.setattr(media_ctl.urllib.request, "urlopen", urlopen)
+    m = Mpv()
+    st = media_ctl.run({"cmd": "warm", "url": "https://cdn.example.com/f/master.m3u8", "headers": {"Referer": "https://site.example.com/"}}, m)
+    assert st["warm"] == 5000 and st["idle"] is True and not any(c[0] in ("loadfile", "set_property") for c in m.log)   # nothing shown
+    assert [u.rsplit("/", 2)[-2:] for u in got] == [["f", "master.m3u8"], ["high", "v.m3u8"], ["high", "seg-1.ts"]]
+    pages["master.m3u8"] = b"<html>no</html>"
+    assert media_ctl.run({"cmd": "warm", "url": "https://cdn.example.com/f/master.m3u8"}, Mpv())["warm"] == 0
+    monkeypatch.setattr(media_ctl.urllib.request, "urlopen", lambda u, timeout=None: (_ for _ in ()).throw(OSError("refused")))
+    assert media_ctl.run({"cmd": "warm", "url": "https://cdn.example.com/f/master.m3u8"}, Mpv())["warm"] == 0   # the proxy away
+    for bad in ({"url": "file:///etc/passwd"}, {"url": "https://a.example.com/", "headers": {"a b": "c"}}):
+        with pytest.raises(media_ctl.Error):
+            media_ctl.run({"cmd": "warm", **bad}, Mpv())
+    plain = load(REPO / "plugins/tools/player/host/ctl.py", "plain_ctl_warm")
+    with pytest.raises(plain.Error, match="proxy"):
+        plain.run({"cmd": "warm", "url": "https://cdn.example.com/a.m3u8"}, Mpv())
+    hp = load(REPO / "helper/helper.py", "helper_warm")
+    assert hp.player_cmd({"cmd": "warm", "url": "https://cdn.example.com/a.m3u8", "headers": {"Referer": "x"}, "menu": {}}) == {
+        "cmd": "warm", "url": "https://cdn.example.com/a.m3u8", "headers": {"Referer": "x"}}
+
+
+def test_the_menu_shows_the_osc_on_a_move_without_resetting_it_on_every_move():
+    """mpv's osc-visibility hides the OSC and turns its buttons off on every call, the same mode too (mpv 0.37): sent on
+    each pointer move it flickered and took no click. The menu sends a change only (checked in Lua by hand: 50 moves ->
+    one "auto"; the test house has no Lua)."""
+    lua = (HOST / "media-menu.lua").read_text()
+    body = lua[lua.index("local function osc(mode)"):lua.index('mp.register_event("file-loaded", function() osc_on = nil')]
+    assert 'if osc_on == (mode == "auto") then return end' in body.split("\n", 2)[1]       # before the message goes
+    assert body.index("osc_on = (mode == \"auto\")") < body.index('"osc-visibility"')
+    assert 'osc_timer = mp.add_timeout(OSC_HIDE_S, function() osc("never") end)' in body
+
+
 def test_ctl_and_the_helper_carry_a_series_place_and_the_menus_ask(media_ctl):
     m = media_ctl.check_menu({"voices": [{"urls": {"720": "https://cdn.example.com/a.m3u8"}}],
                               "series": {"season": 2, "episode": 5, "prev": True, "next": 1, "x": "y"}}, {}, None)
