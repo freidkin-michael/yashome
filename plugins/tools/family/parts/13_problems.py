@@ -1,7 +1,8 @@
 # ---- the house's problems on an administrator's phone: the list behind its notices (the watchdog's issues) ----------
 # What a check is about, as the list heads a problem that names no thing; the rest is the watchdog's own words.
 PROBLEM_TITLES = {"gone": "Device offline", "radios": "Radio down", "rules": "A rule did not hold", "fresh": "No report",
-                  "commands": "A command did not work", "refs": "Leftover data", "ghosts": "Leftover data", "presence": "Presence disagrees"}
+                  "commands": "A command did not work", "refs": "Leftover data", "ghosts": "Leftover data", "presence": "Presence disagrees",
+                  "on_long": "On too long"}
 PROBLEM_TITLE = "House problem"
 _LEVELS = ("alert", "retry", "warn", "info")
 _SAFE_KEY = re.compile(r"[^A-Za-z0-9_.-]")

@@ -16,6 +16,9 @@ house's own computer is a computer like any other: the role goes there over ssh 
 - docker when missing; refused while another OTBR container runs there (it would fight for the radio and `wpan0`);
 - the kernel modules `iptable_nat` and `iptable_filter` loaded and kept in `/etc/modules-load.d/yashome-thread.conf`
   (the OTBR's NAT44 uses iptables-legacy);
+- `arp_ignore=1`, `arp_announce=2` set and kept in `/etc/sysctl.d/60-yashome-thread-arp.conf`: a second interface on
+  the same LAN (Wi-Fi next to the cable) no longer answers ARP for the backbone's address, so NetworkManager sees no
+  address conflict and keeps the backbone's routes (the role's remove deletes the file);
 - its arguments: the radio and baud (the computer's card) and the router's settings (below); each is checked again here
   (the same rules as the plug-in's and the helper's), so no value can break the files it is written into; it refuses to
   run when the pinned image's `docker_entrypoint.sh` is not the one it was written for (its sha256 is in the script:
@@ -179,6 +182,28 @@ restart, which cannot bring it back: the row says "no radio (RCP)", the house do
 every check. When `radio=yes` comes back a router that is not well (its agent exited with the radio) is restarted at
 that check, and one that is well is left alone. A native router's systemd unit keeps trying by itself (`Restart=always`).
 
+A radio behind a hub that sits behind a hub (a dock: `radio-usb` 3-2.3.1) gets that hub's port power-cycled (`ctl.sh kick`,
+5 s off, up to 60 s for the radio) after 2 minutes gone, at most 3 times 5 minutes apart; on a root port or a first hub
+nothing is cycled (`kick=none`: that port carries the whole dock and the house's network adapter). A radio that is there
+but silent (`ctl.sh status` `rcp_hung=1`: its agent died of `RadioSpinelNoResponse`, or of `spinel_driver` at its start,
+read in the host journal since the container started) gets the restart first; still silent at the next check, its hub is
+cycled all the same (`ctl.sh kick hung`; still there after the 5 s off: `kick=none`). No restart while a kick runs; after
+`kick=back` the router is restarted at once, the 3-minute gap does not hold it.
+
+**The radio not answering is told.** A router whose radio does not answer for the house (gone from the computer, the RCP
+silent, or the router no leader or router: the REST's state, else `ot-ctl state` in `ctl.sh status` while its agent runs, so
+a tunnel down is no outage; never while it is flashed) for `alert_min` minutes (default 3, 1-60; Settings -> Devices ->
+Thread -> Network, "Radio alert after, min"; `PATCH /api/thread {alert_min}`) gets one notice on the administrators' phones
+(`core.owner_notice`, key `thread.<id>.radio`: "Thread radio not answering on <name> for N min: replug the nice!nano. The
+house restarts the border router when it is back") and one more when it is well again; none in between. The count
+(`unwell_since`, `radio_told`) survives a home restart (`radio.json`). The watchdog's `radios` check shows it (Health, the
+family app's problems list) from that notice on and tells nothing itself.
+
+**A backbone without a LAN route is told.** `ctl.sh status` prints `forward=no_lan` when docker's `DOCKER-USER` chain is
+there but the backbone has no LAN route (its two MQTT forward rules need that LAN, so nothing goes through and the nodes
+on this router cannot reach the broker). The owners get one notice (key `thread.<id>.lan`: "Thread border router <name>:
+its LAN interface has no route, ...") and one more when the route is back.
+
 ## Nodes
 
 Every 5 minutes the main router is asked for its device collection (`updateDeviceCollectionTask`, a task list of its
@@ -235,7 +260,7 @@ use their own code): its PSKd from the label and its EUI-64 when known. With an 
 node shows in the device collection. A PSKd is not kept, logged or answered; it reaches ctl.sh on its stdin. Matter devices
 join the network this way but get no card (no Matter controller yet).
 
-Routes (house token): `GET|PATCH /api/thread` (`main`, `name`, `channel`, `routers`), `GET /api/thread/marks`, `POST /api/thread/node`
+Routes (house token): `GET|PATCH /api/thread` (`main`, `name`, `channel`, `alert_min`, `routers`), `GET /api/thread/marks`, `POST /api/thread/node`
 (`node`, `device`), `POST|GET /api/thread/pair`.
 
 | file | what |

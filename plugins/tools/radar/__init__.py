@@ -13,9 +13,9 @@ from fastapi import HTTPException, Request
 
 import app as core
 
-from . import _hold
+from . import _hold, _triggers
 
-PLUGIN = {"name": "Presence radar", "version": "0.4.0", "icon": "chart", "title": "Presence radar",
+PLUGIN = {"name": "Presence radar", "version": "0.5.0", "icon": "chart", "title": "Presence radar",
           "description": "Zones and calibration of a yashGen presence radar (LD2410): thresholds per gate, from the empty room."}
 
 GATE_M = 0.75                   # one LD2410 gate is 0.75 m of distance
@@ -33,9 +33,9 @@ OLD_FW = "the radar module firmware is older than 1.5.4: it has Simple mode only
 # (the person walking out is no noise); min_ratio: a threshold under this many times the noise is warned about;
 # live_s: how often the card's live state is read
 DEFAULTS = {"seconds": 30, "margin": 10, "timeout_max": 600, "gap": 3.0, "readback": 8, "tries": 3,
-            "still_seconds": 30, "leave_s": 15, "min_ratio": 3.0, "live_s": 5}
+            "still_seconds": 30, "leave_s": 15, "min_ratio": 3.0, "live_s": 5, **_triggers.DEFAULTS}
 LIMITS = {"seconds": (10, 300), "margin": (0, 100), "timeout_max": (10, 65535), "gap": (0.5, 10), "readback": (2, 30),
-          "tries": (1, 5), "still_seconds": (10, 300), "leave_s": (0, 120), "min_ratio": (1, 10), "live_s": (2, 60)}
+          "tries": (1, 5), "still_seconds": (10, 300), "leave_s": (0, 120), "min_ratio": (1, 10), "live_s": (2, 60), **_triggers.LIMITS}
 FLOATS = ("gap", "min_ratio")
 CEILING = 100                   # the top of the radar's scale: a threshold there makes the gate deaf
 IDLE_S = 20                     # the window stopped asking this long: engineering mode off
@@ -219,6 +219,9 @@ def settings() -> dict:
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             out[k] = _clamp(k, v)
     return out
+
+
+_triggers.SETTINGS = lambda: settings()
 
 
 def _clamp(k: str, v):
@@ -669,6 +672,7 @@ def _loop() -> None:
         try:
             reap()
             _hold.tick()
+            _triggers.tick()
             n += 1
             if n % 30 == 1:                                 # about a minute: a radar paired meanwhile
                 module_defaults()
@@ -724,6 +728,10 @@ class SettingsBody(core.Body):
     leave_s: int | None = None
     min_ratio: float | None = None
     live_s: int | None = None
+    trig_n: int | None = None
+    trig_blip_s: int | None = None
+    trig_window_s: int | None = None
+    trig_log: int | None = None
 
 
 def _capped(key: str, x: dict) -> dict:
@@ -772,12 +780,13 @@ def live_of(dev_id: str, now: float = None) -> dict:
     cfg = _hold.config(dev_id)
     vals = core.status_copy(dev_id, {}).get("values") or {}
     if not cfg.get("on"):                                   # the targets are read only while the hold is on: unknown
-        h = {**h, "raw": None, "moving": None, "still": None, "gate": None, "held": False}
+        h = {**h, "raw": None, "moving": None, "still": None, "gate": None, "door_gate": None, "held": False}
     out = {"device": dev_id, "hold_on": bool(cfg.get("on")), "present": vals.get(pres["code"]) if pres else None,
            "raw": h["raw"], "moving": h["moving"], "still": h["still"], "gate": h["gate"], "held": bool(h["held"]),
            "since": h["since"], "released": h["released"], "silent_s": cfg["silent_s"], "energy": None,
            "last_motion_s": round(now - h["last_motion"]) if h["held"] and h["last_motion"] else None,
-           "release": _hold.expected_release(dev_id, now) if h["held"] else None, "live_s": settings()["live_s"]}
+           "release": _hold.expected_release(dev_id, now) if h["held"] else None, "live_s": settings()["live_s"],
+           "door_gate": h["door_gate"], "gate_cm": h["gate_cm"], "triggers": _triggers.view(dev_id, now)}
     fw = core.use("fwdesc")
     try:
         spec = spec_of(fw.description_of(dev)[1] or {}) if fw is not None else None
@@ -963,7 +972,9 @@ def api_settings(body: SettingsBody, request: Request):
     """The limits the dashboard sets: the longest hold time the zones offer (timeout_max), the seconds between two writes
     (gap, 0.5-10), the read-back wait (readback, 2-30 s), the tries (1-5), the defaults of the wizard."""
     core.house_token_only(request)
-    return _remember(**{k: v for k, v in body.model_dump().items() if v is not None})
+    out = _remember(**{k: v for k, v in body.model_dump().items() if v is not None})
+    _triggers.drop_cfg()
+    return out
 
 
 @core.app.post("/api/radar/{dev_id}/calibrate")

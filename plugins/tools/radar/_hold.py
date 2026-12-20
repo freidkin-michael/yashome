@@ -12,6 +12,8 @@ from fastapi import HTTPException, Request
 
 import app as core
 
+from . import _module
+
 PART = "radar-hold"
 GATE_CM = 75                    # an LD2410 gate is 0.75 m; its moving distance comes in cm
 # the door gates are off by default: the farthest gate is often where people sit or stand (a sofa, a sink), and a move
@@ -326,7 +328,9 @@ def view(dev_id: str) -> dict:
     with _lock:
         s = dict(_state(dev_id))
         sig = dict(s.pop("sig", {}))
-    return {**s, "raw": sig.get("raw"), "moving": sig.get("moving"), "still": sig.get("still"), "gate": _gate(sig.get("mdist"))}
+    mod = _module.of(dev_id)
+    return {**s, "raw": sig.get("raw"), "moving": sig.get("moving"), "still": sig.get("still"),
+            "gate": _module.gate_of(sig.get("mdist"), mod), "door_gate": _gate(sig.get("mdist")), "gate_cm": mod["gate_cm"]}
 
 
 def load() -> None:

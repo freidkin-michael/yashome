@@ -38,6 +38,12 @@ _pending = {}                   # node -> (the last valid description seen, when
 _want = {}                      # node -> a new hash waiting for its description
 _seen = {}                      # node -> time of the last handled message
 _warned = set()
+# rebuild bundles (fwgen docs/rebuild-bundle.md): the house asks every Yash node for what rebuilds and reflashes it
+REBUILD_MAX_WIRE = 128 * 1024   # the answer as sent
+REBUILD_MAX_DECODED = 512 * 1024
+REBUILD_RETRY_S = (30.0, 120.0)  # the first ask may come before the node listens: two more, unless it answered
+REBUILD_ASK_S = 3600.0          # a node that does not answer (an older firmware) is asked again after this long
+_asked = {}                     # (node, build hash) -> when its bundle was last asked: a new build is asked at once
 
 
 def canonical_hash(desc: dict) -> str:
@@ -233,6 +239,7 @@ def process(node: str, desc: dict, h: str) -> None:
             _save("devices", node, cur)
     if same:
         _follow(node)                                          # a card left behind by a build kept before (a restart) catches up
+        _ask_rebuild(node, h)
         return
     with _lock:
         cur = _load("devices", node)
@@ -255,6 +262,98 @@ def process(node: str, desc: dict, h: str) -> None:
     core.log.info(f"[fwdesc] {node}: build {h} stored" + (" (hash does not match its description)" if rec["mismatch"] else "")
                   + ("" if rec["build_known"] else " (no build record)"))
     _follow(node)
+    _ask_rebuild(node, h)
+
+
+def _ask_rebuild(node: str, h: str) -> None:
+    """Ask the node for its rebuild bundle when none of this build is kept (at most once an hour per node and build).
+    The first ask comes seconds after the node connects and may come before it listens (kitchen 10.12): asked again
+    after REBUILD_RETRY_S unless the bundle came."""
+    if _kept(node, h):
+        return
+    now = time.time()
+    with _lock:
+        if now - _asked.get((node, h), 0) < REBUILD_ASK_S:
+            return
+        _asked[(node, h)] = now
+    _send_ask(node, h)
+    for delay in REBUILD_RETRY_S:
+        t = threading.Timer(delay, _send_ask, (node, h))
+        t.daemon = True
+        t.start()
+
+
+def _kept(node: str, h: str) -> bool:
+    have = _load("rebuild", node)
+    return bool(have and have.get("hash") == h)
+
+
+def _send_ask(node: str, h: str) -> None:
+    if _kept(node, h):
+        return
+    try:
+        core.mqtt_pub(core.mqtt_client, f"{node}/fwgen/rebuild/get", "1")
+    except Exception as e:                                   # noqa: BLE001 - the broker may be down: asked on the next connect
+        core.log.warning(f"[fwdesc] {node}: could not ask its rebuild bundle: {e}")
+
+
+def rebuild_body(raw: bytes) -> tuple:
+    """(header, body or None) of a rebuild bundle line; ValueError when it is none. An empty bundle has no body."""
+    if len(raw) > REBUILD_MAX_WIRE:
+        raise ValueError("rebuild bundle too large")
+    try:
+        head = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise ValueError("rebuild bundle: not JSON")
+    if not isinstance(head, dict) or head.get("fwrb") != 1:
+        raise ValueError("not a rebuild bundle v1")
+    if head.get("empty"):
+        return head, None
+    if head.get("enc") != "gzip+base64":
+        raise ValueError("rebuild bundle: unknown encoding")
+    try:
+        dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        text = dec.decompress(base64.b64decode(str(head.get("data") or ""), validate=True), REBUILD_MAX_DECODED + 1)
+    except (ValueError, zlib.error):
+        raise ValueError("rebuild bundle: bad gzip+base64")
+    if len(text) > REBUILD_MAX_DECODED or dec.unconsumed_tail:
+        raise ValueError("rebuild bundle too large after unpacking")
+    try:
+        body = json.loads(text.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise ValueError("rebuild bundle: not JSON inside")
+    if not isinstance(body, dict) or not isinstance(body.get("build"), dict) or not isinstance(body.get("device_yaml"), str):
+        raise ValueError("rebuild bundle: no build or device.yaml")
+    return head, body
+
+
+def on_rebuild(node: str, payload: bytes) -> None:
+    """<node>/fwgen/rebuild: kept as it came (its secrets are sealed with the house key), with what it says of itself.
+    Refused: another device's bundle, or a house secret value readable in it."""
+    raw = bytes(payload)
+    head, body = rebuild_body(raw)
+    name = str((body or head).get("name") or "")
+    if not name or not (node == name or node.startswith(name + "-")):
+        raise ValueError(f"rebuild bundle of {name or 'no name'!r}, not of this node")
+    if body is not None:
+        text = json.dumps(body, ensure_ascii=False)
+        if any(v in text for v in _house_secrets()):
+            raise ValueError("the rebuild bundle holds a house secret value in its open part")
+    sealed = (body or {}).get("sealed")
+    rec = {"node": node, "name": name, "received": time.time(), "empty": body is None,
+           "hash": (body or {}).get("build", {}).get("hash"), "id": (body or {}).get("build", {}).get("id"),
+           "build": (body or {}).get("build"), "role": (body or {}).get("role"),
+           "sealed": bool(sealed), "kid": (sealed or {}).get("kid") if isinstance(sealed, dict) else None,
+           "line": raw.decode("utf-8"), "v": 1}
+    with _lock:
+        _save("rebuild", node, rec)
+    core.log.info(f"[fwdesc] {node}: rebuild bundle " + ("empty (built without one)" if body is None else
+                  f"of build {rec['id']} kept" + ("" if rec["sealed"] else " (no secrets: built without the house key)")))
+
+
+def rebuild_of(node: str):
+    """The kept rebuild bundle record of a node (the line as the node sent it, and what it says), or None."""
+    return _load("rebuild", node) if NODE_RE.fullmatch(node or "") else None
 
 
 def _follow(node: str) -> None:
@@ -269,9 +368,15 @@ def _follow(node: str) -> None:
 
 def on_node(parts, payload, retain):
     """<node>/fwgen/description and <node>/fwgen/hash (the core hands over every <node>/fwgen/...)."""
-    if len(parts) != 3 or parts[2] not in ("hash", "description") or not NODE_RE.fullmatch(parts[0]) or not payload:
+    if len(parts) != 3 or parts[2] not in ("hash", "description", "rebuild") or not NODE_RE.fullmatch(parts[0]) or not payload:
         return
     node, what = parts[0], parts[2]
+    if what == "rebuild":
+        try:
+            on_rebuild(node, payload)
+        except ValueError as e:
+            _warn(node, str(e))
+        return
     now = time.time()
     try:
         if what == "description":
@@ -374,6 +479,9 @@ def on_removed(dev: dict) -> None:
                     core.log.warning(f"[fwdesc] {node}: could not clear {t}: {e}")
         with _lock:
             _path("devices", node).unlink(missing_ok=True)
+            _path("rebuild", node).unlink(missing_ok=True)
+            for k in [k for k in _asked if k[0] == node]:
+                _asked.pop(k, None)
             _pending.pop(node, None)
             _want.pop(node, None)
 

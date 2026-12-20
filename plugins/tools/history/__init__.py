@@ -1,7 +1,7 @@
 """history: one timeline of everything that happened in the house, kept in a local SQLite file (plugin-state/history/history.db, WAL), never sent anywhere.
 
 What is written (core.ON_EVENT): state changes of devices (with who caused them: app, voice, a rule by name, the watchdog, a timer, or the device itself: a hand at
-the wall, a sensor), commands sent, rule firings, devices going offline and back, the watchdog's fixes, issues and "solved by itself", and the WARNING and ERROR
+the wall, a sensor), commands sent, rule firings, devices going offline and back, each presence ON of a radar with its gate and distance (kind radar_trigger), the watchdog's fixes, issues and "solved by itself", and the WARNING and ERROR
 lines of the log (redacted: no token, password or key of any shape, no line that holds a value of the environment's secrets). Noisy numbers are thinned: a
 temperature when it moved 0.5, a humidity 3, ... or one sample an hour; signal strengths, uptimes, per-gate radar energies and the like are not kept.
 
@@ -31,7 +31,7 @@ PLUGIN = {"name": "History", "version": "1.0.0", "icon": "clock",
           "menu_title": "History",
           "menu_expl": "Everything that happened in the house, and who did it"}
 
-CATS = {"state": "states", "online": "states", "offline": "states", "command": "commands", "rule": "rules", "watchdog": "rules", "issue": "errors", "solved": "errors", "error": "errors"}
+CATS = {"state": "states", "online": "states", "offline": "states", "command": "commands", "rule": "rules", "watchdog": "rules", "issue": "errors", "solved": "errors", "error": "errors", "radar_trigger": "states"}
 IGNORE = re.compile(r"^(g\d_.*|linkquality|rssi|wifi.*|uptime|energy|.*_energy|.*_distance|distance|update.*|last_.*|now|current|voltage|power_.*|ip|temperature_calibration)$")
 STEP = {"temperature": 0.5, "room_temp": 0.5, "humidity": 3.0, "battery": 5.0, "power": 10.0, "illuminance": None}      # None: a relative step (30 %, at least 20)
 SAMPLE_S = 3600

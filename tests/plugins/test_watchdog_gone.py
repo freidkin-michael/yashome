@@ -196,6 +196,28 @@ def test_a_thread_border_router_s_radio_gone_and_not_answering_are_issues_closed
     assert house.told[1:] == [("watchdog.radio_thread_bed", wd.RADIO_THREAD_BACK, ["Bedroom"])]
 
 
+@pytest.mark.parametrize("r, text", [
+    ({"rest": True, "rcp": True, "radio_gone": False}, "Thread border router Dell is no leader or router for 3 min"),
+    ({"rest": True, "rcp": False, "radio_gone": True}, "Thread border router Dell: its radio is gone for 3 min"),
+    ({"rest": False, "rcp": False, "radio_gone": False}, "Thread border router Dell does not answer for 3 min")])
+def test_a_thread_radio_the_thread_plug_in_told_of_is_on_the_watchdog_page_at_once_and_never_told_twice(house, r, text):
+    """The thread plug-in counts an outage (unwell_since) and tells after its alert_min: the watchdog's issue opens with its
+    notice (the family problems list then has it) on the thread plug-in's clock, and stays quiet: one notice per outage."""
+    r = {"id": "dell", "name": "Dell", **r, "unwell_since": T0 - 120, "radio_told": None}
+    _thread(house, [r])
+    wd.run_once(T0)
+    assert not wd._issues                                                                   # counted, not told, not radio_s yet
+    r["radio_told"] = T0 + 60
+    wd.run_once(T0 + 60)
+    assert set(wd._issues) == {"radio:thread:dell"} and wd._issues["radio:thread:dell"]["text"] == text
+    assert wd.problems(T0 + 60)["open"][0]["key"] == "radio:thread:dell"
+    wd.run_once(T0 + 400)
+    r.update(rest=True, rcp=True, radio_gone=False, unwell_since=None, radio_told=None)
+    wd.run_once(T0 + 500)
+    wd.run_once(T0 + 500 + wd.FLAP_S)
+    assert not wd._issues and house.told == []                                              # the thread plug-in told both
+
+
 def test_the_broker_unreachable_is_one_issue_its_devices_wait_for_it(house):
     house.add("esp", offline_min=60)
     house.mp.setattr(core, "mqtt_client", types.SimpleNamespace(is_connected=lambda: False))

@@ -111,6 +111,9 @@
         <div class="row" style="flex-wrap:wrap;gap:8px"><span class="rlabel">${esc(i18n('Main border router'))}<br><span class="bindcaption">${
             esc(i18n('it leads the network and lets new devices in'))}</span></span><span class="rval">${v.routers.length ? `<select data-main>${v.routers.map(r =>
               `<option value="${esc(r.id)}"${r.main ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>` : ''}</span></div>
+        <div class="row" style="flex-wrap:wrap;gap:8px"><span class="rlabel">${esc(i18n('Radio alert after, min'))}<br><span class="bindcaption">${
+            esc(i18n('a radio that does not answer this long: one notice on the administrators\' phones, one more when it is back'))}</span></span><span class="rval" style="display:flex;gap:6px">
+            <input data-alert type="number" min="1" max="60" value="${esc(String(v.alert_min || 3))}" style="width:70px"><button class="dlg-btn" data-alert-save>${esc(i18n('Save'))}</button></span></div>
         ${v.routers.map(r => routerLine(r, v)).join('') || `<div class="bindcaption">${esc(i18n('No border router yet: install the role Thread border router on a computer with a Thread radio (Computers and servers).'))}</div>`}`;
       box.querySelectorAll('[data-rset]').forEach(b => b.onclick = () => {
         const rb = box.querySelector(`[data-rbox="${b.dataset.rset}"]`), r = v.routers.find(x => x.id === b.dataset.rset);
@@ -121,6 +124,11 @@
       was.forEach(id => { const b = box.querySelector(`[data-rset="${id}"]`); if(b) b.click(); });
       const m = box.querySelector('[data-main]');
       if(m) m.onchange = async () => { try { await send('PATCH', '/api/thread', {main: m.value}); } catch(e){ Home.toast(e.message || String(e)); } draw(); };
+      box.querySelector('[data-alert-save]').onclick = async () => {
+        try { await send('PATCH', '/api/thread', {alert_min: +box.querySelector('[data-alert]').value}); Home.toast(i18n('Saved')); }
+        catch(e){ Home.toast(e.message || String(e)); }
+        draw();
+      };
       const sv = box.querySelector('[data-save]');
       if(sv) sv.onclick = async () => {
         try { await send('PATCH', '/api/thread', {name: box.querySelector('[data-name]').value, channel: +box.querySelector('[data-ch]').value}); Home.toast(i18n('Saved')); }
@@ -296,7 +304,9 @@
                {subject: 'thread', title: 'Nodes', needs: ['GET /api/thread'], render: nodes},
                {subject: 'thread', title: 'Pairing', needs: ['POST /api/thread/pair'], render: pairForm}],
     help: [{id: 'thread.nodes.sort', screen: 'settings:thread', sel: '[data-tn-sort]', at: 'label', title: 'Problems first',
-            text: 'Nodes not seen and weak links on top. Off: by name.'}],
+            text: 'Nodes not seen and weak links on top. Off: by name.'},
+           {id: 'thread.alert', screen: 'settings:thread', sel: '[data-alert]', at: 'label', title: 'Radio alert after, min',
+            text: 'A border router whose radio does not answer (gone from USB, silent, or the router is no leader or router) this many minutes: one notice on the administrators\' phones and a red issue in Health; one more notice when it is well again. When the radio is back the house restarts the border router if its agent does not reconnect.'}],
     addMenu: [{label: 'Thread', hint: 'Lets a new Thread device in by its PSKd', button: 'Pairing', onClick: openPair}],
     onReload: [async () => { try { marks = await api('/api/thread/marks'); } catch(e){ marks = {}; } },
                async () => { if(Home.can('GET /api/thread')) try { keep(await api('/api/thread')); } catch(e){ /* the Nodes tab says why */ } }],

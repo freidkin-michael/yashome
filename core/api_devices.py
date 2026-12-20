@@ -271,9 +271,17 @@ def get_automation(dev_id: str, code: str):
             "schedule": a.get("schedule") or []}
 
 
+def _who(request) -> str:
+    """Where a write came from, for a warning line: the client, the page that sent it and its browser."""
+    if request is None:
+        return "no request (called in the core)"
+    h, c = getattr(request, "headers", None) or {}, getattr(request, "client", None)
+    return f"from {getattr(c, 'host', '?')}, page {h.get('referer') or '-'}, agent {h.get('user-agent') or '-'}"
+
+
 @use_route
 @app.post("/api/automation/{dev_id}/{code}")
-def set_automation(dev_id: str, code: str, body: AutoBody):
+def set_automation(dev_id: str, code: str, body: AutoBody, request: Request = None):
     if dev_id not in DEVICES:
         raise HTTPException(404, "unknown device")
     if (DEVICES[dev_id]["_ctl"].get(code) or {}).get("kind") != "switch":
@@ -311,12 +319,15 @@ def set_automation(dev_id: str, code: str, body: AutoBody):
     if secs > _MAX_DELAY:
         raise HTTPException(400, f"auto-off longer than {_MAX_DELAY // 86400} days")
     with _autos_lock:
+        was = _inching_sec(dev_id, code)
         if secs <= 0 and not sched:
             _autos.pop(key, None)
         else:
             _autos[key] = {"inching_sec": secs, "schedule": sched}
         _prune_rules_disabled()
         _save_settings()
+    if was > 0 and secs <= 0:          # a channel left without its auto-off stays on: say who did it
+        log.warning(f"[automation] {key}: auto-off {was}s removed by POST /api/automation/{key} ({_who(request)})")
     _cancel_inching(key)
     st = _status_copy(dev_id, {})
     if secs > 0 and (st.get("values") or {}).get(code):

@@ -89,12 +89,34 @@
     GONE_ROWS.forEach(([w, k, , , lo]) => { box.querySelector(`[data-w="${w}"]`).onchange = e => put({[k]: Math.max(lo, +e.target.value || lo)}); });
     box.querySelector('[data-w="notify"]').onchange = e => put({notify: e.target.checked});
   };
+  const onLongPart = async box => {                 // Settings -> Watchdog: a switch on longer than its auto-off allows
+    box.innerHTML = `<h3 style="margin:14px 0 8px;font-size:15px">${esc(i18n('On too long'))}</h3>
+      <div class="row"><span class="rlabel">${esc(i18n('Grace after the auto-off, min'))}<br><span class="bindcaption">${esc(i18n('A switch with an auto-off that is still on this long after it is a red issue.'))}</span></span>
+      <input type="number" min="0" max="1440" step="1" data-w="grace" data-autosave style="width:90px"></div>
+      <div class="row"><span class="rlabel">${esc(i18n('Tell the owner'))}<br><span class="bindcaption">${esc(i18n('One notice on the administrators\' phones per time it is on too long, one when it is off.'))}</span></span>
+      <label class="sw"><input type="checkbox" data-w="onotify"> <span>${esc(i18n('On'))}</span></label></div>
+      <div data-w="maxon" class="bindcaption"></div>`;
+    const put = async body => {
+      try { fill(await Home.api('/api/watchdog/on-long', {method: 'PUT', body: JSON.stringify(body)})); Home.toast(i18n('Saved')); }
+      catch(e){ Home.toast(e.message || String(e)); }
+    };
+    const fill = o => {
+      box.querySelector('[data-w="grace"]').value = o.grace_min;
+      box.querySelector('[data-w="onotify"]').checked = !!o.notify;
+      box.querySelector('[data-w="maxon"]').innerHTML = esc(i18n('Longest on, set in a device window:')) + ' ' + (o.max_on.length
+        ? o.max_on.map(m => esc(i18n('{0} ({1}): {2} min', m.name, m.code, m.minutes))).join(', ') : esc(i18n('none')));
+    };
+    try { fill(await Home.api('/api/watchdog/on-long')); } catch(e){ box.querySelectorAll('input').forEach(i => { i.disabled = true; }); }
+    box.querySelector('[data-w="grace"]').onchange = e => put({grace_min: Math.max(0, +e.target.value || 0)});
+    box.querySelector('[data-w="onotify"]').onchange = e => put({notify: e.target.checked});
+  };
   const forgetPage = async box => {                 // Settings -> Watchdog: after how many days a gone device is forgotten by itself
-    const gone = document.createElement('div');
+    const gone = document.createElement('div'), onLong = document.createElement('div');
     box.innerHTML = `<div class="row"><span class="rlabel">${esc(i18n('Forget a gone device after, days'))}<br><span class="bindcaption">${esc(i18n('Its name, room and places go by themselves after this many days away, only while its system runs; 0: never, only by hand (All devices, Forgotten).'))}</span></span>
       <input type="number" min="0" max="3650" step="1" data-w="days" data-autosave style="width:90px"></div>`;
-    box.prepend(gone);
+    box.prepend(gone, onLong);
     gonePart(gone);
+    onLongPart(onLong);
     const inp = box.querySelector('[data-w="days"]');
     try { inp.value = (await Home.api('/api/watchdog/settings')).forget_days; } catch(e){ inp.disabled = true; }
     inp.onchange = async () => {
@@ -112,7 +134,32 @@
       badge.onclick = show;
       box.appendChild(badge); paint();
     }}],
-    modalSections: [{                               // the device window: how fast it answers, how long the house waits
+    modalSections: [{                               // the device window: the longest a switch may stay on, for one without an auto-off
+      match: d => owner && !d.virtual && (d.controls || []).some(c => c.kind === 'switch'),
+      html: () => `<details><summary>${esc(i18n('Longest on'))}</summary><div data-w="lon" class="bindcaption">\u2026</div></details>`,
+      wire(box, d){
+        const out = box.querySelector('[data-w="lon"]'), url = '/api/watchdog/on-long';
+        const draw = o => {
+          out.className = '';
+          const set = Object.fromEntries(o.max_on.filter(m => m.device === d.id).map(m => [m.code, m.minutes]));
+          out.innerHTML = `<div class="bindcaption">${esc(i18n('On longer than this is a red issue and a notice to the owner; a channel with an auto-off is watched by itself.'))}</div>` +
+            (d.controls || []).filter(c => c.kind === 'switch').map(c => `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="rlabel">${esc(i18n(c.label || c.code))}</span>
+            <input type="number" min="1" max="10080" step="1" data-lon="${esc(c.code)}" value="${set[c.code] == null ? '' : set[c.code]}" placeholder="${esc(i18n('none'))}"
+              aria-label="${esc(i18n('Longest on, min'))}" title="${esc(i18n('Longest on, min'))}" style="width:80px"></div>`).join('');
+          out.querySelectorAll('input[data-lon]').forEach(inp => { inp.onchange = async () => {
+            const v = inp.value.trim();
+            try { draw(await Home.api(url, {method: 'PUT', body: JSON.stringify({device: d.id, code: inp.dataset.lon, max_on_min: v ? Math.max(1, +v) : 0})})); Home.toast(i18n('Saved')); }
+            catch(e){ Home.toast(e.message || String(e)); }
+          }; });
+        };
+        let done = false;
+        box.querySelector('details').addEventListener('toggle', async () => {
+          if(done || !box.querySelector('details').open) return;
+          done = true;
+          try { draw(await Home.api(url)); } catch(e){ out.textContent = e.message || String(e); }
+        });
+      },
+    }, {                                            // the device window: how fast it answers, how long the house waits
       match: d => owner && !d.virtual && (d.controls || []).some(c => !/^(sensor|setting)/.test(c.kind) && c.kind !== 'trigger_text' && !c.aux && !c.advanced),
       html: () => `<details><summary>${esc(i18n('Answer time'))}</summary><div data-w="ans" class="bindcaption">\u2026</div></details>`,
       wire(box, d){
@@ -148,6 +195,12 @@
        text: 'A Thread border router without its radio or not answering, zigbee2mqtt offline or the broker unreachable: one issue for it, none for each device behind it.'},
       {id: 'watchdog.notify', screen: 'settings:watchdog', sel: '[data-w="notify"]', title: 'Tell the owner',
        text: 'On: one notice on the administrators\' phones when a device or a radio goes missing and one when it is back; many at once are one notice. The Zigbee and Thread plug-ins tell of their own devices and radios themselves. Off: the issues still open.'},
+      {id: 'watchdog.grace', screen: 'settings:watchdog', sel: '[data-w="grace"]', title: 'Grace after the auto-off, min',
+       text: 'A switch with an auto-off that is still on its auto-off time plus this many minutes is a red issue in the Health report: the auto-off was lost or did not work.'},
+      {id: 'watchdog.onotify', screen: 'settings:watchdog', sel: '[data-w="onotify"]', title: 'Tell the owner',
+       text: 'On: one notice on the administrators\' phones each time a switch is on too long, and one when it is off again. Off: the issue still opens.'},
+      {id: 'watchdog.lon', screen: 'device', sel: '[data-lon]', title: 'Longest on, min',
+       text: 'For a switch without an auto-off: on longer than this is a red issue and a notice to the owner. The house does not turn it off. Empty: not watched.'},
       {id: 'watchdog.badge', screen: 'header', sel: '[data-w="badge"]', title: 'Health',
        text: 'The house checks itself every 45 seconds: the dot is green when all is well, else yellow, orange or red by the worst open issue, and the number counts them. It opens the report; only the owner sees it.'},
       {id: 'watchdog.close', screen: 'watchdog', screenName: 'Home health', sel: '[data-w="close"]', title: 'Close', text: 'Closes the report; it is checked on in the background.'},

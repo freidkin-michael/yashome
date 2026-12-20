@@ -70,7 +70,7 @@ The card says "Held since hh:mm" or "Released at hh:mm: <why>", and what the rad
 target, nobody): walk out of the room and read the gate to set the door gates. The hold is applied where the core takes in a
 generic-MQTT report (`core.VALUE_FILTERS`), so the status cache, the rules and bindings (a light bound to the presence), the history
 and the dashboard all see the held value, with no edit of a rule. The radar's own value stays visible as the channel
-`presence_raw`, beside `radar_moving`, `radar_still` and `radar_moving_distance` (cm; gate = distance / 75 cm): a part
+`presence_raw`, beside `radar_moving`, `radar_still` and `radar_moving_distance` (cm; gate = distance / 75 cm on an LD2410 (0-8), / 70 cm on an LD2420 (0-15); the door gates always count 75 cm gates and need a moving-target topic, a stock LD2420 has none): a part
 of the device (`radar-hold`) the plug-in adds while the option is on. Their topics are the ones the device has beside
 the presence: a yashGen node (it has a description) `moving_target`, `still_target`, `sensor/moving_distance`, and none
 it does not have (an LD2420 has no target topics: its presence alone keeps the hold); a device without a description
@@ -107,8 +107,8 @@ Routes (all with the house token):
 | `GET /api/radar/sessions/{sid}` | `{state: sitting / sat / sampling / sampled / checking, seconds, sit_seconds, grace, elapsed, gates, live, sit, peak, old, now, presence, job}` (`now`: the thresholds as last read back; `job`: the last Apply, as in the jobs row); each read keeps it alive |
 | `GET /api/radar/{id}/hold` | keep presence while still: `{config (on, silent_s = the leave delay, exit_on, exit_from, exit_to, empty_s, max_s = a still target with no movement, the three topics), limits, state (held, since, last_motion, released {why: exit / max / silent / offline / off, at}, raw, moving, still, gate)}` |
 | `PATCH /api/radar/{id}/hold` | `{on, exit_on, exit_from, exit_to, empty_s, max_s, silent_s, moving_topic, still_topic, distance_topic}`: clamped; off releases at once; as GET |
-| `GET /api/radar/{id}/live` | the card's live state: `{device, present, raw, moving, still, gate, hold_on, held, since, last_motion_s, release: {why, in_s} or null, released, silent_s, energy: {gates, gate_m, move, still, move_threshold, still_threshold} or null, live_s}` (energies only while engineering mode is on; `raw`, `moving`, `still`, `gate` are null while the hold is off) |
-| `PATCH /api/radar/settings` | `{seconds, margin, timeout_max, gap, readback, tries, still_seconds, leave_s, min_ratio, live_s}`: the settings, clamped (`gap` 0.5-10 s, `readback` 2-30 s, `tries` 1-5, `still_seconds` 10-300, `leave_s` 0-120, `min_ratio` 1-10, `live_s` 2-60) |
+| `GET /api/radar/{id}/live` | the card's live state: `{device, present, raw, moving, still, gate, hold_on, held, since, last_motion_s, release: {why, in_s} or null, released, silent_s, energy: {gates, gate_m, move, still, move_threshold, still_threshold} or null, live_s, door_gate, gate_cm, triggers: {items: [{at, gate, cm, found, s, open, cut}] newest first, total, blips: [{gate, count}], n, blip_s, window_s, log, distance, module, gate_cm, max_gate}}` (energies only while engineering mode is on; `raw`, `moving`, `still`, `gate` are null while the hold is off) |
+| `PATCH /api/radar/settings` | `{seconds, margin, timeout_max, gap, readback, tries, still_seconds, leave_s, min_ratio, live_s, trig_n, trig_blip_s, trig_window_s, trig_log}`: the settings, clamped (`trig_n` 1-50, `trig_blip_s` 1-120, `trig_window_s` 1-10, `trig_log` 0-1, `gap` 0.5-10 s, `readback` 2-30 s, `tries` 1-5, `still_seconds` 10-300, `leave_s` 0-120, `min_ratio` 1-10, `live_s` 2-60) |
 | `POST /api/radar/sessions/{sid}/propose` | `{margin}`: `{margin, move, still, checks, min_ratio}` (lists per gate; `checks` as in the check row) |
 | `POST /api/radar/sessions/{sid}/check` | `{move, still}` as edited: `{checks: {move, still}, min_ratio}`; per gate `{ratio, warn, warns}` or null; `warns` lists all of `ceiling`, `deaf`, `thin` that hold, `warn` is the first or null; `ratio` is cut to 0.1 for display |
 | `POST /api/radar/sessions/{sid}/apply` | `{move, still}`: the changed thresholds written in the background (`job` of the view); state checking; 400 for a threshold at the top of the scale (100) |
@@ -137,3 +137,14 @@ the factory) is set to 10 s and applied, so a light goes off soon after the room
 stays (`plugin-data/radar/module-defaults.json` lists the done ones). The mode must say Calibrate within 6 s; a module firmware older than 1.5.4 stays in Simple
 mode, the job says so and sets Normal (nothing is kept). Stopped or failed: Normal, nothing kept. The zones show the
 module firmware (`radar_firmware`).
+
+## Last triggers
+
+On every raw presence OFF->ON of a device with a presence (hold on or off) the plug-in records where it came from: the gate
+of the moving distance at that moment, or the first reading within `trig_window_s` s after it (a reading just before counts
+too), and how long the ON lasted. A radar with no distance channel records the gate as unknown. The card has a folded
+"Last triggers" list (the last `trig_n` ones: time, gate, cm, length) and the count of short ones (under `trig_blip_s` s)
+per gate for the last 24 h; an ON still open shows "still on", one cut by a restart has no length and is not counted as short.
+With `trig_log` on each ON writes one history event (`radar_trigger`: gate, `distance_cm`); no per-reading events. A gate is
+distance / 70 cm (0-15) on an LD2420 and / 75 cm (0-8) otherwise. The ring is `plugin-state/radar/triggers.json`.
+Nothing is sent to the device.

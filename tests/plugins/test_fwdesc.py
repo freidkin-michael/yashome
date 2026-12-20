@@ -31,7 +31,8 @@ def wire(d, packed=False):
 @pytest.fixture
 def fw(monkeypatch, tmp_path):
     monkeypatch.setattr(me, "DATA", tmp_path)
-    for d in (me._pending, me._want, me._seen):
+    monkeypatch.setattr(me, "REBUILD_RETRY_S", ())                # the retries: test_a_lost_first_ask_is_retried
+    for d in (me._pending, me._want, me._seen, me._asked):
         d.clear()
     me._warned.clear()
     monkeypatch.setattr(me, "_house_secrets", lambda: {"hunter2-secret-value"})
@@ -320,3 +321,88 @@ def test_other_plug_ins_ask_whether_a_node_is_described_and_get_its_topics_expan
     assert got["entities"][0]["state_topic"] == "air-0a0b0c/number/t/state"
     assert me._load("devices", "air-0a0b0c")["description"]["entities"][0]["command_topic"] == "~/number/t/command"   # the copy stays as sent
     assert me.description_of({"id": "x", "controls": []}) == (None, None)
+
+
+# ---- rebuild bundles (fwgen docs/rebuild-bundle.md)
+def bundle(name="presence", h="abcdef012345", bid="0123456789ab", sealed=True, extra=None):
+    body = {"v": 1, "name": name, "build": {"hash": h, "id": bid}, "role": {"transport": "thread"},
+            "device_yaml": f"name: {name}\n", "yaml": "ota:\n- password: !secret ota_password\n",
+            "sealed": {"alg": "A256GCM", "kid": "0badc0de", "nonce": "AAAA", "ct": "BBBB"} if sealed else None}
+    body.update(extra or {})
+    data = base64.b64encode(gzip.compress(json.dumps(body).encode())).decode()
+    return json.dumps({"fwrb": 1, "name": name, "hash": h, "id": bid, "enc": "gzip+base64", "data": data}).encode()
+
+
+def test_a_new_build_asks_for_its_rebuild_bundle_once_and_keeps_the_answer(fw, monkeypatch):
+    sent = []
+    monkeypatch.setattr(core, "_mqtt_pub", lambda cli, topic, payload=None, retain=False: sent.append((topic, payload, retain)))
+    monkeypatch.setattr(core, "_mqtt_client", object())
+    d = desc("presence-abc123")
+    feed("presence-abc123", d)
+    assert sent == [("presence-abc123/fwgen/rebuild/get", "1", False)]
+    me._seen.clear()
+    feed("presence-abc123", d)                                            # a reconnect within the hour: not asked again
+    assert len(sent) == 1
+    h = me.canonical_hash(d)
+    me.on_node(["presence-abc123", "fwgen", "rebuild"], bundle(h=h), False)
+    rec = me.rebuild_of("presence-abc123")
+    assert rec["hash"] == h and rec["id"] == "0123456789ab" and rec["sealed"] and rec["kid"] == "0badc0de"
+    assert rec["line"] == bundle(h=h).decode() and rec["role"] == {"transport": "thread"} and not rec["empty"]
+    me._asked.clear()
+    me._seen.clear()
+    feed("presence-abc123", d)                                            # its bundle is kept: never asked again
+    assert len(sent) == 1
+
+
+def test_rebuild_bundles_refused_kept_empty_and_removed(fw, monkeypatch):
+    monkeypatch.setattr(core, "_mqtt_pub", lambda cli, topic, payload=None, retain=False: None)
+    monkeypatch.setattr(core, "_mqtt_client", object())
+    put = lambda node, raw: me.on_node([node, "fwgen", "rebuild"], raw, False)
+    put("presence-abc123", bundle(name="other-node"))                  # another device's bundle
+    put("presence-abc123", bundle(extra={"yaml": "password: hunter2-secret-value\n"}))   # a house secret in the open
+    put("presence-abc123", b"x" * (me.REBUILD_MAX_WIRE + 1))
+    put("presence-abc123", b'{"fwrb":1,"enc":"gzip+base64","data":"!!"}')
+    bomb = base64.b64encode(gzip.compress(b" " * (me.REBUILD_MAX_DECODED + 10))).decode()
+    put("presence-abc123", json.dumps({"fwrb": 1, "name": "presence", "enc": "gzip+base64", "data": bomb}).encode())
+    assert me.rebuild_of("presence-abc123") is None
+    put("presence-abc123", b'{"fwrb":1,"name":"presence","empty":true}')
+    assert me.rebuild_of("presence-abc123")["empty"] is True
+    put("presence-abc123", bundle(sealed=False))
+    assert me.rebuild_of("presence-abc123")["sealed"] is False
+    me.on_node(["presence-abc123", "fwgen", "rebuild", "get"], b"1", False)  # the house's own ask: not a bundle
+    assert me.rebuild_of("presence-abc123")["sealed"] is False
+    feed("presence-abc123", desc("presence-abc123"))
+    me.on_removed({"id": "k", "transport": "mqtt", "esphome_node": "presence-abc123", "controls": []})
+    assert me.rebuild_of("presence-abc123") is None
+
+
+def test_a_new_build_within_the_hour_is_asked_at_once(fw, monkeypatch):
+    sent = []
+    monkeypatch.setattr(core, "_mqtt_pub", lambda cli, topic, payload=None, retain=False: sent.append(topic))
+    monkeypatch.setattr(core, "_mqtt_client", object())
+    feed("presence-abc123", desc("presence-abc123"))                     # the old firmware: asked, never answers
+    me._seen.clear()
+    feed("presence-abc123", desc("presence-abc123", extra={"modules": [{"uid": "a1"}]}))   # reflashed minutes later
+    assert sent == ["presence-abc123/fwgen/rebuild/get"] * 2
+
+
+def test_a_lost_first_ask_is_retried_until_the_bundle_comes(fw, monkeypatch):
+    sent, timers = [], []
+    monkeypatch.setattr(core, "_mqtt_pub", lambda cli, topic, payload=None, retain=False: sent.append(topic))
+    monkeypatch.setattr(core, "_mqtt_client", object())
+    monkeypatch.setattr(me, "REBUILD_RETRY_S", (30.0, 120.0))
+
+    class Timer:                                                          # run by hand, in order
+        def __init__(self, delay, fn, args):
+            timers.append((delay, fn, args))
+        def start(self):
+            pass
+    monkeypatch.setattr(me.threading, "Timer", Timer)
+    d = desc("presence-abc123")
+    feed("presence-abc123", d)
+    assert sent == ["presence-abc123/fwgen/rebuild/get"] and [t[0] for t in timers] == [30.0, 120.0]
+    timers[0][1](*timers[0][2])                                           # 30 s: still no bundle -> asked again
+    assert len(sent) == 2
+    me.on_node(["presence-abc123", "fwgen", "rebuild"], bundle(h=me.canonical_hash(d)), False)
+    timers[1][1](*timers[1][2])                                           # 120 s: the bundle came -> not asked
+    assert len(sent) == 2

@@ -38,7 +38,8 @@ home they can read end to end, on a Raspberry Pi or an old laptop, with a broker
   `home/cmd/` (`MQTT_BACKEND_ONLY`): a script uses REST `/control` or the backend account.
 - **Rules without code.** A rule is a trigger (device event, time, sensor threshold), optional
   conditions and actions. Per channel: schedules ("on at 06:00 on weekdays") and auto-off
-  ("switch off 60 minutes after any on"), including a manual press.
+  ("switch off 60 minutes after any on"), including a manual press. A time rule that turns a channel
+  on sets its auto-off in the same form; an auto-off goes only when deleted or cleared, after a question.
 - **Rooms and favourites.** The dashboard groups by room (the room a device serves: its window's Serves,
   else where it stands), keeps a favourites strip, shows live
   state over a WebSocket and re-syncs itself if the broker restarts.

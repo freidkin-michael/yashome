@@ -241,7 +241,8 @@
   "Leftover data": "Остатки данных",
   "Presence disagrees": "Присутствие не сходится",
   "House problem": "Проблема в доме",
-  "administrators' phones only": "только для телефонов администраторов"
+  "administrators' phones only": "только для телефонов администраторов",
+  "On too long": "\u0412\u043a\u043b\u044e\u0447\u0435\u043d\u043e \u0441\u043b\u0438\u0448\u043a\u043e\u043c \u0434\u043e\u043b\u0433\u043e"
  },
  "he": {
   "Family phones": "טלפוני המשפחה",
@@ -485,6 +486,7 @@
   "Leftover data": "שאריות נתונים",
   "Presence disagrees": "נוכחות לא תואמת",
   "House problem": "בעיה בבית",
-  "administrators' phones only": "לטלפונים של מנהלים בלבד"
+  "administrators' phones only": "לטלפונים של מנהלים בלבד",
+  "On too long": "דולק יותר מדי זמן"
  }
 }

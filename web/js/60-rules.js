@@ -55,7 +55,9 @@ function ruleTitle(r){
   if(r.kind === 'schedule'){
     const tm = (w.times && w.times[0]) || {}, days = tm.days || [];
     const dl = days.length === 7 ? '' : ' (' + days.map(d => DOW[d - 1]).join(',') + ')';
-    return `${showName(t.device_name)}: ${onOffWord(t.action === 'on', t.device, t.code)} ${i18n('at')} ${tm.time}${dl}`;
+    const ao = t.action === 'on' ? chAutoOff(t.device, t.code, true) : 0;      // an on row shows its channel's auto-off
+    return `${showName(t.device_name)}: ${onOffWord(t.action === 'on', t.device, t.code)} ${i18n('at')} ${tm.time}${dl}`
+      + (ao ? ', ' + i18n('off after {0}', durWords(ao)) : '');
   }
   if(r.kind === 'inching') return `${showName(t.device_name)}: ${i18n('auto-off')} ${t.after}${i18n('s')} ${i18n('after turning on')}`;
   return r.title || r.id;
@@ -99,6 +101,16 @@ function isDiag(d, s){ return !!(s.advanced || DIAG_CODE.test(s.code || '') || (
 function durWords(sec){
   const n = Number(sec) || 0;
   return n >= 60 && n % 60 === 0 ? i18n('{0} min', n / 60) : n >= 60 ? i18n('{0} min', Math.round(n / 6) / 10) : i18n('{0} s', n);
+}
+// a channel's auto-off seconds as the rules list has it; enabledOnly: 0 while its rule is switched off
+function chAutoOff(dev, code, enabledOnly){
+  const r = (RULES || []).find(x => x.id === `a|${dev}/${code}|inch`);
+  return r && !(enabledOnly && r.enabled === false) ? +(((r.then || [])[0] || {}).after || 0) : 0;
+}
+// the question before a channel loses its auto-off: it names the device and the minutes
+function autoOffDropAsk(name, secs){
+  return i18n('Remove the auto-off of {0} ({1} min)? Without it the channel stays on until something turns it off.',
+              name, +((Number(secs) || 0) / 60).toFixed(1));
 }
 function fmtUptime(sec){
   const m = Math.floor(Number(sec) / 60), h = Math.floor(m / 60), dd = Math.floor(h / 24);
@@ -363,7 +375,9 @@ function ruleCard(r){
   };
   c.querySelector('.rule-del').onclick = async (e)=>{
     e.stopPropagation();
-    if(!confirm(i18n('Delete the rule?\n')+ruleTitle(r))) return;
+    const t0 = (r.then || [])[0] || {};
+    if(!confirm(r.kind === 'inching' ? autoOffDropAsk(showName(t0.device_name), t0.after)
+                                     : i18n('Delete the rule?\n')+ruleTitle(r))) return;
     try{
       await api('/api/rules/delete', {method:'POST',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify({id:r.id})});
@@ -870,7 +884,11 @@ function rbActionFields(type, rule){
   }
   const t = rule ? rule.then[0] : null;
   const acts = actionPairs(type, t ? t.device : '', t ? t.code : '');
-  const forHtml = (type==='time') ? '' : `
+  // a time rule that turns a channel on offers the channel's own auto-off beside it (one value per channel)
+  const forHtml = (type==='time') ? `
+    <div class="rb-row"><label>${i18n('Turn off after')}</label>
+      <input id="rb-toff" type="number" min="0" step="any" placeholder="${i18n('empty: no auto-off')}" style="width:130px"> ${i18n('min')}</div>
+    <div class="bindcaption" id="rb-toffcap">${i18n('The channel\'s auto-off: it turns off this long after any turn-on, not only this one.')}</div>` : `
     <div class="rb-row"><label>${i18n('Duration')}</label>
       <input id="rb-for" type="number" min="0" step="any" placeholder="${i18n('empty: stays so')}"
              style="width:130px" value="${t&&t.for?+(t.for / 60).toFixed(3):''}"> ${i18n('min')}
@@ -916,13 +934,26 @@ function rbActionFields(type, rule){
     const forRow = document.getElementById('rb-for');
     if(forRow) forRow.parentElement.style.display =
       (aact.value==='on'||aact.value==='off') ? '' : 'none';
+    syncOff();
+  };
+  // Turn off after: the chosen channel's auto-off until the user types; shown for an on row only
+  const syncOff = ()=>{
+    const off = document.getElementById('rb-toff'), aact = document.getElementById('rb-aact');
+    if(!off) return;
+    if(!off.dataset.touched){ const s = chAutoOff(tsel.value, csel().value); off.value = s ? +(s / 60).toFixed(3) : ''; }
+    const show = aact.value === 'on' ? '' : 'none';
+    off.parentElement.style.display = show; document.getElementById('rb-toffcap').style.display = show;
   };
   const rebuild = ()=>{ csel().innerHTML =
       codeOptsFor(tsel.value, type==='time' ? ['switch'] : ['switch','bright'], t?t.code:'');
     syncActs(); };
   tsel.onchange = rebuild; rebuild();
   csel().addEventListener('change', syncActs);
-  if(type!=='time'){
+  if(type==='time'){
+    const off = document.getElementById('rb-toff');
+    off.oninput = ()=>{ off.dataset.touched = '1'; };
+    document.getElementById('rb-aact').onchange = syncOff;
+  } else {
     const fin = document.getElementById('rb-for');
     const rtg = document.getElementById('rb-retrig');
     const cap = document.getElementById('rb-forcap');
@@ -1014,7 +1045,7 @@ function rbReadTimeWindow(){
 function rbSentence(p, T){
   const then = p.type === 'deviceon' ? T('turn it off after {0} s', p.after || '') : p.tgt ? T('{0}: {1}', p.tgt, p.act || '') : '';
   if(!then) return '';
-  if(p.type === 'time') return p.time ? T('At {0} -> {1}', p.time, then) : '';
+  if(p.type === 'time') return p.time ? T('At {0} -> {1}', p.time, then) + (p.off ? ', ' + T('off after {0}', T('{0} min', p.off)) : '') : '';
   if(p.type === 'deviceon') return p.src ? T('When {0} is turned on -> {1}', p.src, then) : '';
   if(!(p.src && p.event)) return '';
   const s = T('When {0} ({1}) -> {2}', p.src, p.event, then);
@@ -1033,7 +1064,8 @@ function rbParts(){
   const tgt = rbOptText('rb-atgt'), ch = rbOptText('rb-acode');
   const multi = document.querySelectorAll('#rb-acode option').length > 1;
   const p = {type, tgt: tgt && ch && multi ? `${tgt} ${ch}` : tgt, act: rbOptText('rb-aact')};
-  if(type === 'time'){ const t = document.getElementById('rb-time'); p.time = t ? t.value.trim() : ''; }
+  if(type === 'time'){ const t = document.getElementById('rb-time'), o = document.getElementById('rb-toff'), a = document.getElementById('rb-aact');
+    p.time = t ? t.value.trim() : ''; p.off = o && a && a.value === 'on' && +o.value > 0 ? +o.value : 0; }
   else if(type === 'deviceon'){ p.src = named('rb-odev'); const a = document.getElementById('rb-after'); p.after = a ? a.value : ''; p.tgt = p.src; }
   else if(type === 'sensor'){ p.src = named('rb-sdev'); p.event = [rbOptText('rb-scode'), rbOptText('rb-sedge')].filter(Boolean).join(' ');
     if(rbEndOn()){
@@ -1134,6 +1166,9 @@ async function rbSave(editRule, dry){
       if(!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)) throw new Error(i18n('the time as HH:MM, 24-hour'));
       const days = [...document.querySelectorAll('#rb-tfields .rb-day.on')].map(b=>+b.dataset.d);
       if(!days.length) throw new Error(i18n('pick at least one day'));
+      const offEl = document.getElementById('rb-toff');       // an on row: the channel's auto-off in minutes, empty = none
+      const offMin = action === 'on' && offEl ? +(offEl.value || 0) : null;
+      if(offMin !== null && !(offMin >= 0)) throw new Error(i18n('the auto-off as minutes, 0 or more'));
       if(dry){ rbCheckFree(`a|${dev}/${code}|sched|${time}|${action}`, editRule); return ok(); }
       const cur = await api(`/api/automation/${encodeURIComponent(dev)}/${encodeURIComponent(code)}`); // no fallback: posting an empty list would wipe the channel's schedule
       // editing a row of this same channel: replace it in one write instead of delete + add
@@ -1142,9 +1177,15 @@ async function rbSave(editRule, dry){
       const sched = rest.concat([{time, days, action}]);
       newId = `a|${dev}/${code}|sched|${time}|${action}`;   // the row's own id: a clash is refused
       rbCheckFree(newId, editRule);
+      // the auto-off goes only with an on row, read fresh: no stale copy of it is ever written back
+      const body = {schedule: sched};
+      if(offMin !== null){
+        body.inching_sec = Math.round(offMin * 60);
+        if((cur.inching_sec || 0) > 0 && body.inching_sec === 0 && !confirm(autoOffDropAsk(rbOptText('rb-atgt') || dev, cur.inching_sec)))
+          throw new Error(i18n('Nothing saved: the auto-off stays.'));
+      }
       await api(`/api/automation/${encodeURIComponent(dev)}/${encodeURIComponent(code)}`,
-        {method:'POST', headers:{'Content-Type':'application/json'},
-         body: JSON.stringify({inching_sec:cur.inching_sec||0, schedule:sched})});
+        {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
     } else if(type==='deviceon'){
       const dev = document.getElementById('rb-odev').value;
       const code = document.getElementById('rb-ocode').value;
@@ -1153,12 +1194,13 @@ async function rbSave(editRule, dry){
       newId = `a|${dev}/${code}|inch`;
       rbCheckFree(newId, editRule);
       if(dry) return ok();
-      const cur = await api(`/api/automation/${encodeURIComponent(dev)}/${encodeURIComponent(code)}`); // no fallback: posting an empty list would wipe the channel's schedule
+      // the auto-off alone: a schedule left out of the body is kept by the server as it is now
       await api(`/api/automation/${encodeURIComponent(dev)}/${encodeURIComponent(code)}`,
-        {method:'POST', headers:{'Content-Type':'application/json'},
-         body: JSON.stringify({inching_sec:after, schedule:cur.schedule||[]})});
+        {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({inching_sec:after})});
     }
-    if(editRule && editRule.id !== newId){
+    // an auto-off edited into another kind of rule stays: only its own delete removes it
+    const keepOld = editRule && /\|inch$/.test(editRule.id) && !/\|inch$/.test(newId);
+    if(editRule && editRule.id !== newId && !keepOld){
       // a new id starts enabled: a rule that was off stays off
       if(editRule.enabled === false) await api('/api/rules/enable', {method:'POST',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify({id:newId, enabled:false})});

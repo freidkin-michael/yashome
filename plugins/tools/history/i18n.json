@@ -1,5 +1,7 @@
 {
  "ru": {
+  "{0}: radar trigger at gate {1} ({2} cm)": "{0}: радар сработал в зоне {1} ({2} см)",
+  "{0}: radar trigger, gate unknown": "{0}: радар сработал, зона неизвестна",
   "History": "\u0418\u0441\u0442\u043e\u0440\u0438\u044f",
   "Everything": "\u0412\u0441\u0451",
   "States": "\u0421\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f",
@@ -74,6 +76,8 @@
   "Everything that happened in the house, and who did it": "Всё, что случилось в доме, и кто это сделал"
  },
  "he": {
+  "{0}: radar trigger at gate {1} ({2} cm)": "{0}: המכ״ם הופעל באזור {1} ({2} ס״מ)",
+  "{0}: radar trigger, gate unknown": "{0}: המכ״ם הופעל, האזור לא ידוע",
   "History": "היסטוריה",
   "Everything": "הכול",
   "States": "מצבים",

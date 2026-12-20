@@ -397,15 +397,7 @@ function buildModal(){
       inp.disabled = off;
       inp.title = off ? i18n('This auto-off is switched off on the Automations tab') : '';
     }).catch(()=>{});
-    inp.onchange = async ()=>{
-      const secs = Math.max(0, Math.min(604800, parseInt(inp.value,10) || 0));
-      inp.value = secs;
-      try{
-        const cur = await api(url);   // no fallback: posting an empty list would wipe the channel's schedule
-        await api(url, {method:'POST', headers:{'Content-Type':'application/json'},
-          body: JSON.stringify({inching_sec:secs, schedule:cur.schedule||[]})});
-      }catch(e){ notifyFail((e && e.message) || String(e)); }
-    };
+    inp.onchange = ()=> autoOffWrite(url, inp, d.name);
   });
 
   // schedule/inching + binding editors removed from the modal -- managed in the
@@ -741,6 +733,18 @@ async function renameDevice(id){
     const cn = document.querySelector('#c_'+CSS.escape(id)+' .name');
     if(cn) cn.innerHTML = devIcon(d) + escapeHtml(showName(r.name));
   }catch(e){ alert(i18n('Could not rename: ')+e.message); }
+}
+
+// the device window's auto-off field written: read fresh, 0 over a set auto-off asks first (Cancel puts it back);
+// the auto-off alone is sent, a schedule left out of the body is kept by the server as it is now
+async function autoOffWrite(url, inp, name){
+  const secs = Math.max(0, Math.min(604800, parseInt(inp.value,10) || 0));
+  inp.value = secs;
+  try{
+    const was = ((await api(url)) || {}).inching_sec || 0;
+    if(was > 0 && secs === 0 && !confirm(autoOffDropAsk(name, was))){ inp.value = was; return; }
+    await api(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({inching_sec:secs})});
+  }catch(e){ notifyFail((e && e.message) || String(e)); }
 }
 
 // One dialog per burst: with the broker down every tap fails, and a per-tap

@@ -97,7 +97,9 @@ PUT    /api/bindings/{src}/{code}/{gesture}     create or change a binding: {tar
                                                 on rules/run, enable and delete
 GET    /api/automation/{dev}/{code}             auto-off + schedule of a channel
 POST   /api/automation/{dev}/{code}             {inching_sec?, schedule?: [{time, days, action}]};
-                                                a field left out keeps its current value
+                                                a field left out keeps its current value; a write that
+                                                takes a set auto-off to 0 is logged at WARNING with the
+                                                route and who sent it (rules/delete of an inch rule too)
 ```
 
 ## Favourites, rooms, layout
@@ -244,6 +246,8 @@ describes them.
 `PUT /api/panels/{name}/beacon` `{on}` is a panel's "Send the house's beacon" (400 for a board without Bluetooth);
 `GET /api/panels` shows it as `beacon: {able, on, minor, state, mac}`, and `GET /api/family/beacon` lists the panels
 that send it from a room (`panels: [{panel, room, major, minor, mac}]`); both READMEs describe them.
+`GET|PUT /api/watchdog/on-long` `{grace_min, notify, device, code, max_on_min}` is the watchdog's "On too long": the grace after a
+switch's auto-off, the owner's notices, a channel's longest on (0: none) (house token); the watchdog README describes it.
 `GET /api/family/me/problems[?key=<notice key>]` is the house's problems for an administrator's phone (its own token; any other
 caller 403): `{count, problems: [{key, notice, check, level, resolved, since, until, title, name, text, hint, device, room}], focus}`,
 the watchdog's open issues and those solved in the last day, in the house's language; the family README describes it.

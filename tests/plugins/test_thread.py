@@ -383,9 +383,9 @@ def test_a_router_whose_radio_is_gone_is_not_restarted_and_says_so(net, agent, r
     assert me._routers["bedroom"]["why"] == "no radio (RCP)" and me._routers["bedroom"]["bad"] == 0
 
 
-def test_a_radio_gone_ten_minutes_reaches_the_owners_once_and_its_return_too(net, monkeypatch):
-    """07.11: both nice!nano RCPs hung after a warm reboot and nobody heard of it for 10 h. The owners' phones hear of a
-    radio gone NO_RADIO_TELL_S once; a check that cannot tell (no radio= from ctl.sh) keeps the count; back: once more."""
+def test_a_radio_gone_alert_min_reaches_the_owners_once_and_its_return_too(net, monkeypatch):
+    """07.11, 08.12: nice!nano RCPs hung after a reboot and nobody heard of it. The owners' phones hear of a radio gone
+    alert_min once; a check that cannot tell (no radio= from ctl.sh) keeps the count; back: once more."""
     told = []
     monkeypatch.setattr(core, "owner_notice", lambda *a: told.append(a))
     _two_up(net)
@@ -394,25 +394,161 @@ def test_a_radio_gone_ten_minutes_reaches_the_owners_once_and_its_return_too(net
     me.tick()
     me.tick()
     assert told == [] and me._routers["bedroom"]["radio_gone"] is True               # not yet: a replug at hand is no news
-    me._routers["bedroom"]["radio_since"] -= me.NO_RADIO_TELL_S - 1
+    me._routers["bedroom"]["unwell_since"] -= me.ALERT_MIN * 60 - 1
     me.tick()
     assert told == []
-    me._routers["bedroom"]["radio_since"] -= 1
+    me._routers["bedroom"]["unwell_since"] -= 1
     me.tick()
-    assert told == [("thread.bedroom.radio", "Thread", me.RADIO_LOST, ("Bedroom", 10))]
-    since = me._routers["bedroom"]["radio_since"]
+    assert told == [("thread.bedroom.radio", "Thread", me.RADIO_LOST, ("Bedroom", me.ALERT_MIN))]
+    assert me.RADIO_LOST.startswith("Thread radio not answering on {0}") and "replug the nice!nano" in me.RADIO_LOST
+    since = me._routers["bedroom"]["unwell_since"]
     net.status["192.0.2.33"].pop("radio")                                             # the computer cannot tell
     me.tick()
     net.status["192.0.2.33"]["radio"] = "no"
     me.tick()
-    assert len(told) == 1 and me._routers["bedroom"]["radio_since"] == since          # told once, the count goes on
-    assert me._routers["dell"]["radio_since"] is None and me._routers["dell"]["radio_told"] is None
+    assert len(told) == 1 and me._routers["bedroom"]["unwell_since"] == since        # told once, the count goes on
+    assert me._routers["dell"]["unwell_since"] is None and me._routers["dell"]["radio_told"] is None
     net.otbrs[2].up = True
     net.status["192.0.2.33"].update(agent="up", radio="yes")
     me.tick()
     me.tick()
     assert told[1:] == [("thread.bedroom.radio", "Thread", me.RADIO_BACK, ("Bedroom",))]
-    assert me._routers["bedroom"]["radio_since"] is None and me._routers["bedroom"]["radio_told"] is None
+    assert me._routers["bedroom"]["unwell_since"] is None and me._routers["bedroom"]["radio_told"] is None
+
+
+def _told(monkeypatch):
+    told = []
+    monkeypatch.setattr(core, "owner_notice", lambda *a: told.append(a))
+    return told
+
+
+def _age(rid, s):
+    """The thread plug-in's own clock moved back: its outage began s seconds earlier."""
+    for k in ("unwell_since", "radio_since"):
+        if me._routers[rid].get(k):
+            me._routers[rid][k] -= s
+
+
+def test_a_radio_there_and_a_leader_is_never_told(net, monkeypatch):
+    told = _told(monkeypatch)
+    _two_up(net)
+    for _ in range(3):
+        me.tick()
+    assert told == [] and all(r["unwell_since"] is None and r["radio_told"] is None for r in me._routers.values())
+    assert me._routers["dell"]["node"]["state"] == "leader"
+
+
+def test_a_radio_missing_at_boot_is_told_once_after_alert_min(net, monkeypatch):
+    """08.12: after the night reboot the RCP never enumerated (no /dev/serial/by-id): the first check of the house already
+    sees it gone; the owners hear of it once alert_min later, never again while it stays gone, and no restart."""
+    told = _told(monkeypatch)
+    net.otbrs[1].dataset, net.otbrs[1].state = NET_A, "leader"
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(running="true", agent="down", radio="no", state="")
+    me.tick()
+    assert me._routers["bedroom"]["radio_gone"] is True and told == []
+    _age("bedroom", me.ALERT_MIN * 60)
+    for _ in range(4):
+        me.tick()
+    assert told == [("thread.bedroom.radio", "Thread", me.RADIO_LOST, ("Bedroom", me.ALERT_MIN))] and _restarts(net) == []
+
+
+@pytest.mark.parametrize("reconnects", [False, True])
+def test_a_radio_that_returns_restarts_the_router_only_when_its_agent_does_not_reconnect(net, monkeypatch, caplog, reconnects):
+    caplog.set_level("WARNING")
+    told = _told(monkeypatch)
+    _radio_gone(net)
+    _age("bedroom", me.ALERT_MIN * 60)
+    me.tick()
+    assert len(told) == 1
+    net.status["192.0.2.33"]["radio"] = "yes"                                         # replugged by hand
+    if reconnects:
+        net.otbrs[2].up = True                                                        # the agent took it again by itself
+        net.status["192.0.2.33"]["agent"] = "up"
+    me.tick()
+    assert _restarts(net) == ([] if reconnects else ["192.0.2.33"])
+    assert ("[thread] Bedroom restarted" in caplog.text) is (not reconnects)          # the house logs its restart
+    if not reconnects:
+        net.otbrs[2].up = True                                                        # the restart brought it up
+        net.status["192.0.2.33"]["agent"] = "up"
+        me.tick()
+    assert told[1:] == [("thread.bedroom.radio", "Thread", me.RADIO_BACK, ("Bedroom",))]
+    me.tick()
+    assert len(told) == 2
+
+
+def test_a_radio_that_vanishes_again_later_is_a_new_outage_told_again(net, monkeypatch):
+    told = _told(monkeypatch)
+    _radio_gone(net)
+    _age("bedroom", me.ALERT_MIN * 60)
+    me.tick()
+    net.otbrs[2].up = True
+    net.status["192.0.2.33"].update(agent="up", radio="yes")
+    me.tick()
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(agent="down", radio="no")
+    me.tick()
+    _age("bedroom", me.ALERT_MIN * 60)
+    me.tick()
+    assert [t[2] for t in told] == [me.RADIO_LOST, me.RADIO_BACK, me.RADIO_LOST]
+
+
+@pytest.mark.parametrize("why", ["rcp", "detached", "child"])
+def test_a_router_up_whose_radio_is_silent_or_that_is_no_leader_or_router_is_told(net, monkeypatch, why):
+    """ot-ctl state fails (the RCP silent: no coprocessor version) or the router is not leader|router for alert_min."""
+    told = _told(monkeypatch)
+    _two_up(net)
+    if why == "rcp":
+        net.otbrs[2].rcp = False
+    else:
+        net.otbrs[2].state = why
+    me.tick()
+    assert told == [] and me._routers["bedroom"]["unwell_since"] is not None
+    _age("bedroom", me.ALERT_MIN * 60)
+    me.tick()
+    assert told == [("thread.bedroom.radio", "Thread", me.RADIO_LOST, ("Bedroom", me.ALERT_MIN))]
+
+
+@pytest.mark.parametrize("state, agent, bad", [("leader", "up", False), ("router", "up", False), ("leader", "down", True), ("", "up", True)])
+def test_a_router_the_house_cannot_reach_counts_by_ot_ctl_state_in_its_status(net, monkeypatch, state, agent, bad):
+    """REST silent (the helper's tunnel): ctl.sh status over ssh tells ot-ctl state; a leader whose agent runs is no outage."""
+    _told(monkeypatch)
+    _two_up(net)
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(running="true", agent=agent, radio="yes", state=state)
+    me.tick()
+    assert (me._routers["bedroom"]["unwell_since"] is not None) is bad
+
+
+def test_a_flashed_radio_is_no_outage_and_tells_nothing(net, monkeypatch):
+    told = _told(monkeypatch)
+    _two_up(net)
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(running="false", agent="down", radio="no", flashing="1")
+    for _ in range(3):
+        me._routers["bedroom"]["unwell_since"] = time.time() - me.ALERT_MIN * 60 - 1
+        _tick()
+    assert told == [] and me._routers["bedroom"]["unwell_since"] is None
+
+
+def test_alert_min_is_a_setting_of_the_dashboard(net, monkeypatch):
+    told = _told(monkeypatch)
+    assert net.get("/api/thread", headers=HOUSE).json()["alert_min"] == me.ALERT_MIN == 3
+    for bad in (0, 61, "x"):
+        assert net.patch("/api/thread", headers=HOUSE, json={"alert_min": bad}).status_code in (400, 422), bad
+    r = net.patch("/api/thread", headers=HOUSE, json={"alert_min": 10})
+    assert r.status_code == 200 and r.json()["alert_min"] == 10 and me._cfg["alert_min"] == 10
+    _radio_gone(net)
+    _age("bedroom", me.ALERT_MIN * 60)
+    me.tick()
+    assert told == []                                                                  # 3 min is not 10 now
+    _age("bedroom", 7 * 60)
+    me.tick()
+    assert told == [("thread.bedroom.radio", "Thread", me.RADIO_LOST, ("Bedroom", 10))]
+    for raw, want in (({"alert_min": 7}, 7), ({"alert_min": 0}, 3), ({"alert_min": True}, 3), ({"alert_min": "5"}, 3), ({}, 3)):
+        monkeypatch.setattr(core, "cfg_section", lambda name, default, raw=raw: raw)
+        me._load_cfg()
+        assert me._cfg["alert_min"] == want, raw
 
 
 def _radio_gone(net):
@@ -490,7 +626,8 @@ def test_a_gone_radio_s_count_survives_a_home_restart(net, monkeypatch):
     monkeypatch.setattr(core, "owner_notice", lambda *a: told.append(a))
     monkeypatch.setattr(core, "atomic_json_dump", lambda f, v, **kw: writes.append(f.name) or dump(f, v, **kw))
     _radio_gone(net)
-    me._routers["bedroom"]["radio_since"] -= me.NO_RADIO_TELL_S
+    me._routers["bedroom"]["radio_since"] -= me.ALERT_MIN * 60
+    me._routers["bedroom"]["unwell_since"] -= me.ALERT_MIN * 60
     for _ in range(me.KICK_MAX):
         _tick()
         me._routers["bedroom"]["kicked"] -= me.KICK_GAP_S
@@ -533,7 +670,7 @@ def test_a_router_whose_radio_is_flashed_is_left_alone(net):
     net.status["192.0.2.33"]["radio"] = "no"                                        # in the bootloader
     for _ in range(3):
         b = me._routers["bedroom"]                                                   # a kick and a notice would be due by now
-        b.update(kicked=None, status_ts=0, radio_since=time.time() - me.NO_RADIO_TELL_S - 1)
+        b.update(kicked=None, status_ts=0, radio_since=time.time() - me.ALERT_MIN * 60 - 1, unwell_since=time.time() - me.ALERT_MIN * 60 - 1)
         _tick()
     b = me._routers["bedroom"]
     assert _restarts(net) == [] and _asked(net, "kick") == [] and b["radio_since"] is None and b["radio_gone"] is False
@@ -1111,7 +1248,7 @@ ENTRY_SHA = "40329c4ae07428ed20b1a70c9758868120104c8d9d27989379f8a6cfc72cf033"  
 STUBS = {"ip": "echo 'default via 192.0.2.1 dev eno1 proto static'",
          "docker": ('case "$1" in ps) [ -n "${FAKE_OTHER:-}" ] && echo "$FAKE_OTHER openthread/otbr@sha256:00";; compose) echo "compose $*" >> "$LOG"; [ "$2" != up ] || [ -z "${FAKE_UP_FAIL:-}" ] || exit 1;;'
                     ' run) echo "${FAKE_SHA:-' + ENTRY_SHA + '}  /app/etc/docker/test/docker_entrypoint.sh";; esac; exit 0'),
-         "modprobe": 'echo "modprobe $*" >> "$LOG"', "curl": "exit 0", "sleep": "exit 0"}
+         "modprobe": 'echo "modprobe $*" >> "$LOG"', "sysctl": 'echo "sysctl $*" >> "$LOG"', "curl": "exit 0", "sleep": "exit 0"}
 
 
 def _render(tmp_path, radio="usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011-if00-port0", baud="460800", more=(), edit=None, **env):
@@ -1125,6 +1262,7 @@ def _render(tmp_path, radio="usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_0011
     (byid / radio).touch()
     text = (REPO / "helper" / "roles" / "thread-install.sh").read_text()
     text = text.replace("/opt/yashome-thread", str(tmp_path / "opt")).replace("/etc/modules-load.d", str(tmp_path))
+    text = text.replace("/etc/sysctl.d", str(tmp_path))
     text = text.replace('"/dev/serial/by-id/$RADIO" ]', f'"{byid}/$RADIO" ]')
     text = text.replace("[ -S /run/systemd/journal/dev-log ]", "true")
     if edit:
@@ -1163,8 +1301,10 @@ def test_the_role_writes_the_pinned_otbr_on_the_chosen_radio_with_trel_on_the_la
     assert "imuxsock" not in (tmp_path / "opt" / "rsyslog.conf").read_text()           # the host keeps its /dev/log
     assert (tmp_path / "opt" / "syslog").read_text() == ""
     assert (tmp_path / "yashome-thread.conf").read_text() == "iptable_nat\niptable_filter\n"
+    arp = tmp_path / "60-yashome-thread-arp.conf"
+    assert arp.read_text() == "net.ipv4.conf.all.arp_ignore = 1\nnet.ipv4.conf.all.arp_announce = 2\n"
     log = (tmp_path / "log").read_text()
-    assert "modprobe iptable_nat" in log and "compose compose up -d" in log
+    assert "modprobe iptable_nat" in log and "compose compose up -d" in log and f"sysctl -q -p {arp}" in log
     assert os.access(tmp_path / "opt" / "ctl.sh", os.X_OK) and subprocess.run(["sh", "-n", str(tmp_path / "opt" / "ctl.sh")]).returncode == 0
 
 
@@ -1303,12 +1443,53 @@ def test_ctl_status_lets_the_nodes_mqtt_through_docker_forward_drop_once(tmp_pat
     assert r.returncode == 0 and sum(x.startswith("-D") for x in (tmp_path / "ipt").read_text().splitlines()) == 2
 
 
-NANO = "usb-Nordic_Semiconductor_ASA_Yashome_Thread_RCP_B96B1655B5A14C86-if00"
+def test_ctl_status_tells_a_backbone_without_a_lan_route_and_adds_nothing(tmp_path):
+    """15.12: the n150's Wi-Fi answered ARP for its cable's address, NetworkManager dropped the cable's routes and forward
+    silently let nothing through. Now status says forward=no_lan; no DOCKER-USER chain (no docker): nothing to tell."""
+    assert _render(tmp_path).returncode == 0
+    b = tmp_path / "fbin"
+    b.mkdir()
+    (b / "docker").write_text("#!/bin/sh\necho false\n")
+    (b / "ip").write_text("#!/bin/sh\nexit 0\n")
+    (b / "iptables").write_text(FAKE_IPT)
+    for f in b.iterdir():
+        f.chmod(0o755)
+    env = {"PATH": f"{b}:/usr/bin:/bin", "IPT": str(tmp_path / "ipt")}
+    r = subprocess.run(["sh", str(tmp_path / "opt" / "ctl.sh"), "status"], capture_output=True, text=True, env=env)
+    assert r.returncode == 0 and r.stdout.splitlines() == ["forward=no_lan", "routes_fixed=0", "running=false", "radio=no"]
+    assert not [x for x in (tmp_path / "ipt").read_text().splitlines() if x.startswith("-I")]
+    (b / "iptables").write_text('#!/bin/sh\n[ "$1" != -S ] || exit 1\n')
+    r = subprocess.run(["sh", str(tmp_path / "opt" / "ctl.sh"), "status"], capture_output=True, text=True, env=env)
+    assert r.returncode == 0 and r.stdout.splitlines() == ["routes_fixed=0", "running=false", "radio=no"]
+
+
+def test_a_backbone_without_a_lan_route_reaches_the_owners_once_and_its_return_too(net, monkeypatch):
+    """forward=no_lan from ctl.sh status: one notice, not again at the next check; the route back: one more."""
+    told = _told(monkeypatch)
+    _two_up(net)
+
+    def check():
+        me._routers["bedroom"]["status_ts"] = 0          # a new status each time
+        me.tick()
+    net.status["192.0.2.33"]["forward"] = "no_lan"
+    check()
+    check()
+    assert told == [("thread.bedroom.lan", "Thread", me.NO_LAN, ("Bedroom",))]
+    assert me._routers["dell"].get("lan_told") is None
+    net.status["192.0.2.33"].pop("forward")
+    check()
+    check()
+    assert told[1:] == [("thread.bedroom.lan", "Thread", me.LAN_BACK, ("Bedroom",))]
+    assert me._routers["bedroom"]["lan_told"] is None
+
+
+NANO ="usb-Nordic_Semiconductor_ASA_Yashome_Thread_RCP_B96B1655B5A14C86-if00"
 
 
 def _usb_world(tmp_path, place="3-2.3.1"):
     """ctl.sh against a made-up /dev/serial/by-id and /sys: the nano at USB place `place`; stub logger, docker, sleep.
-    sleep logs itself with the hub port's disable value, and brings the radio back once that port is on again (BACK=1)."""
+    sleep logs itself with the hub port's disable value, takes the radio away while that port is off (OFF=1) and brings
+    it back once that port is on again (BACK=1)."""
     assert _render(tmp_path, radio=NANO, baud="1000000").returncode == 0
     byid, sys_ = tmp_path / "by-id", tmp_path / "sys"
     ctl = tmp_path / "opt" / "ctl.sh"
@@ -1330,10 +1511,11 @@ def _usb_world(tmp_path, place="3-2.3.1"):
     (b / "docker").write_text("#!/bin/sh\necho false\n")
     (b / "ip").write_text("#!/bin/sh\nexit 0\n")
     (b / "sleep").write_text(f'#!/bin/sh\nd=$(cat {port / "disable"})\necho "sleep $1 disable=$d" >> {tmp_path / "sleeps"}\n'
+                             f'[ "$OFF" = 1 ] && [ "$d" = 1 ] && rm -f {byid / NANO}\n'
                              f'[ "$BACK" = 1 ] && [ "$d" = 0 ] && ln -sf {tmp_path / "ttyACM0"} {byid / NANO}\nexit 0\n')
     for f in b.iterdir():
         f.chmod(0o755)
-    run = lambda cmd, **env: subprocess.run(["sh", str(ctl), cmd], capture_output=True, text=True,    # noqa: E731
+    run = lambda cmd, **env: subprocess.run(["sh", str(ctl), *cmd.split()], capture_output=True, text=True,    # noqa: E731
                                             env={"PATH": f"{b}:/usr/bin:/bin", **env})
     return run, byid, port
 
@@ -2712,3 +2894,114 @@ def test_a_node_paired_again_shows_once_under_its_name(net):
     new = _dev("0011223344550009", omr="fd00:db8:1:1::9", hostname="air-acba98", updated="2026-11-23T16:48:06+00:00")
     out = me.nodes_from({"data": [old, new]}, {"data": []})
     assert [(n["ext"], n["name"]) for n in out] == [("0011223344550009", "air-acba98")]
+
+
+# ---- T-102: a radio there but silent (11.12: the nano on the WD19S hung, a restart found it still silent) ----
+SILENT = "HandleRcpTimeout() at radio_spinel.cpp:2102: RadioSpinelNoResponse"
+NO_INIT = "Init() at spinel_driver.cpp:87: Failure"
+
+
+@pytest.mark.parametrize("agent,there,journal,said", [
+    ("down", True, SILENT, True),
+    ("down", True, NO_INIT, True),                                 # the restart after it: the radio still silent
+    ("up", True, SILENT, False),                                   # the agent runs
+    ("down", False, SILENT, False),                                # gone from USB: radio=no, the gone path
+    ("down", True, DIED, False),                                   # a refused tx-power is no silent radio
+    ("down", True, "something else", False),
+])
+def test_ctl_status_says_rcp_hung_when_the_agent_died_of_its_silent_radio(tmp_path, agent, there, journal, said):
+    run, byid, port = _usb_world(tmp_path)
+    (tmp_path / "ubin" / "docker").write_text("#!/bin/sh\ncase \"$*\" in *StartedAt*) echo 2026-12-11T10:26:20.1Z ;; *pgrep*) "
+                                              + ("exit 0" if agent == "up" else "exit 1") + " ;; *) echo true ;; esac\n")
+    seen = tmp_path / "since"
+    (tmp_path / "ubin" / "journalctl").write_text(f'#!/bin/sh\necho "$*" > {seen}\necho "{journal}"\n')
+    (tmp_path / "ubin" / "journalctl").chmod(0o755)
+    if not there:
+        (byid / NANO).unlink()
+    out = run("status").stdout.splitlines()
+    assert ("rcp_hung=1" in out) is said and f"radio={'yes' if there else 'no'}" in out
+    if said:
+        assert seen.read_text().startswith("-t otbr-agent --since 2026-12-11 ")                         # this start only
+
+
+def test_ctl_kick_hung_cycles_the_hub_of_a_radio_that_is_there(tmp_path):
+    run, byid, port = _usb_world(tmp_path)
+    run("status")
+    assert run("kick").stdout == "kick=present\n" and not (tmp_path / "sleeps").exists()      # no hung: as before
+    r = run("kick hung", OFF="1", BACK="1")
+    assert r.stdout == "kick=back\n" and (port / "disable").read_text() == "0\n"
+    assert (tmp_path / "sleeps").read_text().splitlines()[0] == "sleep 5 disable=1"
+    assert "silent: hub 3-2.3 off for 5 s" in (tmp_path / "journal").read_text()
+
+
+def test_ctl_kick_hung_says_none_when_the_power_cycle_does_not_reach_the_radio(tmp_path):
+    """Still there after 5 s off: the cycle does not cut it (no false back); the port is on again."""
+    run, byid, port = _usb_world(tmp_path)
+    run("status")
+    assert run("kick hung").stdout == "kick=none\n" and (port / "disable").read_text() == "0\n"
+    assert (tmp_path / "sleeps").read_text().splitlines() == ["sleep 5 disable=1"]
+
+
+def test_ctl_kick_hung_leaves_a_radio_on_a_root_port_alone(tmp_path):
+    run, byid, port = _usb_world(tmp_path, "3-3")
+    run("status")
+    assert run("kick hung").stdout == "kick=none\n" and not (tmp_path / "sleeps").exists()
+
+
+def _silent(net):
+    _two_up(net)
+    net.otbrs[2].up = False
+    net.status["192.0.2.33"].update(agent="down", radio="yes", rcp_hung="1")
+
+
+def test_a_silent_radio_gets_a_restart_then_its_hub_cycled_then_a_restart_at_once(net):
+    _silent(net)
+    _tick()
+    assert len(_asked(net, "restart")) == 1 and _asked(net, "kick") == []                  # a restart first
+    net.kicks["192.0.2.33"] = "back"
+    _tick()                                                                                # still silent after it
+    k = _asked(net, "kick")
+    assert len(k) == 1 and k[0]["hung"] is True and len(_asked(net, "restart")) == 1
+    _tick()                                                                                # back: restarted at once
+    assert len(_asked(net, "restart")) == 2 and len(_asked(net, "kick")) == 1
+    assert me._routers["bedroom"]["restart_why"]
+    net.otbrs[2].up = True
+    net.status["192.0.2.33"].update(agent="up")
+    net.status["192.0.2.33"].pop("rcp_hung")
+    _tick()
+    assert (me._routers["bedroom"]["kicks"], me._routers["bedroom"]["kicked"]) == (0, None)
+    assert _asked(net, "kick", "192.0.2.10") == []
+
+
+def test_a_silent_radio_once_gets_only_the_restart(net):
+    _silent(net)
+    _tick()
+    net.otbrs[2].up = True
+    net.status["192.0.2.33"].update(agent="up")
+    net.status["192.0.2.33"].pop("rcp_hung")
+    _tick()
+    assert _asked(net, "kick") == [] and len(_asked(net, "restart")) == 1
+
+
+def test_no_restart_while_the_hub_of_a_silent_radio_is_cycled(net):
+    _silent(net)
+    _tick()
+    me._routers["bedroom"]["restarted"] -= me.RESTART_GAP_S                               # a restart would be due
+    me.tick()                                                                              # the kick starts: no restart
+    assert len(_asked(net, "kick")) == 1 and len(_asked(net, "restart")) == 1
+
+
+def test_a_silent_radio_kicked_three_times_at_most_and_none_stops_it(net):
+    _silent(net)
+    _tick()
+    for _ in range(5):
+        _tick()
+        me._routers["bedroom"]["kicked"] = (me._routers["bedroom"]["kicked"] or 0) - me.KICK_GAP_S
+    assert len(_asked(net, "kick")) == me.KICK_MAX
+    me._routers["bedroom"].update(kicks=0, kicked=None)
+    net.kicks["192.0.2.33"] = "none"
+    n = len(_asked(net, "kick"))
+    for _ in range(3):
+        _tick()
+        me._routers["bedroom"]["kicked"] = (me._routers["bedroom"]["kicked"] or 0) - me.KICK_GAP_S
+    assert len(_asked(net, "kick")) == n + 1                                               # none: not asked again

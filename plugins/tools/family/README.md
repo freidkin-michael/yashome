@@ -106,7 +106,7 @@ gate, or look only), and Allow / Deny; the phone answers with its own token (`PO
 
 ## The house's problems on the phone
 
-An administrator's phone also gets the house's notices (a device offline, a radio down, a rule that did not hold: the watchdog's
+An administrator's phone also gets the house's notices (a device offline, a radio down, a rule that did not hold, a switch on too long: the watchdog's
 issues, a Zigbee device or bridge, a Thread border router's radio), `{cmd: notice, key, title, text}`. Tapping one opens the app's
 Problems screen at the problem its key names, whether the app is closed, in the background or open; a problem the house no longer
 has open says so. The screen lists the open problems, worst and newest first, then those solved in the last day, each with a

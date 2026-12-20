@@ -24,7 +24,12 @@ Three kinds of automation, all on the server, all edited in the dashboard:
   press, a schedule and a binding alike, so there is one place that says how long a channel
   stays on - except the ON of a binding with a `for`: its `for` decides when it ends (its echo does
   not arm the auto-off; an OFF, or 5 s, ends that exception, and a later ON is armed as usual).
-- **Schedule** -- time + weekdays per channel, evaluated once a minute in `TZ`.
+- **Schedule** -- time + weekdays per channel, evaluated once a minute in `TZ`. The editor's time
+  rule that turns a channel on has "Turn off after N min" beside it: the channel's auto-off, written
+  with the row in one POST and listed with it ("on at 05:30, off after 30 min").
+- An auto-off goes only by its own delete or by clearing it, and both ask first naming the device
+  and the minutes: an auto-off edited into another kind of rule stays, a deleted schedule row leaves
+  it, and a write that takes it to 0 is logged at WARNING with the route.
 
 `GET /api/rules` returns them as one list. Rule ids:
 

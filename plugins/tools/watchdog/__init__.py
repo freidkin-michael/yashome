@@ -6,11 +6,13 @@ Checks: rules (a channel a rule set while its source says otherwise for 2 minute
 its values are marked stale), commands (a command whose channel still reports the old value: sent again once, then an alert), ghosts (retained home/state of
 ids that are no device), refs (a gone device's data leftovers are listed, forgotten by themselves after forget_days while its system runs; a rule
 naming it is reported), presence (the phones and the router disagree), gone (a device offline longer than its kind allows), radios (a
-thread border router's radio, zigbee2mqtt, the broker down): the owner hears of these red ones once (core.owner_notice). An issue closes by itself when its cause is gone and stays in `resolved` with its duration; one that comes back within the hour is the
+thread border router's radio, zigbee2mqtt, the broker down): the owner hears of these red ones once (core.owner_notice). on_long (a switch on
+longer than its auto-off and a grace, or its longest on): a red issue and one owner notice per ON period, closed when it goes off. An issue closes by itself when its cause is gone and stays in `resolved` with its duration; one that comes back within the hour is the
 same entry with a count.
 
 State: plugin-state/watchdog/state.json (the rule origins, the fixes, the digest). Settings, all optional: plugin-data/watchdog/settings.json
-{"never_actuate": {"ids": [...], "categories": [...]}, "checks": {"rules": true, ...}, "fresh": {"mains_s": 1200, "battery_s": 21600}, "forget_days": 30}."""
+{"never_actuate": {"ids": [...], "categories": [...]}, "checks": {"rules": true, ...}, "fresh": {"mains_s": 1200, "battery_s": 21600}, "forget_days": 30,
+"on_long": {"grace_s": 600, "notify": true, "max_on": {"device/code": seconds}}}."""
 import asyncio
 import collections
 import datetime
@@ -54,10 +56,12 @@ GONE_BURST = 3                 # this many devices lost in one loop are one noti
 BACK_SETTLE_S = 600            # a told issue stays closed this long before "back" is told (a second time within FLAP_S: FLAP_S)
 GONE_MAX_S = 7 * 86400
 DEFAULTS = {"never_actuate": {"ids": ["water heater"], "categories": ["lock", "climate"]},
-            "checks": {"rules": True, "fresh": True, "commands": True, "ghosts": True, "refs": True, "presence": True, "gone": True, "radios": True},
+            "checks": {"rules": True, "fresh": True, "commands": True, "ghosts": True, "refs": True, "presence": True, "gone": True, "radios": True, "on_long": True},
             "gone": {"mains_s": 900, "battery_s": 0, "radio_s": 300, "notify": True, "never": ["button", "tv"]},     # battery_s 0: fresh's battery_s
             "fresh": {"mains_s": 1200, "battery_s": 21600}, "config_quiet": [], "forget_days": 30,
-            "confirm_start": {"lock": 60, "tv": 90}, "confirm": {}}       # the start wait by kind; "device/code" -> a wait set by hand
+            "confirm_start": {"lock": 60, "tv": 90}, "confirm": {},       # the start wait by kind; "device/code" -> a wait set by hand
+            "on_long": {"grace_s": 600, "notify": True, "max_on": {}}}    # max_on: "device/code" -> seconds, for a channel without an auto-off
+ON_LONG_MAX_S = 7 * 86400
 
 # The words an issue or a fix is made of (English; the dashboard translates each through i18n.json with {n} for the values).
 RULE = "{0} has been {1} for {2} s and {3} is still {4} from the {5} rule"
@@ -94,8 +98,12 @@ RADIO_BROKER = "The MQTT broker cannot be reached for {0} min"
 RADIO_BROKER_BACK = "The MQTT broker is back"
 RADIO_THREAD = "Thread border router {0}: its radio is gone for {1} min"
 RADIO_THREAD_REST = "Thread border router {0} does not answer for {1} min"
+RADIO_THREAD_ROLE = "Thread border router {0} is no leader or router for {1} min"
 RADIO_THREAD_BACK = "Thread border router {0} is back"
 HINT_RADIO = "Look at the radio or the service named here; the devices behind it come back with it."
+ON_LONG = "{0}: on for {1} min, longer than {2} min"
+ON_LONG_OFF = "{0} is off again after {1} min"
+HINT_ON_LONG = "Its auto-off did not turn it off: turn it off by hand and look at its rules and its auto-off."
 
 _lock = threading.RLock()
 _issues: dict = {}             # key -> {key, check, subject, parts, text, level (warn | retry | alert), since, last, opened}
@@ -122,6 +130,8 @@ _quiet: set = set()            # issue keys another plug-in tells the owner of i
 _bad_since: dict = {}          # radio issue key -> when it was first seen down
 _hold: dict = {}               # transport -> since when its bridge or broker is up again (its devices count from then)
 _backs: dict = {}              # radio issue key -> [text, args] of its "back" notice
+_on_since: dict = {}           # "device/code" -> since when the watchdog sees it on (kept: an ON period survives a restart)
+_on_told: dict = {}            # "device/code" -> the ON period (its since) the owner was told of
 
 
 def _with_room(name: str, room: str) -> str:
@@ -180,7 +190,19 @@ def _settings() -> dict:
                 out["gone"]["notify"] = g["notify"]
             if isinstance(g.get("never"), list):
                 out["gone"]["never"] = [str(x) for x in g["never"]]
+        ol, out["on_long"] = raw.get("on_long"), dict(out["on_long"], max_on={})
+        if isinstance(ol, dict):
+            if _num(ol.get("grace_s")) and 0 <= ol["grace_s"] <= 86400:
+                out["on_long"]["grace_s"] = float(ol["grace_s"])
+            if isinstance(ol.get("notify"), bool):
+                out["on_long"]["notify"] = ol["notify"]
+            if isinstance(ol.get("max_on"), dict):
+                out["on_long"]["max_on"] = {str(k): float(v) for k, v in ol["max_on"].items() if _num(v) and 60 <= v <= ON_LONG_MAX_S}
     return out
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def never_actuate(dev_id: str, code: str = "") -> bool:
@@ -590,10 +612,12 @@ def _radio_state(now: float) -> dict:
     if th is not None:
         routers = th.routers()
         for r in routers:
-            why = RADIO_THREAD if r.get("radio_gone") or (r.get("rest") and not r.get("rcp")) else RADIO_THREAD_REST if not r.get("rest") else ""
+            why = (RADIO_THREAD if r.get("radio_gone") or (r.get("rest") and not r.get("rcp")) else RADIO_THREAD_REST if not r.get("rest")
+                   else RADIO_THREAD_ROLE if r.get("unwell_since") else "")
             since = _down(f"radio:thread:{r.get('id')}", bool(why), now)
-            if why:
-                out["thread"].append((str(r.get("id")), str(r.get("name") or r.get("id")), why, since))
+            if why:                                     # the thread plug-in's own count (unwell_since, radio_told) when it has one
+                since = min(since, float(r.get("unwell_since") or since))
+                out["thread"].append((str(r.get("id")), str(r.get("name") or r.get("id")), why, since, bool(r.get("unwell_since")), bool(r.get("radio_told"))))
         for k in [k for k in _bad_since if k.startswith("radio:thread:") and k[13:] not in {str(r.get("id")) for r in routers}]:
             _bad_since.pop(k)
     return out
@@ -610,11 +634,11 @@ def check_radios(now: float) -> dict:
         found["radio:zigbee"] = ("alert", "zigbee", _msg((RADIO_ZB, n, int((now - since) / 60)), hint=HINT_RADIO))
         if _zigbee_tells():
             _quiet.add("radio:zigbee")
-    for rid, name, why, since in r["thread"]:
-        if now - since >= lim:
+    for rid, name, why, since, counted, told in r["thread"]:
+        if now - since >= lim or told:                                          # open once its notice went: the phone's list has it
             key = f"radio:thread:{rid}"
             found[key] = ("alert", f"thread:{rid}", _msg((why, name, int((now - since) / 60)), hint=HINT_RADIO))
-            if why == RADIO_THREAD:
+            if why == RADIO_THREAD or counted:
                 _quiet.add(key)                                                 # the thread plug-in's own notice says so
     for key, (_l, _s, m) in found.items():
         _backs[key] = _back_of(key, m["parts"][0][1][:1])
@@ -692,6 +716,49 @@ def _gone_issue(found: dict, key: str, subject: str, name: str, since: float, tr
                                           else time.strftime("%d.%m %H:%M", time.localtime(since)), tr), hint=HINT_GONE))
 
 
+# ---- on_long: a switch on longer than its auto-off allows (the auto-off was lost, skipped or failed) ----
+def on_limit(dev: str, code: str, ol: dict) -> float:
+    """How long the channel may stay on (0: not judged): its auto-off (an enabled one) plus the grace, its longest on set by
+    hand; with both the shorter."""
+    key = f"{dev}/{code}"
+    inch = core.inching_sec(dev, code) if core.rule_enabled(f"a|{key}|inch") else 0
+    lims = ([inch + ol["grace_s"]] if inch > 0 else []) + ([ol["max_on"][key]] if ol["max_on"].get(key) else [])
+    return min(lims) if lims else 0
+
+
+def check_on_long(now: float) -> dict:
+    """A channel with an auto-off or a longest on that has been on (by the watchdog's own clock, kept over a restart) longer than
+    on_limit: a red issue, one owner notice per ON period (and one when it goes off). Offline or unknown: the period goes on,
+    not judged. Never switched by the watchdog: the auto-off timer does that."""
+    ol, found, seen, off = _settings()["on_long"], {}, set(), set()
+    for key in sorted({k for k in list(core.autos) if "/" in k} | set(ol["max_on"])):
+        dev, code = key.split("/", 1)
+        limit = on_limit(dev, code, ol) if dev in core.DEVICES else 0
+        if not limit:
+            continue
+        have = (core.status_copy(dev, {}).get("values") or {}).get(code)
+        if have is None or core.is_offline(dev):
+            seen.add(key)
+            continue
+        if not (have is True or str(have).lower() in ("on", "true")):
+            off.add(key)
+            continue
+        seen.add(key)
+        since = _on_since.setdefault(key, now)
+        if now - since <= limit:
+            continue
+        k = f"on_long:{key}"
+        found[k] = ("alert", f"{dev}.{code}", _msg((ON_LONG, _nm(dev), int((now - since) / 60), int(limit / 60)), hint=HINT_ON_LONG))
+        if ol["notify"] and _on_told.get(key) != since:
+            _on_told[key] = since
+            core.owner_notice(_notice_key(k), "Home watchdog", ON_LONG, found[k][2]["parts"][0][1])
+    for key in [k for k in _on_since if k not in seen]:                          # off, or no longer judged: the period ends
+        since = _on_since.pop(key)
+        if _on_told.pop(key, None) is not None and ol["notify"] and key in off:
+            core.owner_notice(_notice_key(f"on_long:{key}"), "Home watchdog", ON_LONG_OFF, (_nm(key.split("/", 1)[0]), max(1, int((now - since) / 60))))
+    return found
+
+
 def _notice_key(key: str) -> str:
     return "watchdog." + re.sub(r"[^A-Za-z0-9_.-]", "_", key)[:52]
 
@@ -744,7 +811,8 @@ def _tell(now: float) -> None:
     _quiet.clear()
 
 
-CHECKS = (("radios", check_radios), ("gone", check_gone), ("rules", check_rules), ("fresh", check_fresh), ("commands", check_commands), ("ghosts", check_ghosts), ("refs", check_refs), ("presence", check_presence))
+CHECKS = (("radios", check_radios), ("gone", check_gone), ("rules", check_rules), ("fresh", check_fresh), ("commands", check_commands), ("ghosts", check_ghosts), ("refs", check_refs), ("presence", check_presence),
+          ("on_long", check_on_long))
 
 
 def status(now: float | None = None) -> str:
@@ -808,7 +876,8 @@ def _save() -> None:
     """The rule origins and the fixes survive a restart; written only when they changed."""
     with _lock:
         snap = {"origin": [[t, c, o] for (t, c), o in core.bind_origin.items()], "fixes": list(_fixes), "digest": dict(_digest), "digest_day": _last["digest_day"], "notes": list(_notes),
-                "slow": list(_slow), "gone_since": dict(_gone_since), "seen": dict(_seen), "told": dict(_told)}
+                "slow": list(_slow), "gone_since": dict(_gone_since), "seen": dict(_seen), "told": dict(_told),
+                "on_since": dict(_on_since), "on_told": dict(_on_told)}
     text = json.dumps(snap, sort_keys=True, ensure_ascii=False)
     if text == _last["saved"]:
         return
@@ -836,6 +905,8 @@ def _load() -> None:
     _gone_since.update({str(k): float(v) for k, v in (d.get("gone_since") or {}).items() if isinstance(v, (int, float))})
     _seen.update({str(k): [str(x) for x in v] for k, v in (d.get("seen") or {}).items() if isinstance(v, list) and len(v) == 2})
     _told.update({str(k): v for k, v in (d.get("told") or {}).items() if isinstance(v, dict) and {"name", "since", "closed", "settle"} <= set(v)})
+    for mine, k in ((_on_since, "on_since"), (_on_told, "on_told")):
+        mine.update({str(a): float(b) for a, b in (d.get(k) or {}).items() if _num(b)})
     try:
         lat = json.loads(_lat_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1039,6 +1110,57 @@ def api_put_gone(body: GoneBody, request: Request):
     p.parent.mkdir(parents=True, exist_ok=True)
     core.atomic_json_dump(p, raw, indent=1)
     return _gone_view()
+
+
+def _on_long_view() -> dict:
+    ol = _settings()["on_long"]
+    return {"grace_min": round(ol["grace_s"] / 60), "notify": ol["notify"],
+            "max_on": [{"device": k.split("/", 1)[0], "code": k.split("/", 1)[1], "name": _nm(k.split("/", 1)[0]), "minutes": round(v / 60)}
+                       for k, v in sorted(ol["max_on"].items()) if "/" in k]}
+
+
+class OnLongBody(core.Body):
+    grace_min: Optional[float] = Field(default=None, ge=0, le=1440)
+    notify: Optional[bool] = None
+    device: Optional[str] = Field(default=None, max_length=200)
+    code: Optional[str] = Field(default=None, max_length=80)
+    max_on_min: Optional[float] = Field(default=None, ge=0, le=ON_LONG_MAX_S / 60)     # with device and code; 0: none
+
+
+@core.app.get("/api/watchdog/on-long")
+def api_on_long(request: Request):
+    core.house_token_only(request)
+    return _on_long_view()
+
+
+@core.app.put("/api/watchdog/on-long")
+def api_put_on_long(body: OnLongBody, request: Request):
+    """Settings -> Watchdog -> On too long: the grace after an auto-off, the owner's notices, a channel's longest on (device window)."""
+    core.house_token_only(request)
+    if body.max_on_min is not None and not (body.device in core.DEVICES and body.code):
+        raise HTTPException(400, "a longest on needs a device and its channel")
+    if body.max_on_min and body.max_on_min < 1:
+        raise HTTPException(400, "a longest on is at least 1 min")
+    p = core.plugin_data("watchdog") / "settings.json"
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    raw = raw if isinstance(raw, dict) else {}
+    ol = raw["on_long"] = raw["on_long"] if isinstance(raw.get("on_long"), dict) else {}
+    if body.grace_min is not None:
+        ol["grace_s"] = round(body.grace_min * 60)
+    if body.notify is not None:
+        ol["notify"] = body.notify
+    if body.max_on_min is not None:
+        mo = ol["max_on"] = ol["max_on"] if isinstance(ol.get("max_on"), dict) else {}
+        if body.max_on_min:
+            mo[f"{body.device}/{body.code}"] = round(body.max_on_min * 60)
+        else:
+            mo.pop(f"{body.device}/{body.code}", None)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    core.atomic_json_dump(p, raw, indent=1)
+    return _on_long_view()
 
 
 # ---- a write to a node's settings: its sensors may say things that are not so for a while ----

@@ -34,3 +34,13 @@ Setup: turn `fwdesc` on in Settings -> Maintenance -> Plug-ins and update. Point
 the nodes' `secrets.yaml` (mounted read-only at `/run/esphome-secrets.yaml`) so a description that
 holds one of its values is refused; without it the health page says so. There is no Settings page:
 the description shows in each device's window.
+
+## Rebuild bundles
+
+Every Yash firmware carries what rebuilds and reflashes it (fwgen `docs/rebuild-bundle.md`): device.yaml, its YAML,
+role and build in the open, its secrets sealed with the house key `rebuild_key`. When a node comes with a build whose
+bundle is not kept, the house publishes `<node>/fwgen/rebuild/get` (at most once an hour per node: an older
+firmware never answers) and keeps the answer `<node>/fwgen/rebuild` as it came in `plugin-data/fwgen/rebuild/<node>.json`
+(the line, build, role, sealed or not, key id). Refused: another device's bundle, a house secret value in its open part,
+too large. Opened with fwgen's `tools/rebuild.py open` and the house ESP secrets; `rebuild_of(node)` for other plug-ins.
+Removing the device drops its bundle.

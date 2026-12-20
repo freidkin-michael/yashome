@@ -29,6 +29,7 @@
       case 'command': return i18n('{0}: {1} set to {2}', n, ctl(e.device, e.code), fmt(e.new, e.device, e.code));
       case 'rule': return e.error ? i18n('Rule: when {0} {1} = {2}, {3} failed: {4}', n, ctl(e.device, e.code), gword(e.gesture, e.device), name({device: e.target}), e.error)
         : i18n('Rule: when {0} {1} = {2}, {3} is set to {4}', n, ctl(e.device, e.code), gword(e.gesture, e.device), name({device: e.target}), fmt(e.value, e.target, e.tcode));
+      case 'radar_trigger': return e.gate == null ? i18n('{0}: radar trigger, gate unknown', n) : i18n('{0}: radar trigger at gate {1} ({2} cm)', n, e.gate, e.distance_cm);
       case 'offline': return i18n('{0} went offline', n);
       case 'online': return i18n('{0} is back online', n);
       case 'watchdog': return i18n('Watchdog: {0}', words(e));

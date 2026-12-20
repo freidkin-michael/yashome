@@ -232,6 +232,10 @@ other=$(docker ps --format '{{.Names}} {{.Image}}' | awk -v me="$NAME" '$1 != me
 # NAT44 of the OTBR uses iptables-legacy: these modules are not loaded on every host
 for m in iptable_nat iptable_filter; do modprobe "$m" 2>/dev/null || echo "thread: could not load $m (NAT44 may not work)"; done
 printf 'iptable_nat\niptable_filter\n' > /etc/modules-load.d/yashome-thread.conf
+# Wi-Fi of this computer on the same LAN as its cable answered ARP for the cable's address: NetworkManager saw a conflict,
+# dropped the cable's routes and the nodes' MQTT died in forward (15.12). Each interface answers only for its own address.
+printf 'net.ipv4.conf.all.arp_ignore = 1\nnet.ipv4.conf.all.arp_announce = 2\n' > /etc/sysctl.d/60-yashome-thread-arp.conf
+sysctl -q -p /etc/sysctl.d/60-yashome-thread-arp.conf >/dev/null 2>&1 || echo "thread: could not set the ARP sysctls"
 umask 077
 mkdir -p "$DIR" "$DATA"
 inbase "$(realpath "$DATA")" || fail "data dir: $DATA leads out of its base (a link?)"
@@ -364,13 +368,16 @@ nat() {
 # Docker sets FORWARD to DROP: the nodes' NAT64 packets to the MQTT broker on the LAN die on this router. forward lets
 # only that through (TCP 1883 from wpan0 into the LAN of the backbone) and the answers back; prints what it added.
 # No chain DOCKER-USER: no docker rule, nothing to do. unforward takes the two rules away (the role's remove).
+# A backbone with no LAN route (an address conflict made NetworkManager drop it) lets nothing through: forward says so.
 fwd_rules() {
     bb=$(sed -n 's/^BB=//p' routes.sh)
     lan=$(ip -4 route show dev "$bb" scope link 2>/dev/null | awk 'NR == 1 {print $1}')
-    command -v iptables >/dev/null 2>&1 && [ -n "$lan" ] && iptables -S DOCKER-USER >/dev/null 2>&1
+    command -v iptables >/dev/null 2>&1 && iptables -S DOCKER-USER >/dev/null 2>&1 || return 1
+    [ -n "$lan" ] || { nolan=1; return 1; }
 }
 forward() {
-    fwd_rules || return 0
+    nolan=
+    fwd_rules || { [ -z "$nolan" ] || echo "forward: no LAN route on $bb, the nodes' MQTT is not let through"; return 0; }
     iptables -C DOCKER-USER -i wpan0 -o "$bb" -d "$lan" -p tcp --dport 1883 -j ACCEPT 2>/dev/null ||
         { iptables -I DOCKER-USER -i wpan0 -o "$bb" -d "$lan" -p tcp --dport 1883 -j ACCEPT && echo "forward: MQTT from wpan0 to $lan let through"; }
     iptables -C DOCKER-USER -i "$bb" -o wpan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null ||
@@ -391,18 +398,26 @@ usb_place() {
 # that hub's port on its parent hub is off 5 s, then on; waits up to 60 s for the radio (07.11: 19 s).
 # A hub straight on a root port (3-2, 1-4) is never cycled: its root port carries the whole dock, and its SuperSpeed twin
 # the house's network adapter (the Dell's ethusb0 on 2-2.4); so a radio on a root port or on a first hub: kick=none.
+# kick hung: the radio is there but silent (status said rcp_hung=1: 11.12 the nano on the WD19S hung after 16 min, a
+# restart found it still silent): its hub is cycled all the same; still there after 5 s off, the cycle does not reach it.
 # kick=present | none (nothing safe to cycle) | back | gone
 kick() {
     rad=$1
-    [ -e "/dev/serial/by-id/$rad" ] && { echo "kick=present"; return 0; }
+    hung=$2
+    [ -z "$hung" ] && [ -e "/dev/serial/by-id/$rad" ] && { echo "kick=present"; return 0; }
     u=$(cat radio-usb 2>/dev/null)
     echo "$u" | grep -Eq '^[0-9]+-[0-9]+([.][0-9]+){2,}$' || { echo "kick=none"; return 0; }   # no hub behind a hub
     hub=${u%.*}
     up=${hub%.*}
     f=/sys/bus/usb/devices/$up:1.0/$up-port${hub##*.}/disable
     [ -w "$f" ] || { echo "kick=none"; return 0; }
-    echo "radio $rad gone: hub $hub off for 5 s" | logger -t yashome-thread
-    echo 1 > "$f"; sleep 5; echo 0 > "$f"
+    w=gone; [ -n "$hung" ] && w=silent
+    echo "radio $rad $w: hub $hub off for 5 s" | logger -t yashome-thread
+    echo 1 > "$f"; sleep 5
+    if [ -n "$hung" ] && [ -e "/dev/serial/by-id/$rad" ]; then
+        echo 0 > "$f"; echo "kick=none"; return 0
+    fi
+    echo 0 > "$f"
     for _ in $(seq 1 60); do
         [ -e "/dev/serial/by-id/$rad" ] && { echo "kick=back"; echo "radio $rad back after the hub $hub power cycle" | logger -t yashome-thread; return 0; }
         sleep 1
@@ -413,6 +428,7 @@ case "${1:-}" in
 status)
     fixed=$(sh ./routes.sh; forward)
     [ -z "$fixed" ] || echo "$fixed" | logger -t yashome-thread
+    printf '%s\n' "$fixed" | grep -q '^forward: no LAN route' && echo "forward=no_lan"
     echo "routes_fixed=$(printf '%s' "$fixed" | grep -c '^routes:')"
     r=$(docker inspect -f '{{.State.Running}}' yashome-otbr 2>/dev/null || echo false)
     echo "running=$r"
@@ -439,6 +455,13 @@ status)
             timeout 10 journalctl -t otbr-agent --since "$s" -o cat --no-pager 2>/dev/null | grep -q '() at radio[.]cpp:[0-9]*: ' &&
             echo "txpower_refused=$tx"
     fi
+    # the agent died of a silent radio that is there (11.12: "HandleRcpTimeout() at radio_spinel.cpp:2102:
+    # RadioSpinelNoResponse", after a restart "Init() at spinel_driver.cpp:87: Failure"): the house cycles its hub (kick hung)
+    if [ "$a" = down ] && [ -n "$rad" ] && [ -e "/dev/serial/by-id/$rad" ]; then
+        s=$(docker inspect -f '{{.State.StartedAt}}' yashome-otbr 2>/dev/null) && s=$(date -d "$s" '+%Y-%m-%d %H:%M:%S' 2>/dev/null) &&
+            timeout 10 journalctl -t otbr-agent --since "$s" -o cat --no-pager 2>/dev/null |
+            grep -Eq 'RadioSpinelNoResponse|\(\) at spinel_driver[.]cpp:[0-9]+: ' && echo "rcp_hung=1"
+    fi
     echo "state=$(ot state | head -1)"
     echo "leaderweight=$(ot leaderweight | head -1)"
     echo "txpower=$(ot txpower | head -1 | cut -d' ' -f1)"
@@ -456,7 +479,8 @@ status)
 restart)
     timeout 120 docker compose restart && echo restarted ;;
 kick)
-    kick "$(sed -n 's|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p' entry.sh | head -1)" ;;
+    h=; [ "${2:-}" = hung ] && h=1
+    kick "$(sed -n 's|.*/dev/serial/by-id/\([^?]*\)?.*|\1|p' entry.sh | head -1)" "$h" ;;
 txfall)
     # the agent again without the tx-power its radio refused at the start (entry.sh txfall; status said txpower_refused)
     timeout 30 docker exec yashome-otbr bash /entry.sh txfall && echo "txfall=done" ;;

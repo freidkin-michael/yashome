@@ -438,6 +438,8 @@ def rule_delete(body: RuleIdBody, request: Request):
                     a["schedule"] = [e for e in (a.get("schedule") or [])
                                      if e.get("action") != act]
             elif parts[2] == "inch":
+                log.warning(f"[automation] {key}: auto-off {_inching_sec(*key.split('/', 1))}s removed by "
+                            f"POST /api/rules/delete {rid} ({_who(request)})")
                 a.pop("inching_sec", None)
                 a.pop("inching_min", None)
                 _cancel_inching(key)

@@ -242,3 +242,104 @@ def test_the_calibration_window_measures_proposes_applies_checks_and_always_ends
     assert s4["deletes"] == 1 and s4["reopened"] == "sensor_1", s4
     assert s4["sitDefault"] is True and s4["calibrate2"][2] == {"seconds": 20}, s4     # 'Sit still first' unchecked
     assert s4["deletes2"] == 2 and s4["pollsAfterClose"] == 0 and s4["errs"] == [], s4
+
+
+# ---- the card's "Last triggers" and the gate texts per module (a fake /api/radar in the page, nothing reaches a device) ----
+SETUP_T = """(() => {
+  const calls = [];
+  const base = {device: 'sensor_1', present: true, hold_on: true, raw: true, moving: null, still: null, gate: null, held: false, since: null,
+    released: null, last_motion_s: null, release: null, silent_s: 300, energy: null, live_s: 60};
+  const TR = (items, total, blips, distance) => ({items, total, blips, n: 3, blip_s: 15, window_s: 3, log: 1, distance, module: 'ld2410', gate_cm: 75, max_gate: 8});
+  window.__fx = {hold: null, live: null};
+  window.__mk = {
+    hold: (cfg, st) => ({device: 'sensor_1', config: Object.assign({on: true, exit_on: false, silent_s: 300, empty_s: 30, exit_from: 7, exit_to: 8, max_s: 3600,
+      moving_topic: '', still_topic: '', distance_topic: ''}, cfg), limits: {exit_from: [0, 8], exit_to: [0, 8], empty_s: [3, 600], max_s: [300, 43200], silent_s: [10, 3600]},
+      state: Object.assign({held: false, since: null, released: null, raw: null, moving: null, still: null, gate: null, door_gate: null, gate_cm: 75}, st)}),
+    live: x => Object.assign({}, base, x), TR};
+  window.__calls = calls;
+  Home.api = async (path, opts) => {
+    const method = (opts && opts.method) || 'GET', body = opts && opts.body ? JSON.parse(opts.body) : null;
+    calls.push([method, path, body]);
+    if(path === '/api/radar/devices') return {devices: {sensor_1: {calibrate: false, hide: [], zones: false, hold: true}}};
+    if(path === '/api/radar/sensor_1/hold') return __fx.hold;
+    if(path === '/api/radar/sensor_1/live') return __fx.live;
+    if(path === '/api/radar/settings') return {};
+    return {};
+  };
+  return 'ok'; })()"""
+STEP_T = """(async () => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms)), q = s => document.querySelector(s), out = {}, M = __mk;
+  await HomePlugins.reload();
+  const scen = async (name, hold, live) => {
+    __fx.hold = hold; __fx.live = live; Home.closeModal(); await sleep(400); Home.openDevice('sensor_1'); await sleep(900);
+    out[name] = {trig: !!q('[data-rtrig]'), list: q('[data-rtlist]') ? q('[data-rtlist]').textContent : null, hold: q('[data-rhold]').textContent,
+      card: q('[data-rlivecard]').textContent, inputs: [...document.querySelectorAll('[data-tset]')].map(e => e.dataset.tset)};
+  };
+  await scen('empty', M.hold({}, {}), M.live({triggers: M.TR([], 0, [], false)}));
+  const few = [{at: 1700000000, gate: 3, cm: 230, found: 'with', s: 7, open: false, cut: false}, {at: 1700000100, gate: null, cm: null, found: 'never', s: null, open: false, cut: true},
+    {at: 1700000200, gate: 12, cm: 880, found: 'with', s: null, open: true, cut: false}];
+  await scen('few', M.hold({}, {}), M.live({triggers: M.TR(few, 5, [{gate: 3, count: 2}, {gate: null, count: 1}], true)}));
+  q('[data-rtrig]').open = true; q('[data-rtrig]').dispatchEvent(new Event('toggle'));
+  const n = q('[data-tset="trig_n"]'); n.value = '5'; n.dispatchEvent(new Event('change')); await sleep(500);
+  out.patchN = __calls.filter(c => c[0] === 'PATCH' && c[1] === '/api/radar/settings').pop();
+  out.openAfter = !!q('[data-rtrig]') && q('[data-rtrig]').open;
+  const lg = q('[data-tset="trig_log"]'); lg.checked = false; lg.dispatchEvent(new Event('change')); await sleep(500);
+  out.patchLog = __calls.filter(c => c[0] === 'PATCH' && c[1] === '/api/radar/settings').pop();
+  out.minmax = [q('[data-tset="trig_n"]').min, q('[data-tset="trig_n"]').max, q('[data-tset="trig_blip_s"]').max, q('[data-tset="trig_window_s"]').max];
+  await scen('absent', M.hold({}, {}), M.live({}));
+  await scen('ld2420', M.hold({}, {gate_cm: 70}), M.live({triggers: M.TR([], 0, [], true)}));
+  await scen('ld2420typed', M.hold({moving_topic: 'x/moving/state'}, {gate_cm: 70, moving: true, gate: 10, door_gate: 8}),
+    M.live({moving: true, gate: 10, door_gate: 8, gate_cm: 70, triggers: M.TR([], 0, [], true)}));
+  await scen('ld2410', M.hold({moving_topic: 'x/moving/state'}, {moving: true, gate: 2, door_gate: 2}), M.live({moving: true, gate: 2, door_gate: 2, gate_cm: 75}));
+  out.errs = (window.__errs || []).slice(0, 3);
+  return JSON.stringify(out); })()"""
+
+
+async def _run_t(ws_url: str, url: str, safe: bool = False) -> dict:
+    import websockets
+    async with websockets.connect(ws_url, max_size=None) as ws:
+        n = 0
+
+        async def call(method, **params):
+            nonlocal n
+            n += 1
+            await ws.send(json.dumps({"id": n, "method": method, "params": params}))
+            while True:
+                m = json.loads(await asyncio.wait_for(ws.recv(), 60))
+                if m.get("id") == n:
+                    return m.get("result", {})
+        await call("Page.addScriptToEvaluateOnNewDocument", source="window.__errs = []; addEventListener('error', e => __errs.push(String(e.message)));")
+        await call("Emulation.setDeviceMetricsOverride", width=1000, height=900, deviceScaleFactor=1, mobile=False)
+        await call("Page.navigate", url=url)
+        await asyncio.sleep(6)
+        await call("Runtime.evaluate", expression=SETUP_T, returnByValue=True)
+        r = await call("Runtime.evaluate", expression=STEP_T, awaitPromise=True, returnByValue=True)
+        v = (r.get("result") or {}).get("value")
+        return json.loads(v) if isinstance(v, str) and v.startswith("{") else {"error": json.dumps(r)[:800]}
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome here")
+def test_the_card_lists_the_last_triggers_and_says_the_truth_about_the_gates_of_each_module(monkeypatch):
+    sys.path.insert(0, str(ROOT / "tests"))
+    import ui_sweep
+    monkeypatch.setattr(ui_sweep, "_cdp", _run_t)
+    r = ui_sweep.sweep()
+    assert "error" not in r, r
+    assert r["empty"]["trig"] and "No triggers yet" in r["empty"]["list"] and "No short triggers in 24 h" in r["empty"]["list"], r["empty"]
+    assert "No distance channel: the gate is unknown" in r["empty"]["list"], r["empty"]          # no distance topic: the gate is unknown
+    assert r["empty"]["inputs"] == ["trig_n", "trig_blip_s", "trig_window_s", "trig_log"], r["empty"]
+    f = r["few"]["list"]
+    assert "Showing the last 3 of 5" in f and "gate 3" in f and "230 cm" in f and "gate ?" in f and "cut by a restart" in f and "still on" in f, f
+    assert "Short triggers (under 15 s) in 24 h by gate: gate 3: 2, gate ?: 1" in f and "No distance channel" not in f, f
+    assert r["patchN"] == ["PATCH", "/api/radar/settings", {"trig_n": 5}] and r["patchLog"] == ["PATCH", "/api/radar/settings", {"trig_log": 0}], r
+    assert r["openAfter"] is True and r["minmax"] == ["1", "50", "120", "10"], r              # the open state survives the re-render
+    assert not r["absent"]["trig"] and r["absent"]["inputs"] == [] and r["absent"]["card"], r["absent"]   # an older server: no section
+    assert "A gate is 0.7 m here. This radar sends no moving-target topic" in r["ld2420"]["hold"], r["ld2420"]
+    assert "(door gate" not in r["ld2420"]["hold"] and "read the door gate" not in r["ld2420"]["hold"] and "read the gate above" not in r["ld2420"]["hold"], r["ld2420"]
+    t = r["ld2420typed"]
+    assert "(door gate 8)" in t["card"] and "radar: moving at gate 10" in t["card"], t
+    assert "A gate is 0.7 m here, but the door gates count 0.75 m gates (0-8)" in t["hold"] and "read the door gate in brackets above" in t["hold"], t
+    o = r["ld2410"]
+    assert "A gate is 0.75 m. The door gates are the ones by the door only, not where people sit or stand: walk out and read the gate above." in o["hold"], o
+    assert "radar: moving at gate 2" in o["card"] and "door gate" not in o["card"], o
+    assert r["errs"] == [], r

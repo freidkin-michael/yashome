@@ -1375,7 +1375,7 @@ THREAD_CTL = 'C=/opt/yashome-thread/ctl.sh; [ -e "$C" ] || C=/storage/otbr/ctl.s
 THREAD_SLACK = 15                   # the helper's own timeout beyond the remote one (a host with no timeout(1))
 THREAD_TIMEOUT = {"status": 30, "restart": 150, "kick": 90, "txfall": 45, "leaderweight": 30, "txpower": 30, "nat64": 30, "joiner": 40, "pair": 45}
 PAIR_FIELDS = ("house_id", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_password", "ota_password")   # docs/pairing.md, Thread
-THREAD_KEYS = ("running", "agent", "radio", "state", "leaderweight", "txpower", "nat64", "trel_peers", "routes_fixed", "native", "kick", "flashing", "txpower_fallback", "txpower_refused", "txfall")
+THREAD_KEYS = ("running", "agent", "radio", "state", "leaderweight", "txpower", "nat64", "trel_peers", "routes_fixed", "native", "kick", "flashing", "txpower_fallback", "txpower_refused", "txfall", "rcp_hung")
 # installed_<key>: the settings the router was installed with (its entry.sh), each checked as the install argument it was
 THREAD_INSTALLED = {"installed_backbone": "backbone", "installed_trel": "trel", "installed_data": "data",
                     "installed_vendor": "vendor_name", "installed_model": "model_name", "installed_restport": "restport",
@@ -1386,7 +1386,7 @@ PSKD_RE = re.compile(r"^[0-9A-HJ-NPR-Y]{6,32}$")
 
 
 def post_hosts_thread(cfg, body):
-    """{host, user, cmd: status | restart | kick | leaderweight (weight 0-255) | txpower (dbm -40 to 30) | nat64 (on: true or false)
+    """{host, user, cmd: status | restart | kick (hung: true, its radio there but silent) | leaderweight (weight 0-255) | txpower (dbm -40 to 30) | nat64 (on: true or false)
     | joiner (pskd, eui: 16 hex or *) | pair (addr, form)}:
     ctl.sh there; {rc, out: {key: value, srp: [...], pair_status, pair_reply}}. The PSKd and the pair form go on its
     stdin, never on a command line."""
@@ -1395,7 +1395,12 @@ def post_hosts_thread(cfg, body):
     if cmd not in THREAD_TIMEOUT:
         raise HttpError(400, "cmd: " + ", ".join(THREAD_TIMEOUT))
     args = cmd
-    if cmd == "leaderweight":
+    if cmd == "kick":
+        hung = body.get("hung", False)
+        if not isinstance(hung, bool):
+            raise HttpError(400, "hung: true or false")
+        args += " hung" if hung else ""
+    elif cmd == "leaderweight":
         w = body.get("weight")
         if isinstance(w, bool) or not isinstance(w, int) or not 0 <= w <= 255:
             raise HttpError(400, "weight: 0-255")

@@ -49,12 +49,15 @@ IMAGE_NAMES = "fixed by the image: its agent has these names built in"
 NO_RADIO = "no radio (RCP)"
 TX_REFUSED = "the radio refused TX power {1} dBm at its start: it runs at its own"
 FLASHING = "flashing its radio"     # tools/rcp-uf2-flash.sh at work there (ctl.sh status flashing=1): left alone
-NO_RADIO_TELL_S = 600              # a router without its radio this long: the owners' phones hear of it, and again once it is back
-RADIO_LOST = "{0}: no radio (RCP) for {1} min. Unplug the radio and plug it in again: the house restarts the border router when it is back"
+ALERT_MIN = 3                      # a router whose radio does not answer this long (Settings -> Thread): the owners hear of it, again when back
+ALERT_MAX = 60
+RADIO_LOST = "Thread radio not answering on {0} for {1} min: replug the nice!nano. The house restarts the border router when it is back"
 RADIO_BACK = "{0}: the radio is back"
+NO_LAN = "Thread border router {0}: its LAN interface has no route, the nodes cannot reach the broker through it (an address conflict on the LAN?)"
+LAN_BACK = "{0}: the LAN route is back"
 KICK_AFTER_S, KICK_GAP_S, KICK_MAX = 120, 300, 3   # a radio gone this long (the kernel's own tries take 2 min): its hub power-cycled, so often
 DEFAULTS = {"main": "", "slots": {}, "network": {"name": "Yashome", "channel": 15}, "names": {}, "labels": {}, "told": {},
-            "routers": {}}
+            "routers": {}, "alert_min": ALERT_MIN}
 # One router's settings (Settings -> Thread): what its installer and ctl.sh are given; a missing one has its default.
 # backbone/trel/data_path "" = the interface of the default route / the backbone / the installer's own dir; leader_weight
 # None = by its role (MAIN_WEIGHT for the main router, OTHER_WEIGHT for the others).
@@ -70,7 +73,7 @@ ROUTER_INTS = {"rest_port": (1024, 65535), "debug": (0, 7), "txpower": (-40, 30)
 DATASET = core.plugin_state("thread") / "dataset.hex"
 NODES_FILE = core.plugin_state("thread") / "nodes.json"     # the last node list: names and roles at once after a restart, stale
 RADIO_FILE = core.plugin_state("thread") / "radio.json"     # a gone radio's count (since, kicks, told) across a home restart
-RADIO_KEYS = ("radio_since", "kicks", "kicked", "radio_told")
+RADIO_KEYS = ("radio_since", "kicks", "kicked", "radio_told", "unwell_since")
 PSKD_RE = re.compile(r"^[0-9A-HJ-NPR-Y]{6,32}$")      # Thread PSKd: upper case, no I O Q Z
 # the joiner code every Yash Thread firmware has (yashGen): public, like Zigbee's well-known key; the house lets such a
 # node in only while a pairing is open, and the node takes the house's pair request only while it blinks blue
@@ -111,6 +114,8 @@ def _load_cfg() -> None:
             c["labels"] = {str(k).lower(): str(v)[:40] for k, v in raw["labels"].items() if str(v).strip()}
         if isinstance(raw.get("told"), dict):
             c["told"] = {str(k): str(v) for k, v in list(raw["told"].items())[-64:]}
+        if isinstance(raw.get("alert_min"), int) and not isinstance(raw["alert_min"], bool) and 1 <= raw["alert_min"] <= ALERT_MAX:
+            c["alert_min"] = raw["alert_min"]
         if isinstance(raw.get("routers"), dict):     # a bad value is dropped (its default), never kept
             c["routers"] = {str(k): _router_cfg(v, strict=False) for k, v in raw["routers"].items() if isinstance(v, dict)}
     _cfg.clear()
@@ -447,29 +452,37 @@ def _stuck(st: dict) -> str:
     return ""
 
 
-def _kick(r: dict, st: dict, old: dict, now: float) -> None:
+def _kick(r: dict, st: dict, old: dict, now: float) -> bool:
     """A nice!nano RCP hangs after a warm reboot of its computer until its power goes (07.11). ctl.sh kick power-cycles the
     hub it sits behind (a dock): after KICK_AFTER_S without it, at most KICK_MAX times KICK_GAP_S apart; "none" (on a
     root port or a first hub, a native router) is not asked again; ctl.sh seeing the radio again starts the count over.
+    A radio that is there but silent (11.12: rcp_hung, its agent died of it) gets the restart first; silent again in the
+    next check (the restart did not help), its hub is cycled all the same (kick hung).
     A kick takes up to 90 s: it runs in a thread of its own, one at a time per router, and the next check reads what it
-    said, so the other routers' checks do not wait. The next check sees the radio back and restarts the router."""
-    reset = st["rcp"] or st["radio_here"]
+    said, so the other routers' checks do not wait. The check after "back" restarts the router at once (st kick_back).
+    True while a kick runs or was just started: no restart of the router meanwhile."""
+    reset = st["rcp"] or st["radio_here"] and not st["rcp_hung"]
     st["kicks"], st["kicked"] = (0, None) if reset else (old.get("kicks") or 0, old.get("kicked"))
     with _lock:
         k = _kicked.pop(r["id"], None)
         busy = r["id"] in _kicking
     if k is not None:
-        core.log.warning(f"[thread] {r['name']}: its radio was gone; the power cycle of its hub said: {k}")
+        core.log.warning(f"[thread] {r['name']}: its radio was gone or silent; the power cycle of its hub said: {k}")
+        st["kick_back"] = k == "back"
         if k == "none" and not reset:
             st["kicks"] = KICK_MAX
-    if busy or not st["radio_gone"] or st["kicks"] >= KICK_MAX or now - (st["radio_since"] or now) < KICK_AFTER_S or now - (st["kicked"] or 0) < KICK_GAP_S:
-        return
+    if busy:
+        return True
+    hung = st["rcp_hung"] and bool(old.get("rcp_hung"))
+    if not (st["radio_gone"] or hung) or st["kicks"] >= KICK_MAX or now - (st["kicked"] or 0) < KICK_GAP_S \
+            or st["radio_gone"] and now - (st["radio_since"] or now) < KICK_AFTER_S:
+        return False
     st["kicks"], st["kicked"] = st["kicks"] + 1, now
-    core.log.warning(f"[thread] {r['name']}: its radio is gone; the power cycle of its hub, try {st['kicks']}")
+    core.log.warning(f"[thread] {r['name']}: its radio is {'silent' if hung else 'gone'}; the power cycle of its hub, try {st['kicks']}")
 
     def run():
         try:
-            res = (_ctl(r, "kick", timeout=90).get("out") or {}).get("kick") or "?"
+            res = (_ctl(r, "kick", timeout=90, **({"hung": True} if hung else {})).get("out") or {}).get("kick") or "?"
         except HTTPException as e:
             res = f"failed: {e.detail}"
         except Exception as e:                    # noqa: BLE001  the helper away: told, never a dead thread with no word
@@ -482,18 +495,49 @@ def _kick(r: dict, st: dict, old: dict, now: float) -> None:
     with _lock:
         _kicking[r["id"]] = th
     th.start()
+    return True
+
+
+def _unwell(st: dict) -> bool:
+    """The radio does not answer for the house: gone from the computer, its RCP silent, or the router no leader or router
+    (the REST's state, else ot-ctl's in ctl.sh status while its agent runs: a tunnel down is no radio down). Never while
+    it is being flashed."""
+    if st["flashing"]:
+        return False
+    if st["radio_gone"] or (st["rest"] and not st["rcp"]):
+        return True
+    s = st.get("status") or {}
+    return (st["node"].get("state") if st["rest"] else s.get("state") if s.get("agent") == "up" else None) not in ("leader", "router")
 
 
 def _tell_radio(r: dict, st: dict, old: dict, now: float) -> None:
-    """A radio gone NO_RADIO_TELL_S (it hangs after a warm reboot of its computer: nobody is at the plug): the owners hear
-    of it once (core.owner_notice), and once more when it answers again."""
-    st["radio_told"] = None if st["rcp"] else old.get("radio_told")
+    """A radio that does not answer alert_min (it hangs after a reboot of its computer: nobody is at the plug): the owners
+    hear of it once (core.owner_notice, the family problems list), and once more when the router is well again."""
+    bad = _unwell(st)
+    st["unwell_since"] = (old.get("unwell_since") or now) if bad else None
+    st["radio_told"] = old.get("radio_told") if bad or st["flashing"] else None
     key = "thread." + re.sub(r"[^A-Za-z0-9_.-]", "_", str(r["id"]))[:40] + ".radio"
-    if st["radio_gone"] and not st["radio_told"] and now - (st["radio_since"] or now) >= NO_RADIO_TELL_S:
-        core.owner_notice(key, "Thread", RADIO_LOST, (r["name"], int((now - st["radio_since"]) / 60)))
+    if bad and not st["radio_told"] and now - st["unwell_since"] >= _cfg["alert_min"] * 60:
+        core.owner_notice(key, "Thread", RADIO_LOST, (r["name"], int((now - st["unwell_since"]) / 60)))
         st["radio_told"] = now
-    elif st["rcp"] and old.get("radio_told"):
+    elif not bad and not st["flashing"] and old.get("radio_told"):
         core.owner_notice(key, "Thread", RADIO_BACK, (r["name"],))
+
+
+def _tell_lan(r: dict, st: dict, old: dict) -> None:
+    """ctl.sh status said forward=no_lan (its backbone lost its LAN route, the nodes' MQTT through it dies): the owners
+    hear of it once, and once more when the route is back. A status that failed changes nothing."""
+    s = st.get("status") or {}
+    st["lan_told"] = old.get("lan_told")
+    if not s:
+        return
+    key = "thread." + re.sub(r"[^A-Za-z0-9_.-]", "_", str(r["id"]))[:40] + ".lan"
+    if s.get("forward") == "no_lan" and not st["lan_told"]:
+        core.owner_notice(key, "Thread", NO_LAN, (r["name"],))
+        st["lan_told"] = True
+    elif s.get("forward") != "no_lan" and st["lan_told"]:
+        core.owner_notice(key, "Thread", LAN_BACK, (r["name"],))
+        st["lan_told"] = None
 
 
 def _check_router(r: dict, now: float) -> dict:
@@ -530,8 +574,9 @@ def _check_router(r: dict, now: float) -> dict:
     # (its agent not up yet) starts it over, as the RCP answering does
     st["radio_here"] = s.get("radio") == "yes"
     st["radio_since"] = None if st["rcp"] or st["radio_here"] or st["flashing"] else old.get("radio_since") or (now if st["radio_gone"] else None)
-    _kick(r, st, old, now)
-    _tell_radio(r, st, old, now)
+    # its radio is there but its agent died of it not answering (ctl.sh status read the host journal since the start)
+    st["rcp_hung"] = s.get("rcp_hung") == "1" and st["radio_here"] and not st["rcp"] and not st["flashing"]
+    kicking = _kick(r, st, old, now)
     st["rest_down"] = None if st["rest"] else (old.get("rest_down") or now)
     # the REST does not answer but ctl.sh over ssh says the agent runs: the helper's tunnel (it comes back after a helper or
     # home restart), not the router - no restart for TUNNEL_CAP_S; longer than that the agent hangs: restart at once
@@ -545,11 +590,13 @@ def _check_router(r: dict, now: float) -> dict:
         st["note"] = TUNNEL_BAD                                      # silent again after that restart, the agent up: the tunnel
     else:
         st["note"] = None
+    _tell_radio(r, st, old, now)
+    _tell_lan(r, st, old)
     why = NO_RADIO if st["radio_gone"] else "" if st["note"] else _stuck(st)
     st["bad"] = (old.get("bad") or 0) + 1 if why and not st["radio_gone"] else 0
     st["why"] = why
     # agent dead with its radio, hung past the cap, or its radio just back and the router not well: at once
-    need = 1 if (s.get("agent") == "down" and s.get("radio") == "yes") or tunnel or old.get("radio_gone") else STUCK_CHECKS
+    need = 1 if (s.get("agent") == "down" and s.get("radio") == "yes") or tunnel or old.get("radio_gone") or st.get("kick_back") else STUCK_CHECKS
     # its agent died at the start of a tx-power the radio refused (ctl.sh status): a restart would only try it again;
     # the agent starts without it (ctl.sh txfall), at most once per restart gap, and the row tells it (txpower_fallback)
     st["txfall"] = old.get("txfall")
@@ -565,7 +612,8 @@ def _check_router(r: dict, now: float) -> dict:
         else:
             st["error"] = f"txfall: {k}"
         return st                       # no restart in the same check: it would start the agent with the same tx-power
-    if why and not st["radio_gone"] and st["bad"] >= need and now - (old.get("restarted") or 0) > RESTART_GAP_S:
+    # its hub was just cycled and the radio is back: at once, the restart gap does not hold it (the last restart found it silent)
+    if why and not st["radio_gone"] and not kicking and st["bad"] >= need and (st.get("kick_back") or now - (old.get("restarted") or 0) > RESTART_GAP_S):
         try:
             res = _ctl(r, "restart", timeout=150)
             if res.get("rc") == 0:
@@ -1150,7 +1198,7 @@ def _view() -> dict:
             r.pop(k, None)
         r["settings"] = router_settings(r["id"], r["main"])     # wanted, with "installed" (Settings -> Thread -> Network)
     return {"network": {**network_info(), "want": dict(_cfg["network"])}, "routers": routers, "nodes": nodes, "nodes_ts": _nodes["ts"],
-            "main": next((r["id"] for r in routers if r["main"]), None), "pair": _pair_view(), "marks": marks()}
+            "main": next((r["id"] for r in routers if r["main"]), None), "pair": _pair_view(), "marks": marks(), "alert_min": _cfg["alert_min"]}
 
 
 @core.app.get("/api/thread")
@@ -1169,6 +1217,7 @@ class SettingsBody(core.Body):
     main: str | None = None
     name: str | None = None
     channel: int | None = None
+    alert_min: int | None = None   # a radio not answering this long: the owners' phones hear of it
     routers: dict | None = None    # {computer id: {setting: value}}: those given change, null = back to its default
 
 
@@ -1189,6 +1238,10 @@ def api_settings(body: SettingsBody, request: Request):
             if not 11 <= body.channel <= 26:
                 raise HTTPException(400, "a channel 11-26")
             _cfg["network"]["channel"] = body.channel
+        if body.alert_min is not None:
+            if not 1 <= body.alert_min <= ALERT_MAX:
+                raise HTTPException(400, f"alert_min: 1-{ALERT_MAX}")
+            _cfg["alert_min"] = body.alert_min
         if body.routers is not None:
             known = {c["id"] for c in (_computers().with_role(ROLE) if _computers() else [])} | set(_cfg["routers"])
             new = {}

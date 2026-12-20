@@ -79,6 +79,8 @@ const HELP = [
    text: 'Show only the rules of one room, one device or one type.'},
   {id: 'window.apply', screen: 'ruleeditor', screenName: 'Automation editor', sel: '#md .applybtn', title: 'Apply',
    text: 'Every window that edits something has Apply at the top: it saves the changes and the window stays open. Active only when something differs from what is saved; a new item: once it is complete. A refused save says why and keeps the changes.'},
+  {id: 'rule.toff', screen: 'ruleeditor', screenName: 'Automation editor', sel: '#rb-toff', title: 'Turn off after',
+   text: 'The channel\'s auto-off in minutes, set with the time it turns on: the channel turns off this long after any turn-on. Empty or 0: none. Clearing a set auto-off asks first.'},
   {id: 'window.exit', screen: 'ruleeditor', screenName: 'Automation editor', sel: '#md .closebtn', title: 'Exit',
    text: 'Closes the window. With unsaved changes it asks first: Save, Don\'t save or Cancel. Esc and a tap beside the window do the same.'},
   {id: 'auto.end', screen: 'tab:auto', sel: '.rule-merge, .rule-split', title: 'One rule with When it ended',

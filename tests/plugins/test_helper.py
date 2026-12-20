@@ -1009,3 +1009,23 @@ def test_the_helper_restarts_only_zigbee2mqtt_and_not_twice_in_ten_minutes(monke
         helper.post_containers_restart(cfg, {"service": "zigbee2mqtt"})
     assert e.value.status == 429 and len(ran) == 1
     assert ("POST", "/v1/containers/restart") in helper.ROUTES
+
+
+# ---- T-102: a Thread radio there but silent: ctl.sh kick hung, and status's rcp_hung comes through ----
+def test_thread_kick_hung_goes_to_ctl_and_rcp_hung_comes_back(monkeypatch, tmp_path):
+    ran = []
+
+    def fake_run(cmd, cfg, timeout=10, input=None):
+        ran.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, "kick=back\nrcp_hung=1\nrcp_hung2=x\n", "")
+    monkeypatch.setattr(helper, "run", fake_run)
+    cfg = helper.Config({"YASHOME_DIR": str(tmp_path)})
+    os.makedirs(os.path.dirname(helper.hosts_known(cfg)), exist_ok=True)
+    pathlib.Path(helper.hosts_known(cfg)).write_text("x\n")
+    st, out = helper.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "fraddy", "cmd": "kick", "hung": True})
+    assert out["out"] == {"kick": "back", "rcp_hung": "1"} and '"$C" kick hung' in ran[-1]
+    helper.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "fraddy", "cmd": "kick"})
+    assert '"$C" kick hung' not in ran[-1] and '"$C" kick' in ran[-1]
+    for bad in ("yes", 1, None):
+        with pytest.raises(helper.HttpError):
+            helper.post_hosts_thread(cfg, {"host": "192.0.2.10", "user": "fraddy", "cmd": "kick", "hung": bad})

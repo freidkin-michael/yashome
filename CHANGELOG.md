@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Thread: a border router's Wi-Fi on the same LAN as its cable no longer takes its routes away. The role sets
+  `arp_ignore=1` / `arp_announce=2`; before, NetworkManager saw an address conflict, dropped the cable's routes and the
+  MQTT forward rules were never added, so after a power cut the nodes on the n150 could not reach the broker. A
+  backbone without a LAN route is now told to the owners (`forward=no_lan` in `ctl.sh status`).
+
 - Voice: a satellite whose node is also an MQTT device (the ReSpeaker: its mute and listen switches) is online right
   after a restart; the node's retained status went to the device only, and the satellite cards stayed offline until
   the node next woke (15-20 min).

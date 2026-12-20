@@ -102,7 +102,8 @@
     ['exit_to', 'Door gates, to', 1], ['max_s', 'A still target with no movement holds at most, min', 60]];
   // what the radar says now: helps to find the door gates (walk out and read the gate)
   // nothing known of the targets (hold off, or no frame yet): no phrase at all, never a guessed 'nobody'
-  const live = s => s.moving ? i18n('radar: moving at gate {0}', s.gate == null ? '?' : s.gate) : s.still ? i18n('radar: still target')
+  const live = s => s.moving ? (s.door_gate != null && s.door_gate !== s.gate ? i18n('radar: moving at gate {0} (door gate {1})', s.gate == null ? '?' : s.gate, s.door_gate)
+    : i18n('radar: moving at gate {0}', s.gate == null ? '?' : s.gate)) : s.still ? i18n('radar: still target')
     : s.moving == null && s.still == null ? '' : i18n('radar: nobody');
   const holdStatus = (c, s) => !c.on ? '' : [s.held ? i18n('Held since {0}', hm(s.since))
     : s.released ? i18n('Released at {0}: {1}', hm(s.released.at), i18n(WHY[s.released.why] || s.released.why)) : i18n('Not held: nobody seen yet'), live(s)].filter(Boolean).join('; ');
@@ -125,6 +126,22 @@
     if(![...e.move, ...e.still].some(x => x !== null && x !== undefined)) return `<div class="bindcaption">${esc(i18n('Energy per gate shows while engineering mode is on (Calibrate presence).'))}</div>`;
     return chart({gates: e.gates, gate_m: e.gate_m, live: {move: e.move, still: e.still}}, {move: e.move_threshold, still: e.still_threshold}, 'threshold');
   };
+  // ---- the last triggers: when, at which gate and distance, how long; the short ones per gate for 24 h ----
+  const trigLen = x => x.open ? i18n('still on') : x.cut || x.s == null ? i18n('cut by a restart') : mins(Math.round(x.s));
+  const trigList = t => {
+    const rows = t.items.length ? t.items.map(x => `<div class="bindcaption" data-rtrow>${esc([hm(x.at), i18n('gate {0}', x.gate == null ? '?' : x.gate),
+      x.cm == null ? '-' : i18n('{0} cm', x.cm), trigLen(x)].join('  '))}</div>`).join('') : `<div class="bindcaption">${esc(i18n('No triggers yet'))}</div>`;
+    const more = t.total > t.items.length ? `<div class="bindcaption">${esc(i18n('Showing the last {0} of {1}', t.items.length, t.total))}</div>` : '';
+    const blips = t.blips.length ? t.blips.map(b => i18n('gate {0}: {1}', b.gate == null ? '?' : b.gate, b.count)).join(', ') : i18n('No short triggers in 24 h');
+    return rows + more + `<div class="bindcaption" data-rtblip>${esc(t.blips.length ? i18n('Short triggers (under {0} s) in 24 h by gate:', t.blip_s) + ' ' + blips : blips)}</div>`
+      + (t.distance ? '' : `<div class="bindcaption">${esc(i18n('No distance channel: the gate is unknown'))}</div>`);
+  };
+  const TSET = [['trig_n', 'n', 'Show the last, triggers', 1, 50], ['trig_blip_s', 'blip_s', 'Short trigger: under, s', 1, 120],
+    ['trig_window_s', 'window_s', 'Distance window, s', 1, 10]];
+  const trigBlock = (t, open) => `<details data-rtrig${open ? ' open' : ''}><summary>${esc(i18n('Last triggers'))}</summary><div data-rtlist>${trigList(t)}</div>${Home.advanced(
+    TSET.map(([k, f, label, lo, hi]) => `<div class="row"><span class="rlabel">${esc(i18n(label))}</span><span class="rval"><input type="number" data-tset="${k}" min="${lo}"
+      max="${hi}" step="1" value="${t[f]}" style="width:72px"></span></div>`).join('')
+    + `<div class="row"><span class="rlabel">${esc(i18n('Write each trigger to the history'))}</span><span class="rval"><input type="checkbox" data-tset="trig_log"${t.log ? ' checked' : ''}></span></div>`)}</details>`;
   const liveCard = async (box, d, host) => {
     host._lt = (host._lt || 0) + 1;                     // a newer card replaces this loop
     const mine = host._lt;
@@ -134,6 +151,8 @@
         const v = await api(`/api/radar/${enc(d.id)}/live`);
         if(!box.isConnected || host._lt !== mine) return;
         box.innerHTML = `<div data-rwords>${esc(liveWords(v))}</div>${liveBars(v)}`;
+        const tl = v.triggers && host.querySelector('[data-rtlist]');
+        if(tl) tl.innerHTML = trigList(v.triggers);       // only the list: the inputs beside it keep their focus
         period = v.live_s || 5;
       } catch(e){ if(box.isConnected && host._lt === mine) box.textContent = i18n(e.message || String(e)); }   // tried again next period
       await sleep(period * 1000);
@@ -144,9 +163,14 @@
   const hold = async (box, d) => {
     let h;
     try { h = await api(`/api/radar/${enc(d.id)}/hold`); } catch(e){ box.textContent = e.message || String(e); return; }
-    let liveS = 5;                                       // the card's refresh is a setting of the wizard too (live_s)
-    try { liveS = (await api(`/api/radar/${enc(d.id)}/live`)).live_s || 5; } catch(e){ /* the default is shown */ }
+    let lv = {};                                         // the card's refresh is a setting of the wizard too (live_s)
+    try { lv = await api(`/api/radar/${enc(d.id)}/live`); } catch(e){ /* the default is shown */ }
+    const liveS = lv.live_s || 5;
     const c = h.config, L = h.limits;
+    // an LD2420 gate is 0.7 m; the door gates count 0.75 m gates and need a moving-target topic a stock LD2420 does not have
+    const adv = h.state.gate_cm === 70 ? (c.moving_topic ? 'A gate is 0.7 m here, but the door gates count 0.75 m gates (0-8). The door gates are the ones by the door only, not where people sit or stand: walk out and read the door gate in brackets above.'
+      : 'A gate is 0.7 m here. This radar sends no moving-target topic, so the door gates are not used (they need one and count 0.75 m gates). See where it triggers in Last triggers below.')
+      : 'A gate is 0.75 m. The door gates are the ones by the door only, not where people sit or stand: walk out and read the gate above.';
     const door = `<div class="row"><span class="rlabel">${esc(i18n('Release fast after a move at the door gates'))}</span>
       <span class="rval"><input type="checkbox" data-hexit${c.exit_on ? ' checked' : ''}></span></div>`;
     const nums = door + HOLD.map(([k, label, sc]) => numRow(k, label, sc, L, c)).join('');
@@ -158,13 +182,20 @@
       esc(i18n('Held while the radar sees a moving or a still target; released when it sees nobody for the leave delay'))}</span></span>
       <span class="rval"><input type="checkbox" data-hon${c.on ? ' checked' : ''}></span></div>
       ${c.on ? numRow('silent_s', 'Leave delay: released after nobody is seen for, s', 1, L, c) : ''}<div class="bindcaption" data-hstat>${esc(holdStatus(c, h.state))}</div>
-      ${Home.advanced(`<div class="bindcaption">${esc(i18n('A gate is 0.75 m. The door gates are the ones by the door only, not where people sit or stand: walk out and read the gate above.'))}</div>${nums}${tops}
+      ${lv.triggers ? trigBlock(lv.triggers, box._topen) : ''}
+      ${Home.advanced(`<div class="bindcaption">${esc(i18n(adv))}</div>${nums}${tops}
       <div class="row"><span class="rlabel">${esc(i18n('Card refresh, seconds'))}<br><span class="bindcaption">${esc(i18n('how often the live state on the card is read'))}</span></span>
       <span class="rval"><input type="number" data-hlive min="2" max="60" step="1" value="${liveS}" style="width:72px"></span></div>`)}`;
     const patch = async body => {
       try { await send('PATCH', `/api/radar/${enc(d.id)}/hold`, body); Home.toast(i18n('Saved')); hold(box, d); }
       catch(e){ Home.toast(i18n(e.message || String(e))); }
     };
+    const rt = box.querySelector('[data-rtrig]');
+    if(rt) rt.addEventListener('toggle', () => { box._topen = rt.open; });
+    box.querySelectorAll('[data-tset]').forEach(el => { el.onchange = async () => {
+      try { await send('PATCH', '/api/radar/settings', {[el.dataset.tset]: el.type === 'checkbox' ? (el.checked ? 1 : 0) : Number(el.value)}); Home.toast(i18n('Saved')); hold(box, d); }
+      catch(err){ Home.toast(i18n(err.message || String(err))); }
+    }; });
     box.querySelector('[data-hon]').onchange = e => patch({on: e.target.checked});
     box.querySelector('[data-hexit]').onchange = e => patch({exit_on: e.target.checked});
     box.querySelectorAll('[data-hk]').forEach(el => { el.onchange = () => patch({[el.dataset.hk]: Math.round(Number(el.value) * Number(el.dataset.sc))}); });
@@ -377,6 +408,11 @@
     windows: [{id: 'radar.calibrate', open: devId => wizard(devId)}],
     help: [
       {id: 'radar.live', screen: 'device', sel: '[data-rlivecard]', title: 'Radar now', text: 'In words and bars: is anyone here, what the radar sees, since when and why the presence is held, when it lets go, and the energy of each gate against its threshold (the energy only while engineering mode is on).'},
+      {id: 'radar.triggers', screen: 'device', sel: '[data-rtrig]', title: 'Last triggers', text: 'Each time the radar turns presence on: when, at which gate and distance, and for how long. Short ones (blips) are counted per gate for 24 h, so you can see which gate gives false triggers and raise its threshold.'},
+      {id: 'radar.trign', screen: 'device', sel: '[data-tset="trig_n"]', title: 'Show the last, triggers', text: 'How many of the last triggers the list shows (1-50).'},
+      {id: 'radar.trigblip', screen: 'device', sel: '[data-tset="trig_blip_s"]', title: 'Short trigger: under, s', text: 'A trigger shorter than this is counted as a blip per gate (1-120 s).'},
+      {id: 'radar.trigwin', screen: 'device', sel: '[data-tset="trig_window_s"]', title: 'Distance window, s', text: 'If the distance comes after the trigger, a reading within this many seconds still gives its gate (1-10 s).'},
+      {id: 'radar.triglog', screen: 'device', sel: '[data-tset="trig_log"]', title: 'Write each trigger to the history', text: 'On: one history event per trigger with its gate and distance. Off: only the card list; nothing is written later either.'},
       {id: 'radar.sit', screen: 'radar-cal', screenName: 'Calibrate presence', sel: '[data-rsit]', title: 'Sit still first', text: 'Sit still first, then leave: the thresholds come from the noise peak of the empty room plus the margin; the energy you gave sitting still is only checked against them. Off: only the empty room.'},
       {id: 'radar.stillsec', screen: 'radar-cal', screenName: 'Calibrate presence', sel: '[data-wset="still_seconds"]', title: 'Sit still for, seconds', text: 'How long you sit still at your usual spot before leaving (10-300 s).'},
       {id: 'radar.leave', screen: 'radar-cal', screenName: 'Calibrate presence', sel: '[data-wset="leave_s"]', title: 'Time to leave, seconds', text: 'After "I have left" the room is not read for this long, so your own walk out is not counted as noise (0-120 s).'},

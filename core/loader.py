@@ -238,6 +238,7 @@ PLUGIN_API = {
     "prune_state_mirror": "_prune_orphan_state_mirror",
     "cancel_deferred": "_cancel_deferred",
     "autos": "_autos",
+    "inching_sec": "_inching_sec",
     "csp": "_CSP",
     "helper": "_helper",
 }
