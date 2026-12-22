@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- API: `POST /api/notice` `{key, title, text}` lets a script on the host (a backup, a job runner) put a notice on the
+  administrators' phones. House token only. `sent: true` means handed over to a plug-in, not delivered to a phone;
+  when nobody takes it (the family plug-in is off) the answer is 503 with `sent: false`.
+
 - Media: moving the mouse over a playing film no longer makes the controls flicker and swallow every click. The menu
   script told mpv's OSC "visibility auto" on each pointer move, and mpv hides the OSC and turns its buttons off on every
   such message; it is now sent only when the controls should appear or go.

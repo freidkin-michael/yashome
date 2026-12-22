@@ -58,6 +58,13 @@ PUT    /api/wiring                              {entries}: the whole list; a new
 GET    /api/health                              {ok, mqtt, ts} - liveness
 GET    /api/health/report                       {rows: [{id, state, title, detail, fix, args}], worst, ts}:
                                                 Settings -> Overview (house token)
+POST   /api/notice                              {key, title, text} -> {ok, sent}: a notice on the administrators' phones, for
+                                                scripts (house token). key 1-64 of A-Za-z0-9._-, title 1-80, text 1-300
+                                                characters after trimming, plain text (line breaks and control characters
+                                                become spaces); 400 names the bad field; the same key replaces the earlier
+                                                notice. sent: handed over to a plug-in, not delivered to a phone; 503
+                                                {ok: false, sent: false, detail} when nobody took it (the family plug-in is
+                                                off or failed)
 WS     /ws                                      full state snapshot: when a status changed, at most one
                                                 every 0.25 s (the latest), an unchanged one only every 2 s
 ```

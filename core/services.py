@@ -173,18 +173,55 @@ def health_row(rid: str, state: str, title: str, detail: str = "", fix: str = ""
 
 
 
-def owner_notice(key: str, title: str, text: str, args=()) -> None:
+def owner_notice(key: str, title: str, text: str, args=()) -> int:
     """Something the owners must hear of now, not when they next open the health page (a border router lost its radio):
     every OWNER_NOTICE hook gets {key, title, text, args} (the family plug-in puts it on the administrators' phones).
     English words with {0}... for args, as health_row; the same key again replaces the earlier notice (its "back" one).
-    Nothing secret in it. A hook that raises is logged, never stops the caller."""
+    Nothing secret in it. A hook that raises is logged, never stops the caller. -> how many hooks took it (none raised)."""
     n = {"key": str(key), "title": str(title), "text": str(text), "args": [str(a) for a in args]}
     log.warning(f"[notice] {n['key']}: " + re.sub(r"\{(\d+)\}", lambda m: n["args"][int(m[1])] if int(m[1]) < len(n["args"]) else m[0], n["text"]))
+    took = 0
     for fn in list(OWNER_NOTICE):
         try:
             fn(n)
+            took += 1
         except Exception:                         # noqa: BLE001  one hook never stops the others
             log.exception("[notice] an OWNER_NOTICE hook failed")
+    return took
+
+
+_NOTICE_KEY = re.compile(r"[A-Za-z0-9._-]{1,64}")
+_NOTICE_CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")     # each becomes one space
+_NOTICE_BAD = re.compile(r"[\ud800-\udfff]")                        # half a surrogate pair: not text
+
+
+def _notice_words(body: dict, field: str, most: int) -> str:
+    v = body.get(field)
+    v = _NOTICE_CTRL.sub(" ", v).strip() if isinstance(v, str) and not _NOTICE_BAD.search(v) else ""
+    if not 1 <= len(v) <= most:
+        raise HTTPException(400, f"{field}: 1-{most} characters of text")
+    return v
+
+
+@app.post("/api/notice")
+async def notice_api(request: Request):
+    """A script on the host tells the owners something (owner_notice): {key, title, text}, the house token alone."""
+    _house_token_only(request)
+    try:
+        body = await request.json()
+    except (ValueError, RecursionError):
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "body: a JSON object {key, title, text}")
+    key = body.get("key")
+    if not isinstance(key, str) or not _NOTICE_KEY.fullmatch(key):
+        raise HTTPException(400, "key: 1-64 characters of A-Za-z0-9._-")
+    words = (_notice_words(body, "title", 80), _notice_words(body, "text", 300))
+    # the caller's words go as args: never read as a template, never translated
+    if not await run_in_threadpool(owner_notice, key, "{0}", "{1}", words):
+        return JSONResponse({"ok": False, "sent": False, "detail": "nobody took the notice: the family plug-in is off or failed"},
+                            status_code=503)
+    return {"ok": True, "sent": True}
 
 
 def _core_health() -> list:
