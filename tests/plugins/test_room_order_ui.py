@@ -11,6 +11,9 @@ import sys
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import ui_page  # noqa: E402
+
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 DEVS = ["relay_1", "lamp_1", "sweep_ac", "relay_2"]                   # A (tall), B (tall), wide, small; sensor_1 (small) is the one moved
 SIZES = {"relay_1": {"h": 220, "hn": 220, "col": 0, "cn": 0}, "lamp_1": {"h": 220, "hn": 220, "col": 0, "cn": 0}, "sweep_ac": {"w": 2}}
@@ -53,24 +56,42 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             await call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", buttons=0 if kind == "mouseReleased" else 1, clickCount=1)
 
         async def load(rid):
-            await call("Page.navigate", url=url)
-            await asyncio.sleep(6)
+            await ui_page.goto(call, url, "DASH")
             await mouse("mousePressed", 2, 2)                   # the first press focuses the window: its reload of the lists comes now, not mid-drag
             await mouse("mouseReleased", 2, 2)
-            await asyncio.sleep(2)
+            await ui_page.wait(call, "document.hasFocus()", "the focus of the window")
+            await ui_page.settled(call, quiet=300)
             await ev(f"Home.refreshTabs().then(() => {{ document.querySelector('.tab[data-tab=\"room:{rid}\"]').click(); return '{{}}'; }})")
-            await asyncio.sleep(1.5)
+            tiles = " && ".join(f"document.querySelector('#app .grid.packed .card[data-dev=\"{d}\"]')" for d in DEVS + ["sensor_1"])
+            await ui_page.wait(call, tiles, "the tiles of the room: " + ", ".join(DEVS + ["sensor_1"]))
+            await ui_page.settled(call)
 
         async def order():
+            """Order, or Done: every tile is being edited, or none"""
+            was = await ev("JSON.stringify({n: document.querySelectorAll('#app .card.editing').length})")
             await ev("(() => { document.querySelector('[data-tb=\"order\"]').click(); return '{}'; })()")
-            await asyncio.sleep(1)
+            cards = "document.querySelectorAll('#app .grid.packed .card[data-dev]')"
+            await ui_page.wait(call, f"[...{cards}].every(c => c.classList.contains('editing'))" if not was["n"]
+                               else "!document.querySelector('#app .card.editing')", "the Order mode switched", soft=True)
+            await ui_page.settled(call)
 
+        async def still():
+            """two equal reads of the tiles' places, 100 ms apart"""
+            a = await ev(POS)
+            for _ in range(50):
+                await asyncio.sleep(0.1)
+                b = await ev(POS)
+                if a == b:
+                    break
+                a = b
+            return b
+
+        await ui_page.install(call)
         await call("Page.addScriptToEvaluateOnNewDocument", source="localStorage.setItem('help.tip', '1')")
         for w, served in CASES:
             r = out[f"{w}{' served' if served else ''}"] = {}
             await call("Emulation.setDeviceMetricsOverride", width=w, height=900, deviceScaleFactor=1, mobile=w < 700)
-            await call("Page.navigate", url=url)
-            await asyncio.sleep(6)
+            await ui_page.goto(call, url, "DASH")
             rid = (await ev(_send("/api/rooms", {"name": f"Order {w}{' s' if served else ''}", "devices": DEVS + ([] if served else ["sensor_1"])})))["room"]["id"]
             if served:                                          # it stands in another room and serves this one
                 await ev(_send("/api/rooms", {"name": f"Stands {w}", "devices": ["sensor_1"]}))
@@ -87,9 +108,11 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             for i in range(1, 11):
                 await mouse("mouseMoved", sx + (tx - sx) * i / 10, sy + (ty - sy) * i / 10)
                 await asyncio.sleep(0.03)
+            n_sent = await ui_page.sent(call)
             await mouse("mouseReleased", tx, ty)
-            await asyncio.sleep(1.5)
-            r["drop"] = await ev(POS)
+            await ui_page.wait(call, f"__ui.sent() > {n_sent}", "the save of the new order", timeout=10, soft=True)
+            await ui_page.settled(call, quiet=300)
+            r["drop"] = await still()
             await order()                                        # Done
             r["done"] = await ev(POS)
             r["editing"] = await ev("JSON.stringify({n: document.querySelectorAll('#app .card.editing').length})")

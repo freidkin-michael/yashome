@@ -7,10 +7,14 @@ import json
 import pathlib
 import shutil
 import sys
+import time
 
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import ui_page  # noqa: E402
+
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 DEVS = ["relay_1", "lamp_1", "sweep_ac", "relay_2", "sensor_1"]
 TALL = {"relay_1": {"h": 220, "hn": 220, "col": 0, "cn": 0}, "lamp_1": {"h": 220, "hn": 220, "col": 0, "cn": 0}}
@@ -37,6 +41,7 @@ def _send(path, body, method="POST"):
 async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
     import websockets
     out = {}
+    pressed = [0.0]                                             # when the last load's first press was made
     async with websockets.connect(ws_url, max_size=None) as ws:
         n = 0
 
@@ -61,17 +66,36 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
 
         async def load(rid, w):
             await width(w)
-            await call("Page.navigate", url=url)
-            await asyncio.sleep(6)
+            await ui_page.goto(call, url, "DASH")
             await mouse("mousePressed", 2, 2)                   # the first press focuses the window
+            pressed[0] = time.monotonic()
             await mouse("mouseReleased", 2, 2)
-            await asyncio.sleep(2)
+            await ui_page.wait(call, "document.hasFocus()", "the focus of the window")
+            await ui_page.settled(call, quiet=300)
             await ev(f"Home.refreshTabs().then(() => {{ document.querySelector('.tab[data-tab=\"room:{rid}\"]').click(); return '{{}}'; }})")
-            await asyncio.sleep(1.5)
+            tiles = " && ".join(f"document.querySelector('#app .grid.packed .card[data-dev=\"{d}\"]')" for d in DEVS)
+            await ui_page.wait(call, tiles, "the tiles of the room: " + ", ".join(DEVS))
+            await ui_page.settled(call)
 
         async def order():
+            """Order, or Done: every tile is being edited, or none"""
+            was = await ev("JSON.stringify({n: document.querySelectorAll('#app .card.editing').length})")
             await ev("(() => { document.querySelector('[data-tb=\"order\"]').click(); return '{}'; })()")
-            await asyncio.sleep(1)
+            cards = "document.querySelectorAll('#app .grid.packed .card[data-dev]')"
+            await ui_page.wait(call, f"[...{cards}].every(c => c.classList.contains('editing'))" if not was["n"]
+                               else "!document.querySelector('#app .card.editing')", "the Order mode switched", soft=True)
+            await ui_page.settled(call)
+
+        async def still():
+            """two equal reads of the tiles' places, 100 ms apart"""
+            a = await ev(POS)
+            for _ in range(50):
+                await asyncio.sleep(0.1)
+                b = await ev(POS)
+                if a == b:
+                    break
+                a = b
+            return b
 
         async def room(name, sizes):
             rid = (await ev(_send("/api/rooms", {"name": name, "devices": DEVS})))["room"]["id"]
@@ -79,8 +103,8 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
                 await ev(_send("/api/tile_sizes/room%3A" + rid, {"device": dev, **s}, "PUT"))
             return rid
 
-        async def drag(target, mid=None):
-            """sensor_1 dragged by the mouse to the top of the target tile; mid() runs halfway"""
+        async def drag(target, mid=None, quiet=False):
+            """sensor_1 dragged by the mouse to the top of the target tile; mid() runs halfway; quiet: nothing may follow the drop"""
             box = await ev(BOX(target))
             sx, sy = box["s"][0] + box["s"][2] * 0.4, box["s"][1] + box["s"][3] * 0.5
             tx, ty = box["b"][0] + box["b"][2] * 0.5, box["b"][1] + 12
@@ -90,16 +114,21 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
                 await asyncio.sleep(0.03)
                 if i == 5 and mid:
                     await mid()
+            n_sent = await ui_page.sent(call)
             await mouse("mouseReleased", tx, ty)
-            await asyncio.sleep(1.5)
+            if quiet:
+                await asyncio.sleep(1.5)  # fixed wait: no list read and no redraw may follow the drop
+            await ui_page.wait(call, f"__ui.sent() > {n_sent}", "the save of the new order", timeout=10, soft=True)
+            await ui_page.settled(call, quiet=300)
+            await still()
 
         async def sizes(rid):
             return await ev("Home.api('/api/tile_sizes').then(S => JSON.stringify(S['room:%s'] || {}))" % rid)
 
+        await ui_page.install(call)
         await call("Page.addScriptToEvaluateOnNewDocument", source="localStorage.setItem('help.tip', '1')")
         await width(1280)
-        await call("Page.navigate", url=url)
-        await asyncio.sleep(6)
+        await ui_page.goto(call, url, "DASH")
 
         r = out["widths"] = {}                                  # a phone and a desktop: each its own arrangement
         rid = await room("Widths", PINNED)
@@ -118,8 +147,8 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         await order()
         r["d2"] = await ev(POS)
         await width(390)                                         # a resize across the width, no reload
-        await asyncio.sleep(1.5)
-        r["p2_resize"] = await ev(POS)
+        await ui_page.settled(call, quiet=300)                   # the repack comes 120 ms after the resize
+        r["p2_resize"] = await still()
         await load(rid, 390)
         r["p2"] = await ev(POS)
         await load(rid, 1280)
@@ -129,7 +158,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         r = out["focus"] = {}                                   # the window gets the focus mid-drag
         rid = await room("Focus", SIZES)
         await load(rid, 1280)
-        await asyncio.sleep(2)                                   # past the reload's 3 s throttle of the first press
+        await asyncio.sleep(max(0, pressed[0] + 3.1 - time.monotonic()))  # fixed wait: the reload ignores a focus within 3 s of the last
         await order()
         await ev("""(() => { window.__lists = 0; const f = window.fetch;
           window.fetch = (u, o) => { if(String(u).includes('/api/devices') && !(o && o.method)) __lists++; return f(u, o); };
@@ -138,16 +167,17 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
 
         async def focus():
             await ev("(() => { window.dispatchEvent(new Event('focus')); return '{}'; })()")
-            await asyncio.sleep(1.5)
+            await asyncio.sleep(1.5)  # fixed wait: no list read and no redraw may follow the focus
             r["mid"] = await ev("""JSON.stringify((() => { const g = document.querySelector('#app .grid.packed');
               const cd = document.querySelector('#app .card[data-dev="sensor_1"]');
               return {same: !!(g && g.__mark), dragging: !!(cd && cd.classList.contains('dragging')), lists: __lists}; })())""")
-        await drag("lamp_1", focus)
+        await drag("lamp_1", focus, quiet=True)
         r["drop"] = await ev(POS)
         r["drop_lists"] = await ev("JSON.stringify({n: __lists, same: !!document.querySelector('#app .grid.packed').__mark})")
         await order()                                            # Done
-        await asyncio.sleep(2)
-        r["done"] = await ev(POS)
+        await ui_page.wait(call, "__lists >= 1", "the held reload of the lists", timeout=10, soft=True)
+        await ui_page.settled(call, quiet=300)
+        r["done"] = await still()
         r["done_lists"] = await ev("JSON.stringify({n: __lists})")
         await load(rid, 1280)
         r["reload"] = await ev(POS)

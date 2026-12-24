@@ -14,6 +14,7 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
+import ui_page  # noqa: E402
 import ui_sweep  # noqa: E402
 
 # file -> [(window id, class, what it is)]; the device window (80-modal.js) is opened from many places and is checked at run time
@@ -60,7 +61,7 @@ NOT_OPENED = {"__add_device__": "the connect plug-in's window replaces the Add m
               "__fav_editor__": "opened by a long press: test_favourite_editor"}
 OPEN = {
     "__room_picker__": "await T.roomPicker()",
-    "__picker__": "Home.openTab('fav'); await T.sleep(500); document.getElementById('fav-add').click()",
+    "__picker__": "(await T.tab('fav', '#fav-add')).click()",
     "__rule_builder__": "Home.newRule()",
     "__esphome_add__": "Home.openEsphomeAdd()",
     "__connect__": "HomePlugins.addFlow[0]()",
@@ -69,7 +70,7 @@ OPEN = {
     "__switchbot__": "T.add('SwitchBot lock')", "__touchmouse__": "T.add('Touchmouse')", "matter-pair": "T.add('Matter')",
     "thread-pair": "T.add('Thread')", "__zigbee_pair__": "T.add('Zigbee')", "__provision__": "T.add('A device lost its Wi-Fi')",
     "__pair__": "T.add('Pair a device')", "__panels_esp__": "T.add('ESP screen: its first firmware over USB')",
-    "__panels_pair_kind__": "Home.openTab('p:panels'); await T.sleep(600); [...document.querySelectorAll('#app button')].find(b => /Pair a panel/.test(b.textContent)).click()",
+    "__panels_pair_kind__": "await T.tab('p:panels', '#app button'); (await __ui.until(() => [...document.querySelectorAll('#app button')].find(b => /Pair a panel/.test(b.textContent)), 'Pair a panel')).click()",
     "device": "Home.openDevice('relay_1')", "device+later": "Home.openDevice('sweep_ac')",
 }
 
@@ -88,10 +89,22 @@ HELPER = """(() => {
     sleep: ms => new Promise(r => setTimeout(r, ms)),
     take(){ const l = T.log.slice(); T.log.length = 0; return l; },
     add(label){ HomePlugins.addMenu.find(e => e.label === label).onClick(); },
+    // the window `id` is drawn, and the work begun after the mark `m` is over
+    async opened(id, m){
+      const md = document.getElementById('md');
+      await __ui.until(() => Home.modalId() === id && document.getElementById('bd').classList.contains('show') && md.querySelector('.closebtn') && md.dataset.wclass,
+                       'the window ' + id);
+      await __ui.settled({since: m, max: 1500});
+    },
+    // a tab drawn, then its control
+    async tab(id, sel){
+      const m = __ui.mark(); Home.openTab(id); await __ui.settled({since: m});
+      return __ui.until(() => document.querySelector(sel), sel + ' on the tab ' + id);
+    },
     async roomPicker(){
-      Home.openTab('room:' + Home.rooms()[0].id); await T.sleep(500);
-      document.querySelector('[data-tb^=more]').click(); await T.sleep(200);
-      document.querySelector('[data-mi="Devices of the room"]').click();
+      (await T.tab('room:' + Home.rooms()[0].id, '[data-tb^=more]')).click();
+      const item = await __ui.until(() => document.querySelector('[data-mi="Devices of the room"]'), 'the room menu');
+      const m = __ui.mark(); item.click(); await T.opened('__room_picker__', m);
     },
     seen: e => { if(!e) return false; const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden'; },
     // the window as a person sees it
@@ -114,10 +127,16 @@ HELPER = """(() => {
       if(how === 'esc') document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
       else if(how === 'backdrop') document.getElementById('bd').click();
       else document.querySelector('#md .closebtn').click();
-      await T.sleep(250);
+      await __ui.until(() => document.querySelector('.askbd') || !document.getElementById('bd').classList.contains('show'),
+                       'the question or a closed window', {ms: 5000, soft: true});
+      await __ui.synced();
     },
-    async answer(a){ document.querySelector('.askbd [data-ask="' + a + '"]').click(); await T.sleep(900); },
-    async apply(){ document.querySelector('#md .applybtn').click(); await T.sleep(900); },
+    async answer(a){
+      const m = __ui.mark(); document.querySelector('.askbd [data-ask="' + a + '"]').click();
+      if(a === 'drop') await T.sleep(900);   /* # fixed wait: nothing may be sent */
+      await __ui.settled({since: m});
+    },
+    async apply(){ const m = __ui.mark(); document.querySelector('#md .applybtn').click(); await __ui.settled({since: m}); },
   };
   return 1;
 })()"""
@@ -150,9 +169,9 @@ async def _run(ws_url, url, safe=False):
 
         async def page(w=1280):
             await call("Emulation.setDeviceMetricsOverride", width=w, height=860, deviceScaleFactor=1, mobile=w < 600)
-            await call("Page.navigate", url=url)
-            await asyncio.sleep(6)
+            await ui_page.goto(call, url, "DASH")
             await call("Runtime.evaluate", expression=HELPER)
+        await ui_page.install(call)
         await call("Page.addScriptToEvaluateOnNewDocument", source="localStorage.setItem('help.tip', '1')")
         await page()
         out["setup"] = await ev(js("""
@@ -163,56 +182,57 @@ async def _run(ws_url, url, safe=False):
         for w in (1280, 390):
             await page(w)
             for wid, opener in OPEN.items():
+                modal = {"device": "relay_1", "device+later": "sweep_ac"}.get(wid, wid)
                 out[f"open:{wid}@{w}"] = await ev(js(f"""
-                  Home.closeModal(); await T.sleep(200); {opener}; await T.sleep(900); T.take(); return T.probe();"""))
+                  Home.closeModal(); await __ui.synced(); const m = __ui.mark(); {opener}; await T.opened('{modal}', m); T.take(); return T.probe();"""))
             await ev("Home.closeModal(); 1")
 
         await page()
         # the room picker: Apply follows the picks, saves as Save did (one PUT), stays; Esc / backdrop / Exit ask while unsaved
         out["room"] = await ev(js("""
-          Home.closeModal(); await T.roomPicker(); await T.sleep(600); const r = {open: T.probe()};
+          Home.closeModal(); await T.roomPicker(); const r = {open: T.probe()};
           const pick = () => document.querySelector('#md [data-dev]').click();
-          pick(); await T.sleep(100); r.changed = T.probe().apply; pick(); await T.sleep(100); r.reverted = T.probe().apply;
-          pick(); await T.sleep(100);
+          pick(); await __ui.synced(); r.changed = T.probe().apply; pick(); await __ui.synced(); r.reverted = T.probe().apply;
+          pick(); await __ui.synced();
           await T.exit('esc'); r.escAsk = T.probe().ask; await T.answer('cancel'); r.cancelled = T.probe();
           T.take(); await T.apply(); r.applied = T.probe(); r.log = T.take(); r.devices = Home.rooms().length;
-          pick(); await T.sleep(100); await T.exit('backdrop'); r.bdAsk = T.probe().ask; await T.answer('drop'); r.dropped = T.probe(); r.dropLog = T.take();
-          await T.roomPicker(); await T.sleep(600); r.reopened = T.probe(); pick(); await T.sleep(100);
+          pick(); await __ui.synced(); await T.exit('backdrop'); r.bdAsk = T.probe().ask; await T.answer('drop'); r.dropped = T.probe(); r.dropLog = T.take();
+          await T.roomPicker(); r.reopened = T.probe(); pick(); await __ui.synced();
           await T.exit('exit'); await T.answer('save'); r.saved = T.probe(); r.saveLog = T.take();
-          await T.roomPicker(); await T.sleep(600); await T.exit('exit'); r.plainExit = T.probe(); return r;"""))
+          await T.roomPicker(); await T.exit('exit'); r.plainExit = T.probe(); return r;"""))
         # the device window of an AC: its room thermometer is saved by Apply (the climate section's deferred save)
         out["device"] = await ev(js("""
-          Home.closeModal(); await T.sleep(200); Home.openDevice('sweep_ac'); await T.sleep(900);
-          const s = document.querySelector('#md [data-ac=src]'), was = s.value, to = [...s.options].find(o => o.value !== was && !o.disabled).value;
+          Home.closeModal(); await __ui.synced(); const m = __ui.mark(); Home.openDevice('sweep_ac'); await T.opened('sweep_ac', m);
+          const s = await __ui.until(() => document.querySelector('#md [data-ac=src]'), "the AC's thermometer pick"), was = s.value, to = [...s.options].find(o => o.value !== was && !o.disabled).value;
           const set = v => { s.value = v; s.dispatchEvent(new Event('change', {bubbles: true})); };
           const r = {open: T.probe()};
-          set(to); await T.sleep(100); r.changed = T.probe().apply; set(was); await T.sleep(100); r.reverted = T.probe().apply;
-          set(to); await T.sleep(100); T.fail = true; T.take(); await T.apply(); r.refused = T.probe(); r.refusedLog = T.take();
+          set(to); await __ui.synced(); r.changed = T.probe().apply; set(was); await __ui.synced(); r.reverted = T.probe().apply;
+          set(to); await __ui.synced(); T.fail = true; T.take(); await T.apply(); r.refused = T.probe(); r.refusedLog = T.take();
           await T.exit('exit'); r.ask = T.probe().ask; await T.answer('save'); r.refusedAgain = T.probe(); T.fail = false; T.take();
           await T.apply(); r.applied = T.probe(); r.log = T.take(); r.note = document.querySelector('#md [data-ac=note]').textContent;
-          set(was); await T.sleep(100); await T.exit('exit'); await T.answer('drop'); r.dropped = T.probe(); r.dropLog = T.take();
+          set(was); await __ui.synced(); await T.exit('exit'); await T.answer('drop'); r.dropped = T.probe(); r.dropLog = T.take();
           return r;"""))
         # a favourite's window: its name and source, Apply renames as Save did
         out["fav"] = await ev(js("""
-          Home.closeModal(); Home.openTab('fav'); await T.sleep(800);
-          const c = document.querySelector('#app .fav-card'); c.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})); await T.sleep(600);
+          Home.closeModal(); const c = await T.tab('fav', '#app .fav-card');
+          const m = __ui.mark(); c.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})); await T.opened('__fav_editor__', m);
           const r = {open: T.probe()}, a = document.getElementById('fav-edit-alias'), was = a.value;
           const type = v => { a.value = v; a.dispatchEvent(new Event('input', {bubbles: true})); };
-          type(was + ' 2'); await T.sleep(100); r.changed = T.probe().apply; type(was); await T.sleep(100); r.reverted = T.probe().apply;
-          type(was + ' 2'); await T.sleep(100); T.take(); await T.apply(); r.applied = T.probe(); r.log = T.take();
+          type(was + ' 2'); await __ui.synced(); r.changed = T.probe().apply; type(was); await __ui.synced(); r.reverted = T.probe().apply;
+          type(was + ' 2'); await __ui.synced(); T.take(); await T.apply(); r.applied = T.probe(); r.log = T.take();
           await T.exit('exit'); r.closed = T.probe(); return r;"""))
         # a plug-in's own form (Home.form): its save throws the reason; a window replaced by another is not asked about
         out["plugin"] = await ev(js("""
-          Home.closeModal(); await T.sleep(200);
+          Home.closeModal(); await __ui.synced();
           Home.openModal('<div class="head"><button class="closebtn" onclick="Home.closeModal()">x</button><h2>Form</h2></div><div class="body"><input id="t-in" value="a"><button id="t-save">Save</button></div>', 't49-form');
           document.getElementById('t-save').remove();
           let saved = 0, refuse = false;
           Home.form({save: async () => { if(refuse) throw new Error('not now'); saved++; }});
-          await T.sleep(300); const i = document.getElementById('t-in'), r = {open: T.probe()};
-          i.value = 'b'; i.dispatchEvent(new Event('input', {bubbles: true})); await T.sleep(100); r.changed = T.probe().apply;
+          await __ui.synced(); const i = document.getElementById('t-in'), r = {open: T.probe()};
+          i.value = 'b'; i.dispatchEvent(new Event('input', {bubbles: true})); await __ui.synced(); r.changed = T.probe().apply;
           refuse = true; await T.apply(); r.refused = T.probe(); refuse = false; await T.apply(); r.applied = T.probe(); r.saved = saved;
-          i.value = 'c'; i.dispatchEvent(new Event('input', {bubbles: true})); await T.sleep(100);
-          Home.openDevice('relay_1'); await T.sleep(600); r.replaced = T.probe(); Home.closeModal(); return r;"""))
+          i.value = 'c'; i.dispatchEvent(new Event('input', {bubbles: true})); await __ui.synced();
+          const m = __ui.mark(); Home.openDevice('relay_1'); await T.opened('relay_1', m); r.replaced = T.probe(); Home.closeModal(); return r;"""))
     return out
 
 

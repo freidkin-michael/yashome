@@ -13,6 +13,7 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
+import ui_page  # noqa: E402
 
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 HERE = ROOT / "plugins" / "devices" / "panels"
@@ -39,9 +40,6 @@ SETUP = """(async () => { %s
   await Home.api('/api/panels/builder-settings', {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({snap_px: 10})});
   return JSON.stringify({esp: (await Home.api('/api/panels/esp7/layout')).widgets, old: (await Home.api('/api/panels/kitchen-esp/layout')).widgets}); })()""" % (
     PUT, json.dumps({"hw": "waveshare7", "widgets": FIX}), json.dumps(OLD))
-READY = """(async () => { const sleep = ms => new Promise(r => setTimeout(r, ms));
-  for(let i = 0; i < 80 && !(typeof layout !== 'undefined' && curPanel && document.querySelector('#typePal .ptype')); i++) await sleep(100);
-  await sleep(500); return '{}'; })()"""
 # helpers inside the page: load a fixture, screen points of a widget, a state snapshot
 HELP = """(() => { window.T40 = {
   fix: %s,
@@ -55,7 +53,6 @@ HELP = """(() => { window.T40 = {
   state(){ return {ids: selIds().sort(), sel, depth: undoStack.length, dirty, ser: serialize(), body: JSON.stringify(layoutBody().widgets)}; },
   key(k, o){ document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({key: k, bubbles: true}, o || {}))); },
   fire(id, type){ const f = document.getElementById(id); f.dispatchEvent(new Event(type, {bubbles: true})); },
-  sleep(ms){ return new Promise(r => setTimeout(r, ms)); },
 }; return '{}'; })()""" % json.dumps(FIX)
 J = lambda js: "(() => JSON.stringify(%s))()" % js  # noqa: E731
 
@@ -87,7 +84,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         async def click(x, y, mod=0):
             await mouse("mousePressed", x, y, mod, True)
             await mouse("mouseReleased", x, y, mod)
-            await asyncio.sleep(0.2)
+            await ui_page.frames(call)
 
         async def drag(p0, p1, mod=0, hold=False, steps=6):
             await mouse("mousePressed", p0[0], p0[1], mod, True)
@@ -95,28 +92,29 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
                 await mouse("mouseMoved", p0[0] + (p1[0] - p0[0]) * k / steps, p0[1] + (p1[1] - p0[1]) * k / steps, mod, True)
             if not hold:
                 await mouse("mouseReleased", p1[0], p1[1], mod)
-                await asyncio.sleep(0.3)
+                await ui_page.frames(call)
 
         async def release(p, mod=0):
             await mouse("mouseReleased", p[0], p[1], mod)
-            await asyncio.sleep(0.3)
+            await ui_page.frames(call)
+
+        async def committed():                                # the history takes a key or an input 400 ms later
+            await ui_page.wait(call, "histTimer === null", "the history commit", timeout=10)
 
         async def open_panel(name, width=1280, height=900):
             await ev("(() => { try { dirty = false; } catch(e) {} return '{}'; })()")
             await call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=width < 700)
-            await call("Page.navigate", url=url.split("?")[0].rstrip("/") + "/panel-builder?panel=" + name)
-            await asyncio.sleep(3)
-            await ev(READY)
+            await ui_page.goto(call, url.split("?")[0].rstrip("/") + "/panel-builder?panel=" + name, "BUILDER")
             await ev("(() => { sessionStorage.setItem('builder.narrow', 'ok'); narrowCheck(); return '{}'; })()")
             await ev(HELP)
 
         def pt(x, y):          # a panel point on the screen (the stage's rectangle, as the builder reads it)
             return ev(J("(() => { const r = stage.getBoundingClientRect(); return [r.left + %s * SCALE, r.top + %s * SCALE]; })()" % (x, y)))
 
+        await ui_page.install(call)
         await call("Page.addScriptToEvaluateOnNewDocument", source="localStorage.setItem('help.tip', '1'); sessionStorage.setItem('builder.narrow', 'ok')")
         await call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
-        await call("Page.navigate", url=url)                                  # the dashboard keeps the token for the builder
-        await asyncio.sleep(5)
+        await ui_page.goto(call, url, "DASH")                                 # the dashboard keeps the token for the builder
         ref = await ev(SETUP)
         out["ref"] = ref
         await open_panel("esp7")
@@ -164,13 +162,13 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             for k in range(1, 8):
                 await call("Input.dispatchTouchEvent", type="touchMove", touchPoints=[{"x": p[0] - 15 * k, "y": p[1]}])
             await call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
-            await asyncio.sleep(0.6)
+            await asyncio.sleep(0.6)  # fixed wait: the pan must draw no lasso and keep the selection
             after = await ev(J("({sl: document.getElementById('stageView').scrollLeft, ids: selIds(), lasso: !!document.getElementById('lasso') && !document.getElementById('lasso').hidden})"))
             await ev("(() => { document.getElementById('stageView').scrollLeft = 0; return '{}'; })()")
             p = await pt(150, 230)
             await call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": p[0], "y": p[1]}])
             await call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
-            await asyncio.sleep(0.4)
+            await ui_page.wait(call, "!selIds().length", "the selection cleared by the tap", timeout=5, soft=True)
             tc[str(width)] = {"before": before, "after": after, "tap": await ev(J("({ids: selIds()})"))}
         await call("Emulation.setTouchEmulationEnabled", enabled=False)
         out["touch"] = tc
@@ -192,10 +190,10 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         # ---- group nudge, delete, duplicate
         k = {}
         await ev("(() => { T40.load(); selectMany(['a', 'b'], 'b'); T40.key('ArrowDown'); return '{}'; })()")
-        await asyncio.sleep(0.7)
+        await committed()
         k["down"] = await ev(J("({geo: T40.geo(), depth: undoStack.length})"))
         await ev("(() => { T40.load(); T40.W('a').y = 36; T40.W('b').y = 60; render(); resetHistory(); selectMany(['a', 'b'], 'b'); T40.key('ArrowUp'); return '{}'; })()")
-        await asyncio.sleep(0.7)
+        await committed()
         k["up"] = await ev(J("({geo: T40.geo(), depth: undoStack.length})"))
         await ev("(() => { T40.load(); selectMany(['a', 'b'], 'b'); document.getElementById('del').click(); return '{}'; })()")
         k["del"] = await ev(J("({n: layout.length, ids: layout.map(w => w.id), depth: undoStack.length})"))
@@ -227,16 +225,16 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
                                  "type: !!document.getElementById('ptype').closest('.fld').offsetParent, text: !!document.getElementById('ptext').closest('.fld').offsetParent, bind: !!document.getElementById('bindTtl').offsetParent, "
                                  "note: document.getElementById('multiNote').textContent, noteShown: !!document.getElementById('multiNote').offsetParent, mixedWord: T('mixed')})"))
         await ev("(() => { document.getElementById('psize').value = 20; T40.fire('psize', 'input'); return '{}'; })()")
-        await asyncio.sleep(0.7)
+        await committed()
         me["size20"] = await ev(J("({a: T40.W('a').size, b: T40.W('b').size, depth: undoStack.length})"))
         await ev("(() => { T40.load(); selectMany(['a', 'b', 'wx'], 'b'); document.getElementById('psize').value = 22; T40.fire('psize', 'input'); return '{}'; })()")
-        await asyncio.sleep(0.7)
+        await committed()
         me["with_wx"] = await ev(J("({a: T40.W('a').size, wx: 'size' in T40.W('wx')})"))
         await ev("(() => { T40.load(); selectMany(['a', 'b'], 'b'); document.getElementById('px').value = 100; T40.fire('px', 'input'); T40.fire('px', 'change'); return '{}'; })()")
-        await asyncio.sleep(0.7)
+        await committed()
         me["x100"] = await ev(J("({geo: T40.geo(), left: bbox(selection()).x})"))
         await ev("(() => { T40.load(); selectMany(['a', 'b'], 'b'); document.getElementById('ph').value = 470; T40.fire('ph', 'input'); T40.fire('ph', 'change'); return '{}'; })()")
-        await asyncio.sleep(0.7)
+        await committed()
         me["h470"] = await ev(J("({geo: T40.geo(), top: statusTop(), curH})"))
         await ev("(() => { T40.load(); selectMany(['a', 'b'], 'b'); return '{}'; })()")
         pa = await ev(J("T40.at('a')"))
@@ -312,7 +310,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         base = await ev(J("T40.state()"))
         for name, btn in (("z50", "zoom50"), ("z100", "zoom100"), ("fit", "zoomFit")):
             await ev("(() => { document.getElementById('%s').click(); selectWidget(null); T40.el('b').scrollIntoView({block: 'center', inline: 'center'}); return '{}'; })()" % btn)
-            await asyncio.sleep(0.3)
+            await ui_page.frames(call)
             r = await ev(J("({scale: SCALE, fit: fitScale(), stageW: stage.getBoundingClientRect().width, scrolls: document.getElementById('stageView').scrollWidth > document.getElementById('stageView').clientWidth + 1, "
                            "scrollsY: document.getElementById('stageView').scrollHeight > document.getElementById('stageView').clientHeight + 1, bottom: stage.getBoundingClientRect().bottom, inner: innerHeight, "
                            "pressed: ['zoom50', 'zoom100', 'zoomFit'].map(i => document.getElementById(i).getAttribute('aria-pressed')), pct: document.getElementById('zoomPct').textContent})"))
@@ -320,11 +318,12 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             r["hit"] = await ev(J("(() => { const p = T40.at('b'), e = document.elementFromPoint(p[0], p[1]); return {sel: sel, el: e && e.closest('.w') && e.closest('.w').dataset.id}; })()"))
             zm[name] = r
         await ev("(() => { document.getElementById('zoom100').click(); selectWidget(null); T40.el('b').scrollIntoView({block: 'center', inline: 'center'}); return '{}'; })()")
-        await asyncio.sleep(0.3)
+        await ui_page.frames(call)
         s0 = (await ev(J("({scale: SCALE})")))["scale"]
         c = await ev(J("T40.at('b')"))
         await call("Input.dispatchMouseEvent", type="mouseWheel", x=c[0], y=c[1], deltaX=0, deltaY=-100, modifiers=2)
-        await asyncio.sleep(0.4)
+        await ui_page.wait(call, f"SCALE !== {s0}", "the zoom by the wheel", timeout=5, soft=True)
+        await ui_page.frames(call)
         zm["wheel"] = await ev(J("({scale: SCALE, mode: zoomMode, pointKept: Math.abs(T40.at('b')[0] - %s) < 12})" % c[0]))
         zm["wheel"]["from"] = s0
         zm["same"] = (await ev(J("T40.state()")))["ser"] == base["ser"]
@@ -338,14 +337,14 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         ts["live"] = await ev(J("({t: T40.el('t').classList.contains('sel-on'), a: T40.el('a').querySelector('.lbl').textContent, tDev: T40.el('t').classList.contains('dev-off')})"))
         for st in ("on", "off", "offline", "long"):
             await ev("(() => { const s = document.getElementById('testState'); s.value = '%s'; T40.fire('testState', 'change'); return '{}'; })()" % st)
-            await asyncio.sleep(0.2)
+            await ui_page.frames(call)
             ts[st] = await ev(J("({st: T40.state(), t: T40.el('t').classList.contains('sel-on'), tDev: T40.el('t').classList.contains('dev-off'), aDev: T40.el('a').classList.contains('dev-off'), "
                                 "a: T40.el('a').querySelector('.lbl').textContent})"))
         await ev("(() => { const s = document.getElementById('testState'); s.value = ''; T40.fire('testState', 'change'); return '{}'; })()")
         ts["back"] = await ev(J("({st: T40.state(), a: T40.el('a').querySelector('.lbl').textContent})"))
         await ev("(() => { const s = document.getElementById('testState'); s.value = 'long'; T40.fire('testState', 'change'); return '{}'; })()")
         await ev("(async () => { await document.getElementById('save').onclick(); return '{}'; })()")
-        await asyncio.sleep(1)
+        await ui_page.settled(call)
         ts["saved"] = await ev("(async () => JSON.stringify((await api('GET', '/api/panels/esp7/layout')).widgets))()")
         out["states"] = ts
 
@@ -359,7 +358,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         ol["body"] = await ev(J("layoutBody().widgets"))
         ol["depth"] = await ev(J("({depth: undoStack.length, dirty})"))
         await ev("(async () => { await document.getElementById('save').onclick(); return '{}'; })()")
-        await asyncio.sleep(1)
+        await ui_page.settled(call)
         ol["stored"] = await ev("(async () => JSON.stringify((await api('GET', '/api/panels/kitchen-esp/layout')).widgets))()")
         out["old"] = ol
     return out

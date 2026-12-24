@@ -18,6 +18,9 @@ import urllib.request
 
 import websockets
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import ui_page  # noqa: E402
+
 ROOT = pathlib.Path(os.environ.get("SWEEP_ROOT") or pathlib.Path(__file__).resolve().parents[1])     # a copy of the code may be swept
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 TOKEN = "sweep-token-not-real"
@@ -32,6 +35,9 @@ SKIP_PLUGINS = {"webos", "cameras"}
 CHECK_JS = r"""
 (async () => {
   const sleep = ms => new Promise(r => setTimeout(r, ms)), DEBUG = !!window.__sweepDebug;
+  // the work of the step just made (its requests and short timers) is over and the page is quiet
+  const calm = (since, quiet = 100) => __ui.settled({since, quiet, max: 1500});
+  let m = 0;
   // the body of a closed <details> is not seen, though Chrome still lays it out (content-visibility: hidden)
   const folded = e => { const d = e.closest('details:not([open])'); return !!d && !e.closest('summary'); };
   const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !folded(e); };
@@ -78,16 +84,16 @@ CHECK_JS = r"""
     if(r.width && r.right > innerWidth + 1) hits.push({where: 'header', kind: 'header-cut', text: (e.textContent || e.id || '').trim().slice(0, 30), ctl: String(Math.round(r.right))});
   }
   const steps = [];                                             // only window's names: Home, HomePlugins, openSettings, closeModal
-  openSettings(); await sleep(200);
+  m = __ui.mark(); openSettings(); await calm(m);
   const pages = [];                                              // a group on the left, its subjects on top of its page
   for(const g of [...document.querySelectorAll('#stx .stx-item[data-pg]')].map(e => e.dataset.pg)){
-    openSettings(g); await sleep(60);
+    m = __ui.mark(); openSettings(g); await calm(m, 40);
     const sub = [...document.querySelectorAll('#stx .stx-stab[data-pg]')].map(e => e.dataset.pg);
     for(const p of sub.length ? sub : [g]) if(!pages.includes(p)) pages.push(p);
   }
   steps.push(['settings', () => openSettings()]);
   for(const p of pages){                                         // every page, and every tab of it
-    openSettings(p); await sleep(60);
+    m = __ui.mark(); openSettings(p); await calm(m, 40);
     const tabs = [...document.querySelectorAll('#stx .stx-own .stx-tab')].map(t => t.dataset.t);
     if(tabs.length < 2) steps.push(['settings ' + p, () => openSettings(p)]);
     else for(const t of tabs) steps.push(['settings ' + p + '/' + t, () => openSettings(p, t)]);
@@ -102,54 +108,54 @@ CHECK_JS = r"""
   const waitFor = async (sel, n = 40) => { for(let i = 0; i < n && !document.querySelector(sel); i++) await sleep(100); return document.querySelector(sel); };
   if(!window.__sweepSafe && hasTab('p:panels'))   // the Tablets window opens pairing: not on a live house
     steps.push(['panels: tablets', async () => {
-      Home.openTab('p:panels'); await sleep(400);
+      m = __ui.mark(); Home.openTab('p:panels'); await calm(m);
       const b = await waitFor('#app .pn-repair'); if(b) b.click();      // a tablet card's Pair again: the tablets window
-      for(let i = 0; i < 40 && !document.querySelector('#pn-list .pn-won'); i++) await sleep(100);
+      await waitFor('#pn-list .pn-won');
       if(!document.querySelector('#pn-list .pn-won')) hits.push({where: 'panels: tablets', kind: 'error', text: 'no watchdog row in the Tablets window', ctl: ''});
     }]);
   if(!window.__sweepSafe && hasTab('p:panels'))   // the panel cards with their actions
     steps.push(['panels: cards', async () => {
-      Home.openTab('p:panels'); await sleep(400);
+      m = __ui.mark(); Home.openTab('p:panels'); await calm(m);
       if(!await waitFor('#app .pnl-card .pnl-screen')) hits.push({where: 'panels: cards', kind: 'error', text: 'no panel card', ctl: ''});
     }]);
   if(!window.__sweepSafe && hasTab('p:panels'))
     steps.push(['panels: pair a panel', async () => {
-      Home.openTab('p:panels'); await sleep(400);
+      m = __ui.mark(); Home.openTab('p:panels'); await calm(m);
       const b = await waitFor('#pn-pair'); if(b) b.click();
       if(!await waitFor('#pn-pair-esp')) hits.push({where: 'panels: pair a panel', kind: 'error', text: 'no Pair a panel window', ctl: ''});
     }]);
   if(!window.__sweepSafe && hasTab('p:ir')){       // an IR remote's window, its button form, a tile's window
     steps.push(['ir: remote window', async () => {
-      Home.openTab('p:ir'); await sleep(400);
+      m = __ui.mark(); Home.openTab('p:ir'); await calm(m);
       const t = await waitFor('#app [data-ir]'); if(t) t.click();
       if(!await waitFor('#md [data-act="ren-btn"]')) hits.push({where: 'ir: remote window', kind: 'error', text: 'no remote window', ctl: ''});
     }]);
     steps.push(['ir: button form', async () => {
-      Home.openTab('p:ir'); await sleep(400);
+      m = __ui.mark(); Home.openTab('p:ir'); await calm(m);
       const t = await waitFor('#app [data-ir]'); if(t) t.click();
-      const r = await waitFor('#md [data-act="ren-btn"]'); if(r) r.click();
+      const r = await waitFor('#md [data-act="ren-btn"]'); m = __ui.mark(); if(r) r.click();
       const f = await waitFor('.askbd [data-f="name"]');
       if(!f){ hits.push({where: 'ir: button form', kind: 'error', text: 'no button form', ctl: ''}); return; }
-      await sleep(350); hits.push(...scan('ir: button form', f.closest('.askbd'))); hqCount('ir: button form');
+      await calm(m); hits.push(...scan('ir: button form', f.closest('.askbd'))); hqCount('ir: button form');
       f.closest('.askbd').querySelector('[data-f="cancel"]').click();
     }]);
     steps.push(['ir: tile window', async () => {
-      Home.openTab('p:tech'); await sleep(400);
+      m = __ui.mark(); Home.openTab('p:tech'); await calm(m);
       const c = await waitFor('#app .card[data-dev="sweep_tile"]'); if(c) c.click();
       if(!await waitFor('#md [data-ira-sel="remote"]')) hits.push({where: 'ir: tile window', kind: 'error', text: 'no tile window', ctl: ''});
     }]);
   }
   steps.push(['settings scenes: a new card', async () => {         // + New scene draws a card (Run, Save...) and saves nothing
-    openSettings('scenes'); await sleep(200);
+    m = __ui.mark(); openSettings('scenes'); await calm(m);
     const b = await waitFor('#stx [data-sc="new"]'); if(b) b.click();
     if(!await waitFor('#stx [data-sc="run"]')) hits.push({where: 'settings scenes: a new card', kind: 'error', text: 'no scene card', ctl: ''});
   }]);
   steps.push(['rooms: + Room', async () => {                   // only in a house with no room: then scrolled to, it is in view
-    Home.openTab('fav'); await sleep(200);
+    m = __ui.mark(); Home.openTab('fav'); await calm(m);
     const chip = document.getElementById('addroom-chip'), rooms = (await Home.api('/api/rooms')).length;
     if(!!chip === !!rooms) hits.push({where: 'rooms: + Room', kind: 'error', text: chip ? 'a + Room chip in a house with rooms' : 'no + Room chip in a house with no room', ctl: ''});
     if(!chip) return;
-    chip.scrollIntoView({inline: 'end', block: 'nearest'}); await sleep(150);
+    m = __ui.mark(); chip.scrollIntoView({inline: 'end', block: 'nearest'}); await __ui.frames(); await calm(m);
     const r = chip.getBoundingClientRect();
     if(r.left < 0 || r.right > window.innerWidth + 1) hits.push({where: 'rooms: + Room', kind: 'error', text: 'out of view after scrolling to it', ctl: ''});
   }]);
@@ -164,15 +170,16 @@ CHECK_JS = r"""
       const view = document.querySelector('[data-m="view"]'); if(!view){ hits.push({where: 'map', kind: 'error', text: 'no map view', ctl: ''}); return; }
       let n = 0, nd = 0;
       for(const ic of [...document.querySelectorAll('[data-m="icons"] [data-id]')].slice(0, 40)){
-        ic.scrollIntoView({block: 'center'}); await sleep(30);
+        m = __ui.mark(); ic.scrollIntoView({block: 'center'}); await __ui.frames(); await calm(m, 40);
         const r = ic.getBoundingClientRect(); if(!r.width) continue;
         const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        m = __ui.mark();
         for(const t of ['pointerdown', 'pointerup']) view.dispatchEvent(new PointerEvent(t, {pointerId: 1, clientX: x, clientY: y, bubbles: true}));
-        await sleep(120);
+        await __ui.frames(); await calm(m, 40);
         hits.push(...scan('map sheet ' + ic.dataset.id, document.querySelector('[data-m="sheet"]')));
         const dr = document.querySelector('[data-m="sheet"] [data-s="drives"]');
         n++;
-        if(dr){ nd++; dr.click(); await sleep(80); hits.push(...scan('map drives ' + ic.dataset.id, document.querySelector('[data-m="sheet"]'))); }
+        if(dr){ nd++; m = __ui.mark(); dr.click(); await __ui.frames(); await calm(m, 40); hits.push(...scan('map drives ' + ic.dataset.id, document.querySelector('[data-m="sheet"]'))); }
         const cl = document.querySelector('[data-m="sheet"] [data-s="close"]'); if(cl) cl.click();
       }
       if(DEBUG) hits.push({where: 'map', kind: 'info', text: `icons tapped ${n}, switch sheets ${nd}`, ctl: ''});
@@ -181,16 +188,17 @@ CHECK_JS = r"""
     steps.push(['map opening tool', async () => {
       const view = document.querySelector('[data-m="view"]'), more = document.querySelector('[data-m="more"]');
       if(!view || !document.querySelector('[data-m="optool"]')) return;
-      if(more && document.querySelector('.mapbar.narrow') && !document.querySelector('.mapbar.open')){ more.click(); await sleep(60); }
-      document.querySelector('[data-m="optool"]').click(); await sleep(80);
+      if(more && document.querySelector('.mapbar.narrow') && !document.querySelector('.mapbar.open')){ m = __ui.mark(); more.click(); await __ui.frames(); await calm(m, 40); }
+      m = __ui.mark(); document.querySelector('[data-m="optool"]').click(); await __ui.frames(); await calm(m, 40);
       hits.push(...scan('map opening bar', document.querySelector('[data-m="hint"]')));
       const wl = [...document.querySelectorAll('svg line[data-w]')].map(l => l.getBoundingClientRect()).find(r => r.width + r.height > 30 && r.top > 0 && r.bottom < innerHeight);
       if(wl){
         const vert = wl.height > wl.width, a = vert ? [wl.left + wl.width / 2 + 5, wl.top + wl.height * 0.3] : [wl.left + wl.width * 0.3, wl.top + wl.height / 2 + 5];
         const b = vert ? [a[0], wl.top + wl.height * 0.6] : [wl.left + wl.width * 0.6, a[1]];
+        m = __ui.mark();
         view.dispatchEvent(new PointerEvent('pointerdown', {pointerId: 1, clientX: a[0], clientY: a[1], bubbles: true}));
         for(let k = 1; k <= 4; k++) view.dispatchEvent(new PointerEvent('pointermove', {pointerId: 1, clientX: a[0] + (b[0] - a[0]) * k / 4, clientY: a[1] + (b[1] - a[1]) * k / 4, bubbles: true}));
-        view.dispatchEvent(new PointerEvent('pointerup', {pointerId: 1, clientX: b[0], clientY: b[1], bubbles: true})); await sleep(120);
+        view.dispatchEvent(new PointerEvent('pointerup', {pointerId: 1, clientX: b[0], clientY: b[1], bubbles: true})); await __ui.frames(); await calm(m, 40);
         hits.push(...scan('map opening sheet', document.querySelector('[data-m="sheet"]')));
         const cl = document.querySelector('[data-m="sheet"] [data-s="exit"]'); if(cl) cl.click();
       }
@@ -224,8 +232,9 @@ CHECK_JS = r"""
   canary.remove();
   for(const [where, open] of steps){
     close();
+    const since = __ui.mark();
     try { const r = open(); if(r && r.then) await Promise.race([r, sleep(20000)]); } catch(e){ hits.push({where, kind: 'error', text: String(e).slice(0, 80), ctl: ''}); continue; }
-    await sleep(350);
+    if(!await calm(since)) hits.push({where, kind: 'stat', text: 'still busy after 1.5 s', ctl: ''});
     hits.push(...scan(where));
     hqCount(where);
   }
@@ -234,14 +243,15 @@ CHECK_JS = r"""
   const dev = Home.devices().find(d => (d.controls || []).length);
   if(dev){
     for(const [name, open] of [['device window', () => Home.openDevice(dev.id)], ['settings', () => openSettings('lang')]]){
-      close(); open(); await sleep(400);
-      openHelp(); await sleep(100);
+      close(); m = __ui.mark(); open(); await calm(m);
+      m = __ui.mark(); openHelp(); await calm(m);
       const sh = document.getElementById('hqsheet'), r = sh.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       if(!top || !top.closest('#hqsheet')) hits.push({where: 'help ' + name, kind: 'hq-stack', text: 'the sheet is under ' + (top ? top.tagName + '#' + top.id : 'nothing'), ctl: ''});
       sh.remove();
       const id = Home.help.marks().find(i => /^(device|settings)\./.test(i));
+      m = __ui.mark();
       if(id && Home.help.pop(id)){
-        await sleep(60);
+        await calm(m, 40);
         const p = document.querySelector('.hq-pop'), pr = p && p.getBoundingClientRect(), pt = p && document.elementFromPoint(pr.left + pr.width / 2, pr.top + pr.height / 2);
         if(!pt || !pt.closest('.hq-pop')) hits.push({where: 'help ' + name, kind: 'hq-stack', text: 'the popover is ' + (p ? 'under ' + (pt ? pt.tagName : 'nothing') : 'missing'), ctl: ''});
         document.body.click();
@@ -283,7 +293,7 @@ def _wait(url: str, timeout: float = 60):
         except urllib.error.HTTPError as e:                     # it answers (401 without the token): it is up
             return e.read()
         except Exception:                                       # noqa: BLE001 - not up yet
-            time.sleep(0.5)
+            time.sleep(0.1)
     raise RuntimeError(f"{url} did not answer")
 
 
@@ -300,11 +310,11 @@ async def _cdp(ws_url: str, url: str, safe: bool = False) -> list:
                 if m.get("id") == n:
                     return m.get("result", {})
         hits = []
+        await ui_page.install(call)
         await call("Page.addScriptToEvaluateOnNewDocument", source=("window.__sweepSafe = true;" if safe else "") + "window.__errs = []; addEventListener('error', e => __errs.push(String(e.message) + ' @' + e.lineno)); addEventListener('unhandledrejection', e => __errs.push('rejected: ' + (e.reason && e.reason.message || e.reason)));")
         for w in WIDTHS:
             await call("Emulation.setDeviceMetricsOverride", width=w, height=900, deviceScaleFactor=1, mobile=w < 700)
-            await call("Page.navigate", url=url)
-            await asyncio.sleep(6)
+            await ui_page.goto(call, url, "DASH")
             if os.environ.get("SWEEP_INJECT"):                     # a measurement aid: a style laid over the page (the CSS of before)
                 await call("Runtime.evaluate", expression=os.environ["SWEEP_INJECT"])
             r = await call("Runtime.evaluate", expression=CHECK_JS, awaitPromise=True, returnByValue=True, timeout=240000)

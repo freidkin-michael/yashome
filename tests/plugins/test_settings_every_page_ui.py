@@ -9,6 +9,9 @@ import sys
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import ui_page  # noqa: E402
+
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 PROBE = """(async () => {
   const sleep = ms => new Promise(r => setTimeout(r, ms)), errors = [], seen = [];
@@ -17,11 +20,11 @@ PROBE = """(async () => {
   const q = s => document.querySelector('#stx ' + s), qa = s => [...document.querySelectorAll('#stx ' + s)];
   const check = async (name, el) => {
     const before = errors.length;
-    el.click(); await sleep(700);
+    const m = __ui.mark(); el.click(); await __ui.settled({since: m});
     const body = q('.stx-body'), text = body ? body.innerText.trim() : '';
     seen.push({name, empty: !text && !(body && body.querySelector('input,select,button,canvas,svg,img')), errors: errors.slice(before)});
   };
-  openSettings('lang'); await sleep(1000);
+  const start = __ui.mark(); openSettings('lang'); await __ui.until(() => q('.stx-nav .stx-item'), 'the Settings menu'); await __ui.settled({since: start});
   const menu = qa('.stx-nav .stx-item').map(b => [b.dataset.pg, b.textContent.trim()]);
   for(const [pg, label] of menu){
     const item = q(`.stx-nav .stx-item[data-pg="${pg}"]`);
@@ -37,6 +40,9 @@ PROBE = """(async () => {
       }
     }
   }
+  const counted = errors.length;
+  await sleep(700);   /* # fixed wait: no late error of the last page may follow */
+  if(errors.length > counted && seen.length) seen[seen.length - 1].errors.push(...errors.slice(counted));
   return JSON.stringify({menu: menu.length, seen}); })()"""
 
 
@@ -54,8 +60,8 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
                 if m.get("id") == n:
                     return m.get("result", {})
         await call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
-        await call("Page.navigate", url=url)
-        await asyncio.sleep(6)
+        await ui_page.install(call)
+        await ui_page.goto(call, url, "DASH")
         r = await call("Runtime.evaluate", expression=PROBE, awaitPromise=True, returnByValue=True)
         return json.loads((r.get("result") or {}).get("value") or "{}") or {"error": json.dumps(r)[:600]}
 

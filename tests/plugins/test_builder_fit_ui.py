@@ -17,6 +17,7 @@ HERE = ROOT / "plugins" / "devices" / "panels"
 sys.path.insert(0, str(HERE / "firmware"))
 import fit_engine as fit  # noqa: E402
 import gen  # noqa: E402
+import ui_page  # noqa: E402
 
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 DATE = gen.sample_text({"type": "date"})
@@ -94,13 +95,12 @@ localStorage.setItem('help.tip', '1'); sessionStorage.setItem('builder.narrow', 
 (function(){ const R = Date, t0 = new R(2026, 0, 15, 10, 20, 30).getTime();
   function D(...a){ if(!new.target) return new R(t0).toString(); return a.length ? new R(...a) : new R(t0); }
   D.prototype = R.prototype; D.now = R.now; D.parse = R.parse; D.UTC = R.UTC; window.Date = D; })();"""
-READY = """(async () => { const sleep = ms => new Promise(r => setTimeout(r, ms));
-  for(let i = 0; i < 80 && !(typeof layout !== 'undefined' && curPanel && document.querySelector('#typePal .ptype')); i++) await sleep(100);
-  await sleep(500); return '{}'; })()"""
 # the builder's helpers inside the page
 HELP = """(() => { window.TF = {
   sleep(ms){ return new Promise(r => setTimeout(r, ms)); },
-  async settle(){ for(let i = 0; i < 120; i++){ await TF.sleep(60); if(!fitQueue.size && !planTimer && !fitAsked.size) break; } await TF.sleep(200); return 1; },
+  // `quiet` ms more where the requests are counted: no further one may come
+  async settle(quiet){ for(let i = 0; i < 120; i++){ await TF.sleep(60); if(!fitQueue.size && !planTimer && !fitAsked.size) break; }  /* # fixed wait: a poll step, in ms */
+    if(quiet) await TF.sleep(quiet); else await __ui.frames(); return 1; },   /* # fixed wait: no further request may come */
   set(ws){ layout = JSON.parse(JSON.stringify(ws)); usePages([]); selectWidget(null); render(); resetHistory(); },
   fresh(){ layout = []; usePages([]); render(); selectWidget(null); resetHistory(); cancelFill(); },
   sim(w, h){ panelHw[curPanel] = 'android'; panelCan[curPanel] = []; curW = w; curH = h; applyHwProfile(); fitStage(); },
@@ -165,29 +165,28 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
                 raise AssertionError(json.dumps(r["exceptionDetails"])[:800] + " IN " + expr[:200])
             return json.loads((r.get("result") or {}).get("value") or "{}")
 
-        async def open_panel(name, lang="en", width=1280, height=900):
+        async def counted():                                  # settled, and no further plan request follows
+            await ev("TF.settle(200).then(() => '{}')")  # fixed wait: the requests are counted after this
+
+        async def open_panel(name, lang="en", width=1280, height=900, count=False):
             await ev("(() => { try { dirty = false; } catch(e) {} return '{}'; })()")
             await call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
-            await call("Page.navigate", url=base + "/panel-builder?lang=" + lang + "&panel=" + name)
-            await asyncio.sleep(3)
-            await ev(READY)
+            await ui_page.goto(call, base + "/panel-builder?lang=" + lang + "&panel=" + name, "BUILDER")
             await ev("(() => { sessionStorage.setItem('builder.narrow', 'ok'); narrowCheck(); return '{}'; })()")
             await ev(HELP)
             spy = await ev(J("[typeof window.__fitPosts, typeof window.__puts]"))
             assert spy == ["object", "object"], ("the request counter is missing", spy)
-            await ev("TF.settle().then(() => '{}')")
+            await (counted() if count else ev("TF.settle().then(() => '{}')"))
 
         async def open_view(name, width=1280, height=800):
             await call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
-            await call("Page.navigate", url=base + "/panel-view?panel=" + name)
-            await asyncio.sleep(3.5)
+            await ui_page.goto(call, base + "/panel-view?panel=" + name, "VIEW")
             return await ev(VIEWM)
 
-        await call("Page.enable")
+        await ui_page.install(call)
         await call("Page.addScriptToEvaluateOnNewDocument", source=SPY)
         await call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
-        await call("Page.navigate", url=url)
-        await asyncio.sleep(5)
+        await ui_page.goto(call, url, "DASH")
         out["setup"] = await ev(SETUP % (PUT, json.dumps([_w("tp1", "temp", 220, 54, text="Room", suffix=DEG_C, fit=True),
                                                           _w("lb1", "label", 200, 54, text="TV", fit=True),
                                                           _w("dt1", "date", 300, 54, fit=True)]),
@@ -212,7 +211,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         # ---- legacy: a panel never saved with the switch draws, serialises and saves as before; zero plan requests
         await open_panel("kitchen-esp")
         await ev("(() => { TF.set(%s); return '{}'; })()" % json.dumps(ESP_WS))
-        await ev("TF.settle().then(() => '{}')")
+        await counted()
         out["legacy"] = await ev(J("({html: stage.innerHTML, posts: TF.posts(), fitted: stage.querySelectorAll('[data-fit]').length, ser: serialize(), "
                                    "body: 'fit_content' in layoutBody(), fitOn, checked: byId('panelFit').checked})"))
         await open_panel("esp7")
@@ -234,7 +233,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         await ev("(() => { redo(); return '{}'; })()")
         tg["redo"] = await ev(J("({on: fitOn, checked: byId('panelFit').checked})"))
         get = "(async () => { const o = await api('GET', '/api/panels/%s/layout'); return JSON.stringify({key: 'fit_content' in o, on: o.fit_content, fit: 'fit' in o}); })()"
-        save = "(async () => { await byId('save').onclick(); await TF.sleep(500); return JSON.stringify(window.__puts[window.__puts.length - 1] || null); })()"
+        save = "(async () => { await byId('save').onclick(); await __ui.settled(); return JSON.stringify(window.__puts[window.__puts.length - 1] || null); })()"
         await ev("(() => { if(!byId('panelFit').checked) byId('panelFit').click(); return '{}'; })()")
         tg["save_on"] = {"body": (await ev(save)).get("fit_content", "absent"), "got": await ev(get % "esp7")}
         await ev("(() => { byId('panelFit').click(); return '{}'; })()")
@@ -245,7 +244,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         tg["kit_plain"] = {"body": (await ev(save)).get("fit_content", "absent"), "got": await ev(get % "kitchen-esp")}
         await ev("(() => { byId('panelFit').click(); byId('panelFit').click(); return '{}'; })()")
         tg["kit_onoff"] = {"body": (await ev(save)).get("fit_content", "absent"), "got": await ev(get % "kitchen-esp")}
-        await open_panel("knob1")
+        await open_panel("knob1", count=True)
         tg["knob"] = await ev(J("({box: byId('fitBox').hidden, sep: byId('fitSep').hidden, body: 'fit_content' in layoutBody(), on: fitOn, posts: TF.posts()})"))
         out["toggle"] = tg
 
@@ -254,7 +253,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         await ev("""(async () => { await api('PUT', '/api/panels/esp7/layout', {w: 800, h: 480, fit_content: true, widgets: [
             {id: 'tp1', type: 'temp', x: 10, y: 40, w: 220, h: 54, text: 'Room', suffix: '\\u00b0C', fit: true, font: 'text', align: 'center'},
             {id: 'c1', type: 'clock', x: 10, y: 120, w: 400, h: 120, fit: true, font: 'big', align: 'center'}]}); return '{}'; })()""")
-        await open_panel("esp7")
+        await open_panel("esp7", count=True)
         fl["load"] = await ev(J("({posts: window.__fitPosts, m: TF.measure(), types: layout.map(w => w.type)})"))
         fl["getTemp"] = await ev("(async () => JSON.stringify((await api('GET', '/api/panels/esp7/layout')).fit.tp1))()")
         await ev("(() => { addWidget('dimmer'); return '{}'; })()")
@@ -262,20 +261,20 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         fl["add"] = await ev(J("(() => { const w = layout[layout.length - 1]; return TF.measure()[w.id]; })()"))
         await ev("""(() => { const w = layout.find(o => o.id === 'tp1'), el = stage.querySelector('.w[data-id="tp1"]');
             drag = {w, el, resize: true, again: false, sx: 0, sy: 0, ox: w.x, oy: w.y, ow: w.w, oh: w.h}; w.w = 260; w.h = 100; endDrag({}); return '{}'; })()""")
-        await ev("TF.settle().then(() => '{}')")
+        await counted()
         fl["resize"] = await ev(J("TF.measure().tp1"))
         p0 = await ev(J("TF.posts()"))
         await ev("""(() => { const w = layout.find(o => o.id === 'c1'), el = stage.querySelector('.w[data-id="c1"]');
             drag = {w, el, resize: false, again: false, sx: 0, sy: 0, ox: w.x, oy: w.y, ow: w.w, oh: w.h};
             const t = layout.find(o => o.id === 'tp1'); t.text = 'Room two'; render(); return '{}'; })()""")
-        await ev("TF.settle().then(() => '{}')")
+        await counted()
         fl["during"] = await ev(J("({stale: fitStale, fit: TF.measure().tp1.fit, posts: TF.posts()})"))
         await ev("(() => { endDrag({}); return '{}'; })()")
         fl["after"] = await ev(J("({stale: fitStale, m: TF.measure().tp1})"))
         await ev("(() => { layout.find(o => o.id === 'tp1').text = 'Room three'; render(); return '{}'; })()")
-        await ev("TF.settle().then(() => '{}')")
+        await counted()
         await ev("(() => { layout.find(o => o.id === 'tp1').text = 'Room four'; render(); return '{}'; })()")
-        await ev("TF.settle().then(() => '{}')")
+        await counted()
         fl["rearm"] = {"p0": p0, "p": await ev(J("TF.posts()")), "fit": await ev(J("TF.measure().tp1.fit"))}
         await ev("(() => { selectWidget('tp1'); ptext.value = 'Hall light'; ptext.oninput(); return '{}'; })()")
         await ev("TF.settle().then(() => '{}')")
@@ -292,12 +291,12 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         fill = {}
         for tid in ("room", "clock_weather_4"):
             await ev("(() => { TF.fresh(); TF.open('%s'); return '{}'; })()" % tid)
-            await ev("TF.settle().then(() => '{}')")
+            await counted()
             fill[tid] = {"pv": await ev(J("({n: stage.querySelectorAll('.w.pv').length, lbl: stage.querySelectorAll('.w.pv .lbl').length, "
                                           "fit: stage.querySelectorAll('.w.pv .lbl[data-fit]').length, ids: stage.querySelectorAll('.w.pv[data-id]').length})")),
                          "inside": await ev(J("TF.inside()")), "posts": await ev(J("TF.posts()"))}
             await ev("(() => { byId('fillApply').click(); return '{}'; })()")
-            await ev("TF.settle().then(() => '{}')")
+            await counted()
             fill[tid].update({"applied": await ev(J("TF.measure()")), "postsAfter": await ev(J("TF.posts()")),
                               "pvLeft": await ev(J("stage.querySelectorAll('.w.pv').length"))})
         await ev("(() => { TF.fresh(); TF.open('clock_weather_4'); cancelFill(); return '{}'; })()")
@@ -305,13 +304,13 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         fl["fill"] = fill
         # batches of 200 and the tunables changing between replies
         await ev("(() => { window.__fitPosts.length = 0; const ws = []; for(let i = 0; i < 250; i++) ws.push({id: 'q' + i, type: 'label', x: 10, y: 40, w: 200, h: 54, text: 'Name ' + i, fit: true, font: 'text', align: 'center'}); TF.set(ws); return '{}'; })()")
-        await ev("TF.settle().then(() => '{}')")
+        await counted()
         fl["batch"] = await ev(J("window.__fitPosts.map(b => ({n: b.widgets.length, hw: b.hw, ids: b.widgets.map(w => w.id)}))"))
         await ev("(async () => { await api('PATCH', '/api/panels/fit-settings', {min_px: 14}); window.__fitPosts.length = 0; layout[0].text = 'Changed'; render(); return '{}'; })()")
-        await ev("TF.settle().then(() => '{}')")
-        await ev("TF.settle().then(() => '{}')")
+        await counted()
+        await counted()
         fl["cfg"] = await ev(J("({sizes: window.__fitPosts.map(b => b.widgets.length), cfg: fitCfg})"))
-        await ev("(async () => { await TF.sleep(500); return '{}'; })()")
+        await ev("(async () => { await TF.sleep(500); return '{}'; })()")  # fixed wait: no fourth request may follow
         fl["cfgQuiet"] = await ev(J("window.__fitPosts.length"))
         await ev("(async () => { await api('PATCH', '/api/panels/fit-settings', {min_px: 12}); return '{}'; })()")
         out["flows"] = fl
@@ -320,7 +319,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         vw = {}
         for name, size in (("hall", (1280, 800)), ("tv1", (1280, 720)), ("phone1", (390, 844)), ("espv", (800, 480))):
             v = {"on": await open_view(name, *size)}
-            await ev("(async () => { await new Promise(r => setTimeout(r, 1300)); return '{}'; })()")
+            await ev("(async () => { await new Promise(r => setTimeout(r, 1300)); return '{}'; })()")  # fixed wait: one 1 s clock tick must pass
             v["tick"] = await ev(J("(() => { const out = {}; for(const w of layout){ if(w.type !== 'date' && w.type !== 'clock') continue; "
                                    "const l = stage.querySelector('.lbl[data-wid=\"' + w.id + '\"]'); if(l && FITS[w.id]) out[w.id] = [l.textContent, PW.fitText(FITS[w.id], textOf(w)), parseFloat(l.style.fontSize)]; } return out; })()"))
             await ev("(async () => { await fetch('/api/panels/%s/fit', {method: 'PUT', headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (localStorage.getItem('hs_token') || '')}, body: JSON.stringify({on: false})}); return '{}'; })()" % name)
@@ -336,27 +335,59 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
 
         # ---- the Panels page: the ESP card preview draws by plan, follows its switch and the tunables
         await call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
-        await call("Page.navigate", url=url)
-        await asyncio.sleep(4)
+        await ui_page.goto(call, url, "DASH")
         pg = {}
         frame = "[...document.querySelectorAll('#app .pnl-screen iframe')].find(f => f.src.indexOf('panel=espv') >= 0)"
-        await ev("(async () => { Home.openTab('p:panels'); for(let i = 0; i < 60 && !(%s); i++) await new Promise(r => setTimeout(r, 100)); const f = %s; if(f) f.scrollIntoView(); await new Promise(r => setTimeout(r, 4000)); return '{}'; })()" % (frame, frame))
+        # the espv preview is drawn, by a document that was not marked old
+        inview = "(() => { const f = %s, w = f && f.contentWindow; return !!(w && w.__ui && !f.contentDocument.__old && w.__ui.ready('VIEW')); })()" % frame
+        builder = "(() => { const f = document.getElementById('pnl-builder'), w = f && f.contentWindow; return !!(w && w.__ui && w.__ui.ready('BUILDER')); })()"
+
+        async def scroll_to_preview():
+            await ui_page.wait(call, frame, "the espv card's preview")
+            await ev("(() => { (%s).scrollIntoView(); return '{}'; })()" % frame)
+
+        await ev("(() => { Home.openTab('p:panels'); return '{}'; })()")
+        await scroll_to_preview()                                             # it is lazy
+        await ui_page.wait(call, inview, "the espv preview drawn")
+        await ui_page.settled(call)
         pg["start"] = await ev(J("(() => { const f = %s; return {has: !!f, fit: f ? f.contentDocument.querySelectorAll('[data-fit]').length : -1, n: document.querySelectorAll('#app .pnl-screen iframe').length}; })()" % frame))
         # the one switch over the cards (mixed here: a legacy panel is off): a click turns all on, the next all off
-        flip = """(async () => { const sw = document.querySelector('#app .pn-fitall'); for(let i = 0; i < 3 && sw.getAttribute('aria-checked') !== '%s'; i++){
-            sw.click(); await new Promise(r => setTimeout(r, 1500)); } await new Promise(r => setTimeout(r, 2000)); return JSON.stringify(sw.getAttribute('aria-checked')); })()"""
+        checked = "JSON.stringify(document.querySelector('#app .pn-fitall').getAttribute('aria-checked'))"
+
+        async def flip(want):
+            for _ in range(3):
+                was = await ev(checked)
+                if was == want:
+                    break
+                await ev("(() => { const f = %s; f.contentDocument.__old = 1; window.__n = window.__loads; window.__m = __ui.mark(); "
+                         "document.querySelector('#app .pn-fitall').click(); return '{}'; })()" % frame)
+                await ui_page.wait(call, "document.querySelector('#app .pn-fitall').getAttribute('aria-checked') !== '%s'" % was,
+                                   "the switch flipped", timeout=10, soft=True)
+                await ui_page.wait(call, "window.__loads > window.__n && " + inview, "the espv preview loaded again", timeout=10, soft=True)
+                await ui_page.settled(call)
+            return await ev(checked)
+
         await ev("(() => { const f = %s; window.__loads = 0; f.addEventListener('load', () => window.__loads++); return '{}'; })()" % frame)
         pg["fitStart"] = await ev("JSON.stringify(document.querySelector('#app .pn-fitall').getAttribute('aria-checked'))")
-        pg["flipOff"] = await ev(flip % "false")
+        pg["flipOff"] = await flip("false")
         pg["off"] = await ev(J("(() => { const f = %s; return {loads: window.__loads, fit: f.contentDocument.querySelectorAll('[data-fit]').length, lbl: f.contentDocument.querySelectorAll('.lbl').length}; })()" % frame))
-        pg["flipOn"] = await ev(flip % "true")
+        pg["flipOn"] = await flip("true")
         # the tunables are the builder's: set there, the cards drawn again after All panels follow them
         await ev("(async () => { const f = %s; f.closest('.pnl-card').querySelector('.pnl-foot').click(); return '{}'; })()" % frame)
-        await asyncio.sleep(4)
-        await ev("""(async () => { const d = document.getElementById('pnl-builder').contentDocument; d.getElementById('bsBtn').click();
-            const s = d.getElementById('bsFitMin'); s.value = '16'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 1500));
-            d.getElementById('backAll').click(); await new Promise(r => setTimeout(r, 1000));
-            const f = %s; if(f) f.scrollIntoView(); await new Promise(r => setTimeout(r, 4500)); return '{}'; })()""" % frame)
+        await ui_page.wait(call, builder, "the builder of the card")
+        await ui_page.settled(call)
+        await ev("""(() => { const w = document.getElementById('pnl-builder').contentWindow, d = w.document; window.__m = w.__ui.mark();
+            d.getElementById('bsBtn').click(); const s = d.getElementById('bsFitMin'); s.value = '16'; s.dispatchEvent(new Event('change')); return '{}'; })()""")
+        await ui_page.wait(call, "document.getElementById('pnl-builder').contentWindow.__ui.done('PATCH', '/fit-settings', window.__m) >= 1",
+                           "the saved tunable")
+        await ev("(() => { (%s).__old = 1; document.getElementById('pnl-builder').contentDocument.getElementById('backAll').click(); return '{}'; })()" % frame)
+        await ui_page.wait(call, "!document.getElementById('pnl-builder') && (%s) && !(%s).__old" % (frame, frame), "the cards drawn again")
+        await scroll_to_preview()
+        await ui_page.wait(call, "[...document.querySelectorAll('#app .pnl-screen iframe')].filter(x => { const b = x.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight; })"
+                                 ".every(x => x.contentWindow.location.href.indexOf('panel-view') >= 0 && x.contentWindow.__ui && x.contentWindow.__ui.ready('VIEW'))",
+                           "every preview in view drawn", timeout=15, soft=True)
+        await ui_page.wait(call, inview, "the espv preview drawn")
+        await ui_page.settled(call)
         pg["tun"] = await ev(J("(() => { const f = %s, fs = [...document.querySelectorAll('#app .pnl-screen iframe')].filter(x => { const b = x.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight; }); "
                                "const ok = fs.filter(x => { try { return x.contentWindow.location.href.indexOf('panel-view') >= 0 && x.contentDocument.readyState === 'complete'; } catch(e){ return false; } }); "
                                "return {all: ok.length, n: fs.length, builder: !!document.getElementById('pnl-builder'), "

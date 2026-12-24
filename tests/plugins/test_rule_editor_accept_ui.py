@@ -12,6 +12,7 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
+import ui_page  # noqa: E402
 import ui_sweep  # noqa: E402
 
 HELPER = """(() => {
@@ -42,31 +43,49 @@ HELPER = """(() => {
     pick(id){ const e = T.el(id), o = e && [...e.options].find(x => x.value); if(!o) return false; T.set(id, o.value); return true; },
     acc: () => { const b = document.querySelector('#md .applybtn'); return b ? b.disabled : null; },
     // Apply (the window stays: T.stayed), then Exit: nothing is left unsaved, so no question
-    async save(ms){ T.el('#md .applybtn').click(); await T.sleep(ms || 900); T.stayed = Home.modalId(); T.asked = 0;
-                    document.querySelector('#md .closebtn').click(); await T.sleep(300); T.asked = document.querySelectorAll('.askbd').length; },
+    async save(){ let m = __ui.mark(); const n = T.log.length; T.el('#md .applybtn').click(); await T.sent(n, m); T.stayed = Home.modalId(); T.asked = 0;
+                  m = __ui.mark(); document.querySelector('#md .closebtn').click(); await __ui.settled({since: m}); T.asked = document.querySelectorAll('.askbd').length; },
+    // a request beyond the `n` logged, then everything begun after the mark `m`; when none comes the assertions on the log report it
+    async sent(n, m){ await __ui.until(() => T.log.length > n, 'a request to save', {ms: 5000, soft: true}); await __ui.settled({since: m}); },
     // Exit with changes: the question, then Don't save
-    async drop(){ document.querySelector('#md .closebtn').click(); await T.sleep(200); const q = document.querySelector('.askbd [data-ask=drop]');
-                  T.asked = q ? 1 : 0; if(q) q.click(); await T.sleep(300); },
-    settle: () => T.sleep(80),
+    async drop(){ document.querySelector('#md .closebtn').click(); await T.sleep(200);   /* # fixed wait: nothing may be sent */
+                  const q = document.querySelector('.askbd [data-ask=drop]');
+                  T.asked = q ? 1 : 0; if(q) q.click(); await T.sleep(300); },            /* # fixed wait: nothing may be sent */
+    settle: () => __ui.synced(),
     async del(id){      // through the app's own delete button, so the request carries the page's sign-in
       const r = (await Home.rules()).find(x => x.id === id); if(!r) return false;
+      const m = __ui.mark(), n = T.log.length;
       const c = window.confirm; window.confirm = () => true; Home.ruleCard(r).querySelector('.rule-del').click(); window.confirm = c;
-      await T.sleep(400); await Home.rules(); T.take(); return true;
+      await T.sent(n, m); await Home.rules(); T.take(); return true;
+    },
+    shown: sel => document.getElementById('bd').classList.contains('show') && document.querySelector(sel),
+    async close(){ Home.closeModal(); await __ui.synced(); },
+    // the rule editor that `act` opens, filled
+    async editor(act){
+      const m = __ui.mark(); act(); await __ui.until(() => T.shown('#md .applybtn'), 'the rule editor'); await __ui.settled({since: m});
+    },
+    // a device's window with its list of rules
+    async win(dev){
+      const m = __ui.mark(); Home.openDevice(dev);
+      await __ui.until(() => Home.modalId() === dev && T.shown('#md .devrule-new'), 'the window of ' + dev);
+      await __ui.settled({since: m});
     },
     take(){ const l = T.log.slice(); T.log.length = 0; return l; },
     tab: () => Home.activeTab(),
     modal: () => Home.modalId(),
     async fromDevice(dev, test){
       for(let i = 0; i < 12; i++){
-        Home.closeModal(); await T.sleep(200); Home.openDevice(dev); await T.sleep(900);
+        await T.close(); await T.win(dev);
         const bs = [...document.querySelectorAll('#md .devrule-edit')];
         if(i >= bs.length) return false;
-        bs[i].click(); await T.sleep(400);
+        const m = __ui.mark(); bs[i].click();
+        await __ui.until(() => T.shown('#md .applybtn'), 'the rule editor', {ms: 5000, soft: true});
+        await __ui.settled({since: m});
         if(document.querySelector('#md .applybtn') && test()) return true;
       }
       return false;
     },
-    async fromCard(rule){ Home.closeModal(); await T.sleep(200); Home.ruleCard(rule).querySelector('.rule-main').click(); await T.sleep(500); return true; },
+    async fromCard(rule){ await T.close(); await T.editor(() => Home.ruleCard(rule).querySelector('.rule-main').click()); return true; },
     async rule(kind){
       const all = await Home.rules();
       const mine = r => !r.id.startsWith('a|lamp/state|');     // the fixture's own rows name a device the editor does not list
@@ -188,41 +207,46 @@ async def _run(ws_url, url, safe=False):
 
         def js(body):                                   # an async body that answers a JSON value
             return "(async () => JSON.stringify(await (async () => {" + body + "})()))()"
+        async def redrawn():                            # after a change of the width or the colours
+            await ui_page.frames(call)
+            await ui_page.settled(call)
+
+        await ui_page.install(call)
         await call("Page.addScriptToEvaluateOnNewDocument", source="localStorage.setItem('help.tip', '1')")
         await call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
-        await call("Page.navigate", url=url)
-        await asyncio.sleep(6)
+        await ui_page.goto(call, url, "DASH")
         await call("Runtime.evaluate", expression=HELPER)
 
         # new rules, one per entry point: the tab's + New rule, a device window's + New rule, Home.newRule(preset)
         out["new_a"] = await ev(js("""
-          Home.closeModal(); Home.openTab('auto'); await T.sleep(900);
-          const nb = [...document.querySelectorAll('#rb-new')].find(b => b.offsetWidth > 0); nb.click(); await T.sleep(500);
+          Home.closeModal(); const m = __ui.mark(); Home.openTab('auto'); await __ui.settled({since: m});
+          const nb = await __ui.until(() => [...document.querySelectorAll('#rb-new')].find(b => b.offsetWidth > 0), '+ New rule');
+          await T.editor(() => nb.click());
           const r = {open: T.acc()};
           T.set('rb-ttype', 'sensor'); T.set('rb-sdev', 'sensor_1'); T.set('rb-scode', 'motion'); r.dev = 'sensor_1'; r.code = T.val('rb-scode'); await T.settle(); r.noTarget = T.acc();
           T.pick('rb-atgt'); await T.settle(); r.limit = T.acc();
-          T.take(); await T.save(1500);
+          T.take(); await T.save();
           r.msg = (T.el('rb-msg') || {}).textContent; r.log = T.take(); r.modal = T.modal(); r.stayed = T.stayed; r.asked = T.asked; r.tab = T.tab(); return r;"""))
         out["new_b"] = await ev(js("""
-          Home.closeModal(); await T.sleep(200);
-          await T.del('b|sensor_1|motion|true'); Home.openDevice('sensor_1'); await T.sleep(1000);
+          await T.close();
+          await T.del('b|sensor_1|motion|true'); await T.win('sensor_1');
           const before = document.querySelectorAll('#md .devrule').length;
-          document.querySelector('#md .devrule-new').click(); await T.sleep(500);
+          await T.editor(() => document.querySelector('#md .devrule-new').click());
           const r = {before};
           T.set('rb-scode', 'motion'); T.set('rb-sedge', 'false'); r.code = T.val('rb-scode'); r.numeric = T.el('rb-sthr').style.display !== 'none';
           r.noTarget = T.acc(); T.pick('rb-atgt'); await T.settle(); r.limit = T.acc();
-          T.take(); await T.save(1500);
+          T.take(); await T.save();
           r.log = T.take(); r.modal = T.modal(); r.stayed = T.stayed; r.asked = T.asked; r.after = document.querySelectorAll('#md .devrule').length; return r;"""))
         out["new_c"] = await ev(js("""
-          Home.closeModal(); await T.sleep(200);
+          await T.close();
           await T.del('b|sensor_1|motion|false');
-          Home.newRule({type: 'sensor', as: 'trigger', device: 'sensor_1'}); await T.sleep(500);
+          await T.editor(() => Home.newRule({type: 'sensor', as: 'trigger', device: 'sensor_1'}));
           const r = {};
           T.set('rb-scode', 'motion'); await T.settle(); r.noTarget = T.acc(); T.pick('rb-atgt'); await T.settle(); r.complete = T.acc();
           T.take(); await T.save();
           r.log = T.take(); r.modal = T.modal(); r.stayed = T.stayed; r.asked = T.asked; return r;"""))
         out["new_time"] = await ev(js("""
-          Home.newRule(); await T.sleep(500);
+          await T.editor(() => Home.newRule());
           T.set('rb-ttype', 'time'); T.pick('rb-atgt'); await T.settle(); const r = {open: T.acc()};
           T.set('rb-time', ''); await T.settle(); r.empty = T.acc();
           T.set('rb-time', '7pm'); await T.settle(); r.bad = T.acc();
@@ -230,21 +254,21 @@ async def _run(ws_url, url, safe=False):
           T.take(); await T.save();
           r.log = T.take(); r.modal = T.modal(); r.stayed = T.stayed; r.asked = T.asked; return r;"""))
         out["new_deviceon"] = await ev(js("""
-          Home.newRule(); await T.sleep(500);
+          await T.editor(() => Home.newRule());
           T.set('rb-ttype', 'deviceon'); T.pick('rb-atgt'); T.pick('rb-odev'); await T.settle(); const r = {open: T.acc()};
           T.set('rb-after', '0'); await T.settle(); r.zero = T.acc();
           T.set('rb-after', '5'); await T.settle(); r.good = T.acc();
           T.take(); await T.save();
           r.log = T.take(); r.modal = T.modal(); r.stayed = T.stayed; r.asked = T.asked; return r;"""))
         out["new_button"] = await ev(js("""
-          Home.newRule(); await T.sleep(500);
+          await T.editor(() => Home.newRule());
           T.set('rb-ttype', 'button'); T.set('rb-bdev', 'sweep-btn'); T.pick('rb-bgest'); await T.settle();
           const r = {dev: T.val('rb-bdev'), open: T.acc()};
           T.pick('rb-atgt'); await T.settle(); r.ok = T.acc();
           T.take(); await T.save();
           r.log = T.take(); r.modal = T.modal(); r.stayed = T.stayed; r.asked = T.asked; return r;"""))
         out["new_plugin"] = await ev(js("""
-          Home.closeModal(); await T.sleep(200); Home.newRule({trigger: 'nfc'}); await T.sleep(500);
+          await T.close(); await T.editor(() => Home.newRule({trigger: 'nfc'}));
           const r = {tt: T.val('rb-ttype'), dev: T.val('rb-bdev'), open: T.acc()};
           T.pick('rb-bgest'); T.pick('rb-atgt'); await T.settle(); r.ok = T.acc();
           T.take(); await T.save();
@@ -254,24 +278,24 @@ async def _run(ws_url, url, safe=False):
         # the head at 1280 and 390, a new rule and an edit
         for w in (1280, 390):
             await call("Emulation.setDeviceMetricsOverride", width=w, height=800, deviceScaleFactor=1, mobile=w < 600)
-            await asyncio.sleep(0.5)
-            await ev(js("Home.closeModal(); await T.sleep(200); Home.newRule({type: 'sensor', as: 'trigger', device: 'sensor_1'}); await T.sleep(800); return 1;"))
+            await redrawn()
+            await ev(js("await T.close(); await T.editor(() => Home.newRule({type: 'sensor', as: 'trigger', device: 'sensor_1'})); return 1;"))
             out[f"head_new@{w}"] = await ev(HEAD)
-            await ev(js("Home.closeModal(); await T.sleep(200); await T.fromCard(await T.rule('sensor')); await T.sleep(500); return 1;"))
+            await ev(js("await T.close(); await T.fromCard(await T.rule('sensor')); return 1;"))
             out[f"head_edit@{w}"] = await ev(HEAD)
             await call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
-            await asyncio.sleep(0.3)
+            await redrawn()
             out[f"head_light@{w}"] = await ev(HEAD)
             await call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark"}])
-            await asyncio.sleep(0.3)
+            await redrawn()
         await call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
 
         # edit: each kind of change enables Apply and the revert disables it; a final save
         for kind in ("sensor", "noend", "time", "deviceon", "button", "plugin"):
             if kind == "noend":              # the rule that ends on 'false' blocks a rule of its own: swap it for one without an end
                 out["mk_noend"] = await ev(js("""
-                  Home.closeModal(); await T.sleep(200); await T.del('b|sensor_1|motion|true');
-                  Home.newRule({type: 'sensor', as: 'trigger', device: 'sensor_1'}); await T.sleep(500);
+                  await T.close(); await T.del('b|sensor_1|motion|true');
+                  await T.editor(() => Home.newRule({type: 'sensor', as: 'trigger', device: 'sensor_1'}));
                   T.set('rb-scode', 'motion'); T.set('rb-sedge', 'false'); T.pick('rb-atgt'); await T.settle();
                   if(T.el('rb-end-on').checked) T.chk('rb-end-on');
                   await T.settle(); T.take(); await T.save();
@@ -292,7 +316,7 @@ async def _run(ws_url, url, safe=False):
                         f"T.take(); const did = {mut}; await T.settle(); const on = T.acc(); const back = {rev}; await T.settle(); return {{did, on, off: T.acc()}};"))
                 res["final"] = await ev(js(f"""
                   T.take(); {FINAL[kind]}; await T.settle(); const before = T.acc();
-                  await T.save(1500);
+                  await T.save();
                   return {{before, log: T.take(), modal: T.modal(), stayed: T.stayed, asked: T.asked, tab: T.tab(), rows: document.querySelectorAll('#md .devrule').length,
                            text: document.getElementById('md').textContent.includes(want)}};"""))
                 out[key] = res
@@ -300,52 +324,56 @@ async def _run(ws_url, url, safe=False):
         # close sends nothing: new and edit, from the tab and from a device
         out["close"] = {}
         for label, opener in (
-            ("new_tab", "Home.newRule({type: 'sensor', as: 'trigger', device: 'sensor_1'}); await T.sleep(500);"),
-            ("new_device", "Home.openDevice('sensor_1'); await T.sleep(1000); document.querySelector('#md .devrule-new').click(); await T.sleep(500);"),
+            ("new_tab", "await T.editor(() => Home.newRule({type: 'sensor', as: 'trigger', device: 'sensor_1'}));"),
+            ("new_device", "await T.win('sensor_1'); await T.editor(() => document.querySelector('#md .devrule-new').click());"),
             ("edit_tab", "await T.fromCard(await T.rule('sensor'));"),
             ("edit_device", "await T.fromDevice('sensor_1', () => T.val('rb-scode') === 'motion');"),
         ):
             out["close"][label] = await ev(js(f"""
-              Home.closeModal(); await T.sleep(200); {opener}
+              await T.close(); {opener}
               const r = {{open: Home.modalId()}};
               if(T.el('rb-atgt')){{ T.pick('rb-atgt'); if(T.el('rb-sthr')) T.set('rb-sthr', '20'); await T.settle(); }}
               T.m('rb-aact'); await T.settle(); r.dirty = !T.acc();
-              T.take(); await T.drop(); await T.sleep(400);
+              T.take(); await T.drop(); await T.sleep(400);   /* # fixed wait: nothing may be sent */
               r.log = T.take(); r.asked = T.asked; r.modal = Home.modalId(); r.shown = document.getElementById('bd').classList.contains('show'); return r;"""))
 
         # the map popup's automations (Home.deviceRules: from a device, no window to go back to)
         out["map"] = {}
         for label, act in (("edit", "accept"), ("edit", "close"), ("new", "accept"), ("new", "close")):
             out["map"][label + "_" + act] = await ev(js(f"""
-              Home.closeModal(); await T.sleep(200); const tab = T.tab(); if('{label}' === 'new') await T.del('b|sensor_1|motion|true');
+              await T.close(); const tab = T.tab(); if('{label}' === 'new') await T.del('b|sensor_1|motion|true');
               let box = document.getElementById('t-map'); if(box) box.remove();
               box = document.createElement('div'); box.id = 't-map'; document.body.appendChild(box);
-              Home.deviceRules(box, 'sensor_1', {{compact: true}}); await T.sleep(900);
+              const m = __ui.mark(); Home.deviceRules(box, 'sensor_1', {{compact: true}});
+              await __ui.until(() => box.querySelector('.devrule-new'), "the map popup's rules"); await __ui.settled({{since: m}});
               const r = {{rows: box.querySelectorAll('.devrule').length}};
               const b = box.querySelector('{label}' === 'edit' ? '.devrule-edit' : '.devrule-new'); r.btn = !!b; if(!b) return r;
-              b.click(); await T.sleep(600); r.open = T.modal(); r.off = T.acc();
+              await T.editor(() => b.click()); r.open = T.modal(); r.off = T.acc();
               if('{label}' === 'new'){{ T.set('rb-scode', 'motion'); T.set('rb-sedge', 'true'); T.pick('rb-atgt'); if(T.el('rb-end-on').checked) T.chk('rb-end-on'); }}
               else T.m('rb-aact');
               await T.settle(); r.on = T.acc(); T.take();
-              if('{act}' === 'accept') await T.save(1500); else await T.drop(); await T.sleep(1200);
+              if('{act}' === 'accept'){{ await T.save();
+                await __ui.until(() => box.querySelectorAll('.devrule').length === r.rows + ('{label}' === 'new' ? 1 : 0), 'the refreshed rows', {{ms: 5000, soft: true}}); }}
+              else {{ await T.drop(); await T.sleep(1200); }}   /* # fixed wait: nothing may be sent */
               r.stayed = T.stayed; r.asked = T.asked; r.log = T.take(); r.modal = T.modal(); r.stayed = T.stayed; r.asked = T.asked; r.msg = (T.el('rb-msg') || {{}}).textContent; r.tab = T.tab() === tab; r.after = box.querySelectorAll('.devrule').length; box.remove(); return r;"""))
 
         # a screen that switched the old Close button in windows off: Exit still shows (it is the one way out) and closes
         async def reload():
-            await call("Page.reload")
-            await asyncio.sleep(6)
+            await ui_page.goto(call, url, "DASH", reload=True)
             await call("Runtime.evaluate", expression=HELPER)
         await ev("localStorage.setItem('modal.cross', '0'); 1")
         await reload()
         out["nocross"] = {}
-        for label, opener in (("new", "Home.newRule();"), ("edit", "await T.fromCard(await T.rule('sensor'));"),
-                              ("device", "Home.openDevice('sensor_1'); await T.sleep(400);")):
+        for label, opener in (("new", "await T.editor(() => Home.newRule());"), ("edit", "await T.fromCard(await T.rule('sensor'));"),
+                              ("device", "await T.win('sensor_1');")):
             out["nocross"][label] = await ev(js(f"""
-              Home.closeModal(); await T.sleep(200); {opener} await T.sleep(500);
+              await T.close(); {opener}
               const c = [...document.querySelectorAll('#md .closebtn')], b = c[0].getBoundingClientRect(), h = {{n: c.length, w: b.width, d: getComputedStyle(c[0]).display}};
-              T.take(); c[0].click(); await T.sleep(500); return {{h, modal: Home.modalId(), log: T.take(), ask: document.querySelectorAll('.askbd').length}};"""))
+              T.take(); c[0].click(); await T.sleep(500);   /* # fixed wait: nothing may be sent */
+              return {{h, modal: Home.modalId(), log: T.take(), ask: document.querySelectorAll('.askbd').length}};"""))
         await call("Emulation.setDeviceMetricsOverride", width=390, height=800, deviceScaleFactor=1, mobile=True)
-        await ev(js("Home.closeModal(); await T.sleep(200); await T.fromCard(await T.rule('sensor')); await T.sleep(600); return 1;"))
+        await redrawn()
+        await ev(js("await T.close(); await T.fromCard(await T.rule('sensor')); return 1;"))
         out["nocross"]["head@390"] = await ev(HEAD)
         await call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
         await ev("localStorage.removeItem('modal.cross'); 1")
@@ -353,21 +381,25 @@ async def _run(ws_url, url, safe=False):
 
         # a rule the editor cannot show: Apply stays off whatever changes
         out["unshowable"] = await ev(js("""
-          Home.closeModal(); await T.sleep(200);
+          await T.close();
           const base = await T.rule('sensor'), ghost = JSON.parse(JSON.stringify(base));
           ghost.id = 'b|ghost|action|1_single'; ghost.when = [{type: 'button', device: 'ghost', code: 'action', gesture: '1_single'}];
-          Home.ruleCard(ghost).querySelector('.rule-main').click(); await T.sleep(600);
+          await T.editor(() => Home.ruleCard(ghost).querySelector('.rule-main').click());
           const r = {msg: document.getElementById('rb-msg').textContent.slice(0, 17), open: T.acc()};
           T.take(); T.m('rb-atgt'); T.m('rb-aact'); await T.settle(); r.changed = T.acc();
-          T.el('#md .applybtn').click(); await T.sleep(300); r.log = T.take(); r.modal = Home.modalId(); return r;"""))
+          T.el('#md .applybtn').click(); await T.sleep(300);   /* # fixed wait: nothing may be sent */
+          r.log = T.take(); r.modal = Home.modalId(); return r;"""))
 
         # the server refuses the save: the window stays, the message shows, Apply is usable again
         out["refused"] = await ev(js("""
-          Home.closeModal(); await T.sleep(200); Home.newRule(); await T.sleep(500);
+          await T.close(); await T.editor(() => Home.newRule());
           T.set('rb-ttype', 'time'); T.pick('rb-atgt'); await T.settle(); T.set('rb-time', '06:10'); await T.settle();
-          T.fail = true; T.take(); T.el('#md .applybtn').click(); await T.sleep(900);
+          T.fail = true; T.take(); let m = __ui.mark(); T.el('#md .applybtn').click();
+          await __ui.until(() => T.log.length && document.getElementById('rb-msg').textContent, 'the refusal', {ms: 5000, soft: true});
+          await __ui.settled({since: m});
           const r = {modal: Home.modalId(), msg: document.getElementById('rb-msg').textContent.slice(0, 7), acc: T.acc(), log: T.take()};
-          document.querySelector('#md .closebtn').click(); await T.sleep(200); document.querySelector('.askbd [data-ask=save]').click(); await T.sleep(900);
+          document.querySelector('#md .closebtn').click(); await __ui.synced();
+          m = __ui.mark(); document.querySelector('.askbd [data-ask=save]').click(); await T.sent(0, m);
           r.again = {modal: Home.modalId(), log: T.take(), ask: document.querySelectorAll('.askbd').length}; T.fail = false;   // Save in the question, refused: stays
           await T.drop(); r.dropped = Home.modalId(); return r;"""))
 
@@ -375,7 +407,7 @@ async def _run(ws_url, url, safe=False):
         out["preview"] = {}
         for v in ("0", "1"):
             await ev(f"localStorage.setItem('rb.preview', '{v}'); 1")
-            await ev(js("Home.closeModal(); await T.sleep(200); Home.newRule(); await T.sleep(800); return 1;"))
+            await ev(js("await T.close(); await T.editor(() => Home.newRule()); return 1;"))
             out["preview"][v] = await ev(HEAD)
         await ev("localStorage.removeItem('rb.preview'); Home.closeModal(); 1")
     return out

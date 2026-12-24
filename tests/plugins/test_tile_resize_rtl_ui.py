@@ -11,6 +11,9 @@ import sys
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import ui_page  # noqa: E402
+
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 DEVS = ["relay_1", "lamp_1", "relay_2", "sensor_1"]
 TILE = "relay_1"
@@ -50,15 +53,18 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             await call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", buttons=0 if kind == "mouseReleased" else 1, clickCount=1)
 
         async def load(rid):
-            await call("Page.navigate", url=url)
-            await asyncio.sleep(6)
+            await ui_page.goto(call, url, "DASH")
             await mouse("mousePressed", 2, 2)
             await mouse("mouseReleased", 2, 2)
-            await asyncio.sleep(2)
+            await ui_page.wait(call, "document.hasFocus()", "the focus of the window")
+            await ui_page.settled(call, quiet=300)
             await ev(f"Home.refreshTabs().then(() => {{ document.querySelector('.tab[data-tab=\"room:{rid}\"]').click(); return '{{}}'; }})")
-            await asyncio.sleep(1.5)
+            tiles = " && ".join(f"document.querySelector('#app .grid.packed .card[data-dev=\"{d}\"]')" for d in DEVS)
+            await ui_page.wait(call, tiles, "the tiles of the room: " + ", ".join(DEVS))
+            await ui_page.settled(call)
             await ev("(() => { document.querySelector('[data-tb=\"order\"]').click(); return '{}'; })()")
-            await asyncio.sleep(1)
+            await ui_page.wait(call, f"document.querySelector('#app .card.editing[data-dev=\"{TILE}\"] .resizer')", "the corner handle")
+            await ui_page.settled(call)
             # the sweep's devices are offline: the house lets an offline card's handle be grabbed (no page patch here)
 
         async def resize(dx):
@@ -70,8 +76,11 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
                 await mouse("mouseMoved", x + dx * i / 10, y)
                 await asyncio.sleep(0.03)
             mid = await ev(BOXES)
+            n_sent = await ui_page.sent(call)
             await mouse("mouseReleased", x + dx, y)
-            await asyncio.sleep(1.5)
+            await ui_page.wait(call, f"__ui.sent() > {n_sent}", "the save of the new size", timeout=10, soft=True)
+            await asyncio.sleep(1.5)  # fixed wait: the release must open no device window
+            await ui_page.settled(call)
             return {"before": b0, "mid": mid, "after": await ev(BOXES), "stored": await stored()}
 
         async def stored():
@@ -90,14 +99,15 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
                 await call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", buttons=1, clickCount=k)
                 await call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button="left", buttons=0, clickCount=k)
             now = await ev(BOXES)
-            await asyncio.sleep(2.5)
+            await asyncio.sleep(2.5)  # fixed wait: no late save of an earlier press may land after the auto size
+            await ui_page.settled(call)
             await ev("(() => { window.fetch = window.__fetch; return '{}'; })()")
             return {"before": b, "now": now, "later": await ev(BOXES), "stored": await stored()}
 
+        await ui_page.install(call)
         await call("Page.addScriptToEvaluateOnNewDocument", source="localStorage.setItem('help.tip', '1')")
         await call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
-        await call("Page.navigate", url=url)
-        await asyncio.sleep(6)
+        await ui_page.goto(call, url, "DASH")
         for lang, out_sign in (("he", -1), ("en", 1)):
             rid = (await ev(_send("/api/rooms", {"name": "Resize " + lang, "devices": DEVS})))["room"]["id"]
             await ev("(() => { localStorage.setItem('lang', '%s'); return '{}'; })()" % lang)

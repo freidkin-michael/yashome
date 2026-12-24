@@ -12,6 +12,9 @@ import sys
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import ui_page  # noqa: E402
+
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 PROBE = """(async () => {
   const sleep = ms => new Promise(r => setTimeout(r, ms)), sent = [], opened = [], toasts = [], now = Date.now() / 1000;
@@ -33,12 +36,14 @@ PROBE = """(async () => {
   const T = (k, ...a) => Home.i18n(k, ...a), q = s => document.querySelector('#stx ' + s), qa = s => [...document.querySelectorAll('#stx ' + s)];
   const colorOf = v => { const s = document.createElement('span'); s.style.color = v; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; };
   const out = {red: colorOf('var(--bad)'), amber: colorOf('var(--on)'), words: {}};
-  openSettings('devices', 'main'); await sleep(1200);
+  // the next step's condition; when it never comes the assertions on what was read report it
+  const soon = (fn, what) => __ui.until(fn, what, {soft: true}), calm = m => __ui.settled({since: m});
   const tab = () => q('.stx-own [data-t="attention"]');
+  let m = __ui.mark(); openSettings('devices', 'main'); await soon(() => tab() && tab().dataset.n, 'the count on the tab'); await calm(m);
   out.tabs = qa('.stx-own [data-t]').map(b => b.dataset.t);
   out.countOnList = tab() ? [tab().dataset.n || '', getComputedStyle(tab(), '::after').content, getComputedStyle(tab(), '::after').backgroundColor] : null;
   out.tabText = tab() ? tab().textContent : null;
-  openSettings('devices', 'attention'); await sleep(1200);
+  m = __ui.mark(); openSettings('devices', 'attention'); await soon(() => q('.stx-attn-row'), 'the rows'); await calm(m);
   out.countOnTab = tab() ? tab().dataset.n || '' : null;
   out.help = !!q('#st-attn');
   const rows = qa('.stx-attn-row');
@@ -55,14 +60,16 @@ PROBE = """(async () => {
   const page = q('.stx-page');
   out.sideways = [document.documentElement.scrollWidth - innerWidth, page ? page.scrollWidth - page.clientWidth : 0, ...rows.map(r => r.getBoundingClientRect().right - innerWidth)];
   out.width = innerWidth;
-  const name = q('.stx-attn-row[data-id="gone"] [data-open]'); if(name) name.click(); await sleep(200);
-  const pair = q('.stx-attn-row[data-id="mute"] [data-act="pair"]'); if(pair) pair.click(); await sleep(400);
-  const card = q('.stx-attn-row[data-id="lost"] [data-act="card"]'); if(card) card.click(); await sleep(200);
+  const name = q('.stx-attn-row[data-id="gone"] [data-open]'); if(name) name.click(); await __ui.frames();
+  const pair = q('.stx-attn-row[data-id="mute"] [data-act="pair"]'); if(pair) pair.click(); await sleep(400);   /* # fixed wait: no second request or toast */
+  const card = q('.stx-attn-row[data-id="lost"] [data-act="card"]'); if(card) card.click(); await __ui.frames();
   out.opened = opened.slice(); out.sent = sent; out.toasts = toasts.slice();
-  const names = q('.stx-attn-row[data-id="0x0000000029aabbcc"] [data-act="names"]'); if(names) names.click(); await sleep(1000);
+  m = __ui.mark(); const names = q('.stx-attn-row[data-id="0x0000000029aabbcc"] [data-act="names"]'); if(names) names.click();
+  await soon(() => location.hash === '#settings/devices/names', 'the Names tab'); await calm(m);
   out.hashAfterNames = location.hash;
   answer = {items: [], infra: []};
-  openSettings('devices', 'attention'); await sleep(1200);
+  m = __ui.mark(); openSettings('devices', 'attention');
+  await soon(() => q('.stx-attn-none') && !(tab() && tab().dataset.n), 'the empty list with no count'); await calm(m);
   out.empty = [qa('.stx-attn-row').length, (q('.stx-attn-none') || {}).textContent || '', tab() ? tab().dataset.n || '' : null,
                tab() ? getComputedStyle(tab(), '::after').content : null];
   return JSON.stringify(out); })()"""
@@ -83,13 +90,13 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
                 m = json.loads(await asyncio.wait_for(ws.recv(), 30))
                 if m.get("id") == n:
                     return m.get("result", {})
+        await ui_page.install(call)
         for lang, width in RUNS:
             await call("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=width < 700)
             await call("Page.navigate", url=url)
-            await asyncio.sleep(3)
+            await ui_page.wait(call, "location.protocol === 'http:' && document.readyState === 'complete'", "the first load")
             await call("Runtime.evaluate", expression=f"localStorage.setItem('lang', '{lang}')")
-            await call("Page.navigate", url=url)
-            await asyncio.sleep(6)
+            await ui_page.goto(call, url, "DASH")
             r = await call("Runtime.evaluate", expression=PROBE, awaitPromise=True, returnByValue=True)
             out[f"{lang}{width}"] = json.loads((r.get("result") or {}).get("value") or "{}") or {"error": json.dumps(r)[:600]}
     return out

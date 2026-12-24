@@ -286,7 +286,7 @@ def test_with_an_ir_on_key_a_power_on_is_that_key_and_one_wol_at_once_even_right
         await me._control(core.DEVICES["tv_t"], "power", True)
         await asyncio.sleep(0.8)
     asyncio.run(off_then_on())
-    assert wake.keys == ["KEY_POWER"] and wake.pressed == [("ir_tv", "ir_power_on", True)]   # the key only for the off
+    assert wake.wait_keys(1) == ["KEY_POWER"] and wake.pressed == [("ir_tv", "ir_power_on", True)]   # the key only for the off
     assert wake.woke == ["00:11:22:33:44:55"] and "tv_t" not in me._waking                    # one WoL, no series
 
     async def broken(dev, body):
@@ -305,7 +305,7 @@ def test_the_repeats_stop_at_a_power_off_or_when_the_remote_switches_it_off(wake
         await me._control(core.DEVICES["tv_t"], "power", False)     # KEY_POWER: the repeats end
         await asyncio.sleep(0.8)
     asyncio.run(by_command())
-    assert wake.woke == ["00:11:22:33:44:55"] and wake.keys == ["KEY_POWER"]
+    assert wake.woke == ["00:11:22:33:44:55"] and wake.wait_keys(1) == ["KEY_POWER"]
 
     async def by_remote():
         me._last_off.clear()
@@ -590,7 +590,7 @@ def test_a_tv_whose_cable_is_broken_is_reached_and_woken_over_its_spare_wi_fi(wa
     assert me.tvbase.host("tizen", me._tv("tv_t")) == "127.0.0.1"
     assert me.tvbase.addresses("tizen", me._tv("tv_t")) == ["127.0.0.1", "127.0.0.2"]
     asyncio.run(me._control(core.DEVICES["tv_t"], "key_up", "press"))
-    assert wake.keys[-1] == "KEY_UP"                              # a key over Wi-Fi
+    assert wake.wait_keys(1) == ["KEY_UP"]                        # a key over Wi-Fi: the fake TV's thread reads it later
     _off()
     wake.woke.clear()
     asyncio.run(me._control(core.DEVICES["tv_t"], "power", True))

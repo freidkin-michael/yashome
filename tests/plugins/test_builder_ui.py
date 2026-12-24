@@ -16,6 +16,9 @@ from fastapi.testclient import TestClient
 import app as core
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import ui_page  # noqa: E402
+
 me = sys.modules["yashome_plugins.panels"]
 HOUSE = {"Authorization": "Bearer " + os.environ["DASHBOARD_TOKEN"]}
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
@@ -67,14 +70,11 @@ PAGE_RENAME = """(() => { render(); const f = document.querySelector('#pageTabs 
 
 async def _pages(ev, press, swipe):
     """Tabs by touch on the panel that is open: the limit comes from the page, a reorder moves no widget, undo brings a page back."""
-    async def tap(x, y):                                                      # on a desktop page Chrome's click comes late
-        await press(x, y)
-        await asyncio.sleep(0.7)
-
+    tap = press
     st = lambda: ev(PAGE_STATE)                                               # noqa: E731
     await ev("(() => { panelPagesMax[curPanel] = 1; renderTabs(); return '{}'; })()")
     r = {"at_limit_1": await st()}
-    await asyncio.sleep(2.5)                                                  # no click for a tap right after a swipe
+    await asyncio.sleep(2.5)  # fixed wait: Chrome gives no click for a tap right after a swipe
     await ev("(() => { panelPagesMax[curPanel] = 3; renderTabs(); return '{}'; })()")
     one = await st()
     await tap(*one["add"])                                                    # + asks: an empty page or a clock
@@ -91,7 +91,7 @@ async def _pages(ev, press, swipe):
     r["three"] = three
     x, y = three["tabs"][2]
     await swipe(x, y, three["tabs"][0][0] - x - 30, 0)
-    await asyncio.sleep(2.5)
+    await asyncio.sleep(2.5)  # fixed wait: Chrome gives no click for a tap right after a swipe
     moved = await st()
     r["moved"] = {"pages": moved["pages"], "same_widgets": moved["of"] == three["of"], "sent": [p["name"] for p in moved["sent"]]}
     await tap(*moved["tabs"][1])
@@ -211,9 +211,7 @@ CLOCK_RACE = """(async () => { panelPagesMax[curPanel] = 3;
 
 async def _clock(ev, press):
     """+ then Clock: a page named Clock with a big clock and the date under it, inside the panel and below its top; Save takes it."""
-    async def tap(x, y):
-        await press(x, y)
-        await asyncio.sleep(0.7)
+    tap = press
     s = await ev(PAGE_STATE)
     await tap(*s["add"])
     await tap(*(await ev(PAGE_STATE))["clock"])
@@ -227,44 +225,47 @@ async def _clock(ev, press):
     return r
 
 
-async def _view(ev, press, nav, swipe):
+async def _view(call, ev, press, nav, swipe):
     """The real path: pages saved through the server, then the page a tablet opens: one page at a time, a tap on a name, a swipe,
     what stops on a hidden page, the way back by itself."""
-    async def tap(x, y):
-        await press(x, y)
-        await asyncio.sleep(0.7)
-
+    tap = press
     st = lambda: ev(VIEW_STATE)                                               # noqa: E731
     saved = await ev(VIEW_SAVE)
     await nav(saved["url"])
-    await asyncio.sleep(2.5)
     r = {"saved": saved["ok"], "first": await st()}
 
-    async def across(side, dy=0, at=None):                                    # a finger across the stage's empty part, a third wide
+    async def on_page(name):
+        await ui_page.wait(call, f"[...document.querySelectorAll('#stPages i')].some(i => i.className === 'on' && i.textContent === '{name}')",
+                           "the page " + name, timeout=10, soft=True)
+        await ui_page.settled(call, quiet=100)
+
+    async def across(side, dy=0, at=None, to=None):                           # a finger across the stage's empty part, a third wide
         f = await ev(VIEW_FREE % side)
         await swipe(*(at or f["at"]), -f["d"] if side == "left" else f["d"], dy * f["d"])
-        await asyncio.sleep(0.5)
+        if to:
+            await on_page(to)
+        else:
+            await asyncio.sleep(0.5)  # fixed wait: the page may not turn, and a tap may follow the swipe
         return (await st())["on"]
-    r["right_on_first"] = await across("right")                               # wraps: the first's right is the last
-    r["left_on_last_first"] = await across("left")                            # and the last's left the first
+    r["right_on_first"] = await across("right", to="A very long name")        # wraps: the first's right is the last
+    r["left_on_last_first"] = await across("left", to="Home")                 # and the last's left the first
     r["slanted"] = await across("left", dy=-1)                                # as far up as across: no page
-    r["swiped"] = await across("left")
+    r["swiped"] = await across("left", to="Watch")
     r["second"] = await st()
     r["mic"] = await ev(VIEW_MIC)
     r["from_cam"] = await across("left", at=(await ev(VIEW_CAM))["at"])       # a camera keeps its touches
     await tap(*r["second"]["at"][2])
     r["third"] = await st()
-    r["left_on_last"] = await across("left")                                  # wraps to the first
+    r["left_on_last"] = await across("left", to="Home")                       # wraps to the first
     r["back"] = await across("right")
     await tap(*r["third"]["at"][1])
     await ev("(() => { lastTouch -= 121000; return '{}'; })()")
-    await asyncio.sleep(1.5)
+    await on_page("Home")
     r["idle"] = await st()
     await ev(VIEW_RENAME)                                                     # a kiosk picks up a page's new name by itself
     r["renamed"] = await st()
     r["restored"] = await ev(VIEW_RESTORE)
     await nav(saved["url"])
-    await asyncio.sleep(2)
     r["one_page"] = await st()
     r["no_names"] = await ev("(() => JSON.stringify({v: !document.getElementById('stPages') && document.getElementById('st').style.left === ''}))()")
     return r
@@ -305,24 +306,26 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             return json.loads((r.get("result") or {}).get("value") or "{}")
 
         async def tap(x, y):
+            n_clicks = await ev("(() => JSON.stringify(__ui.clicks))()")      # read before the touch: a fast click is counted
             for t in ("touchStart", "touchEnd"):
                 await call("Input.dispatchTouchEvent", type=t, touchPoints=[{"x": x, "y": y}] if t == "touchStart" else [])
-            await asyncio.sleep(0.3)
+            await ui_page.wait(call, f"__ui.clicks > {n_clicks or 0}", "the click of a tap", timeout=2, soft=True)
+            await ui_page.settled(call, quiet=100)
 
         async def swipe(x, y, dx, dy):
             await call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x, "y": y}])
             for k in range(1, 6):
                 await call("Input.dispatchTouchEvent", type="touchMove", touchPoints=[{"x": x + dx * k / 5, "y": y + dy * k / 5}])
             await call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(0.3)  # fixed wait: Chrome gives no click for a tap right after a swipe
+        base = url.split("?")[0].rstrip("/")
+        await ui_page.install(call)
         await call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=2)
-        await call("Page.navigate", url=url)                                  # the dashboard keeps the token for the builder
-        await asyncio.sleep(5)
+        await ui_page.goto(call, url, "DASH")                                 # the dashboard keeps the token for the builder
         for width in (1280, 360):
             await ev("(() => { try { dirty = false; } catch(e) {} return '{}'; })()")   # unsaved test edits: no leave-page prompt
             await call("Emulation.setDeviceMetricsOverride", width=width, height=800, deviceScaleFactor=1, mobile=width < 700)
-            await call("Page.navigate", url=url.split("?")[0].rstrip("/") + "/panel-builder")
-            await asyncio.sleep(3)
+            await ui_page.goto(call, base + "/panel-builder", "BUILDER")
             s = await ev(PROBE)
             out[f"narrow{width}"] = s["narrow"]
             if s["narrow"]:
@@ -341,7 +344,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             out[f"pages{width}"] = await _pages(ev, tap, swipe)
             out[f"clock{width}"] = await _clock(ev, tap)
             await ev("(() => { dirty = false; return '{}'; })()")
-            out[f"view{width}"] = await _view(ev, tap, lambda path: call("Page.navigate", url=url.split("?")[0].rstrip("/") + path), swipe)
+            out[f"view{width}"] = await _view(call, ev, tap, lambda path: ui_page.goto(call, base + path, "VIEW"), swipe)
     return out
 
 

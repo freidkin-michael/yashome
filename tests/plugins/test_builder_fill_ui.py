@@ -11,6 +11,7 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
+import ui_page  # noqa: E402
 
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 HERE = ROOT / "plugins" / "devices" / "panels"
@@ -24,12 +25,8 @@ SETUP = """(async () => { %s
   const P = %s;
   for(const n in P) await put(n, Object.assign({widgets: []}, P[n]));
   return JSON.stringify({rooms: (await Home.api('/api/rooms')).map(r => r.name)}); })()""" % (PUT, json.dumps(PANELS))
-READY = """(async () => { const sleep = ms => new Promise(r => setTimeout(r, ms));
-  for(let i = 0; i < 80 && !(typeof layout !== 'undefined' && curPanel && document.querySelector('#typePal .ptype')); i++) await sleep(100);
-  await sleep(500); return '{}'; })()"""
 # helpers inside the page
 HELP = """(() => { window.TF = {
-  sleep(ms){ return new Promise(r => setTimeout(r, ms)); },
   state(){ return {depth: undoStack.length, dirty, ser: serialize(), pv: stage.querySelectorAll('.w.pv').length, n: layout.length, pages: pages.length}; },
   bad(ws){          // overlaps and protected zones of a list of widgets
     const out = [];
@@ -78,16 +75,14 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
         async def open_panel(name, width=1280, height=900):
             await ev("(() => { try { dirty = false; } catch(e) {} return '{}'; })()")
             await call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
-            await call("Page.navigate", url=url.split("?")[0].rstrip("/") + "/panel-builder?panel=" + name)
-            await asyncio.sleep(3)
-            await ev(READY)
+            await ui_page.goto(call, url.split("?")[0].rstrip("/") + "/panel-builder?panel=" + name, "BUILDER")
             await ev("(() => { sessionStorage.setItem('builder.narrow', 'ok'); narrowCheck(); return '{}'; })()")
             await ev(HELP)
 
+        await ui_page.install(call)
         await call("Page.addScriptToEvaluateOnNewDocument", source="localStorage.setItem('help.tip', '1'); sessionStorage.setItem('builder.narrow', 'ok')")
         await call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
-        await call("Page.navigate", url=url)
-        await asyncio.sleep(5)
+        await ui_page.goto(call, url, "DASH")
         out["setup"] = await ev(SETUP)
 
         # ---- a fill and every template on each panel size
@@ -108,7 +103,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             r["boxHidden"] = await ev(J("byId('fillBox').hidden"))
             r["bad"] = await ev(J("TF.bad(layout)"))
             if name in PANELS:
-                await ev("(async () => { await byId('save').onclick(); await TF.sleep(600); return '{}'; })()")
+                await ev("(async () => { await byId('save').onclick(); await __ui.settled(); return '{}'; })()")
                 r["saved"] = await ev("(async () => JSON.stringify((await api('GET', '/api/panels/" + name + "/layout')).widgets.length))()")
             else:
                 r["saved"] = await ev("(async () => JSON.stringify(await TF.put('%s')))()" % ANDROID)
@@ -118,7 +113,7 @@ async def _run(ws_url: str, url: str, safe: bool = False) -> dict:
             for tid in ("clock_weather_4", "tv_remote", "room"):
                 await ev("(() => { TF.fresh(); window.tmReceivers = %s; TF.open('%s'); return '{}'; })()" % (json.dumps([{"id": "rx1", "name": "Rx"}]), tid))
                 tp[tid] = await ev(J("(() => { const p = fillPlan; return {types: p.pages.length ? p.pages[0].map(w => w.type) : [], bad: p.pages.length ? TF.bad(p.pages[0]) : [], sum: byId('fillSum').textContent, g: p.pages.length ? p.pages[0].map(w => [w.x, w.y, w.w, w.h]) : []}; })()"))
-                await ev("(async () => { if(!byId('fillApply').hidden && !byId('fillApply').disabled) byId('fillApply').click(); if(panelHw[curPanel] !== 'android'){ await byId('save').onclick(); await TF.sleep(500); } return '{}'; })()")
+                await ev("(async () => { if(!byId('fillApply').hidden && !byId('fillApply').disabled) byId('fillApply').click(); if(panelHw[curPanel] !== 'android'){ await byId('save').onclick(); await __ui.settled(); } return '{}'; })()")
                 tp[tid]["n"] = await ev(J("layout.length"))
                 tp[tid]["body"] = await ev(J("layoutBody().widgets"))
                 tp[tid]["saved"] = await ev("(async () => JSON.stringify(panelHw[curPanel] === 'android' ? await TF.put('%s') : (await api('GET', '/api/panels/%s/layout')).widgets.length))()" % (ANDROID, name))
