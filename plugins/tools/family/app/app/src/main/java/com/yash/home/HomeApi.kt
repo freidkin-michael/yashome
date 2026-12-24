@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -29,6 +30,7 @@ object HomeApi {
             // A file whose Keystore key did not come along (a copied phone): start unpaired, not crash
             ctx.deleteSharedPreferences("home_server")
             Prefs.logEvent(ctx, "server settings unreadable, cleared: ${e.javaClass.simpleName}")
+            PageStore.pairingChanged(ctx)
             open(ctx)
         }.also { sp = it }
     }
@@ -57,8 +59,37 @@ object HomeApi {
     fun url(ctx: Context): String = (prefs(ctx).getString("url", DEFAULT_URL) ?: DEFAULT_URL).trimEnd('/')
     fun token(ctx: Context): String = prefs(ctx).getString("token", "") ?: ""
     fun configured(ctx: Context) = token(ctx).isNotEmpty() && url(ctx).startsWith("http")
-    fun save(ctx: Context, url: String, token: String) =
-        prefs(ctx).edit().putString("url", url.trim().ifEmpty { DEFAULT_URL }).putString("token", token.trim()).apply()
+    fun save(ctx: Context, url: String, token: String) {
+        synchronized(this) {
+            prefs(ctx).edit().putString("url", url.trim().ifEmpty { DEFAULT_URL }).putString("token", token.trim()).apply()
+        }
+        PageStore.pairingChanged(ctx)
+    }
+
+    /** The house's origin (scheme://host[:port]) for a page of its dashboard; "" when the address is not safe or has a path:
+     *  the dashboard's own files are asked from the root. */
+    fun origin(ctx: Context): String {
+        val u = url(ctx)
+        if (!safeUrl(u)) return ""
+        val j = java.net.URI(u)
+        return if (j.rawPath.isNullOrEmpty() && j.rawQuery == null && j.rawFragment == null) u else ""
+    }
+
+    /** The origin and the key of one house, never an old address with a new key. */
+    fun home(ctx: Context): Pair<String, String> = synchronized(this) { origin(ctx) to token(ctx) }
+
+    private val straight by lazy { http.newBuilder().followRedirects(false).followSslRedirects(false).build() }
+
+    /** A file of a dashboard page (PageActivity), with the key, from this origin only and without following a redirect. The
+     *  caller closes the answer. Of the page's headers only Accept and Range go on: no conditional one, so no 304. */
+    fun page(origin: String, url: String, key: String, headers: Map<String, String>): okhttp3.Response {
+        val to = url.toHttpUrl()
+        val home = origin.toHttpUrl()
+        require(to.scheme == home.scheme && to.host == home.host && to.port == home.port) { "another origin" }
+        val b = Request.Builder().url(to).header("Authorization", "Bearer $key")
+        for ((k, v) in headers) if (k.equals("Accept", ignoreCase = true) || k.equals("Range", ignoreCase = true)) b.header(k, v)
+        return straight.newCall(b.build()).execute()
+    }
 
     /** QR payload "yashhome1:<url>#<token>" as (url, token); null when it is not ours or the url is not safe. */
     fun parseHomeQr(qr: String): Pair<String, String>? {

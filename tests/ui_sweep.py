@@ -327,7 +327,18 @@ async def _cdp(ws_url: str, url: str, safe: bool = False) -> list:
         return hits
 
 
-def sweep(house: "pathlib.Path | None" = None) -> list:
+def _root_with(tmp: pathlib.Path, extra: pathlib.Path) -> pathlib.Path:
+    """A root for the app: links to the checkout's entries and a plugins-extra/ of its own that holds a copy of `extra`."""
+    root = tmp / "root"
+    shutil.copytree(extra, root / "plugins-extra" / extra.name, ignore=shutil.ignore_patterns("__pycache__"))
+    for p in ROOT.iterdir():
+        if p.name not in ("plugins-extra", "plugin-data", ".git", "__pycache__"):
+            (root / p.name).symlink_to(p)
+    return root
+
+
+def sweep(house: "pathlib.Path | None" = None, extra: "pathlib.Path | None" = None) -> list:
+    """extra: the directory of one more plug-in, loaded as a house's own (plugins-extra/); nothing is written into the checkout."""
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="yashome-sweep-"))
     app = chrome = None
     try:
@@ -339,7 +350,8 @@ def sweep(house: "pathlib.Path | None" = None) -> list:
                 to.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(f, to)
         plugins = sorted(p.name for p in (ROOT / "plugins").glob("*/*") if p.is_dir() and (p / "__init__.py").exists() and p.name not in SKIP_PLUGINS)
-        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp), "HOME_STACK_ROOT": str(ROOT), "HOUSE_ROOT": str(data), "PLUGINS": ",".join(plugins),
+        plugins += [extra.name] if extra else []
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp), "HOME_STACK_ROOT": str(_root_with(tmp, extra) if extra else ROOT),"HOUSE_ROOT": str(data), "PLUGINS": ",".join(plugins),
                "MQTT_HOST": "192.0.2.1", "DASHBOARD_TOKEN": TOKEN}
         for line in (ROOT / "tests" / "plugins" / "test.env").read_text().splitlines():
             if line.strip() and not line.startswith("#") and not line.startswith("DASHBOARD_TOKEN"):

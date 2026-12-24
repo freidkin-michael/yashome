@@ -20,6 +20,7 @@ ON_REPORT: list = []         # fn(dev_id, values: dict, ts): a device's own repo
 VALUE_FILTERS: list = []     # fn(dev_id, values: dict, retain) -> dict: a generic-MQTT report before the cache, rules, bindings and history see it
 ON_EVENT: list = []          # fn(event: dict): everything that happens in the house (a state change, a command, a rule, a device going offline or back); called inline: keep it fast, it must not raise
 ADMIN_CHECKS: list = []      # fn(request) -> True: the caller is an administrator of the house (a family phone so marked); see is_admin_request
+APP_PAGES: list = []         # {id, label, icon, route, allow}: a dashboard tab the family app may open; a phone hears only of those it may see (app_pages)
 GUEST_NOTIFY: list = []      # fn({id, code, ua}): a browser asks to come in (no secret in it); inline, fast: hand slow work to a thread
 OWNER_NOTICE: list = []      # fn({key, title, text, args}): something the owners must hear of now (see owner_notice); inline, fast
 TASK_RESTART_S, TASK_RESTART_MAX_S, TASK_HEALTHY_S = 5.0, 300.0, 600.0

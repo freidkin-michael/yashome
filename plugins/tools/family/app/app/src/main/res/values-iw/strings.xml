@@ -198,6 +198,10 @@
     <string name="tile_off">כבוי</string>
     <string name="tile_offline">לא עונה</string>
     <string name="close">סגור</string>
+    <string name="page_unreached">אין חיבור לבית. מחוץ לבית יש להפעיל את ה־VPN ולנסות שוב.</string>
+    <string name="page_not_yours">הטלפון הזה לא רשאי לראות את הדף הזה</string>
+    <string name="page_no_view">הטלפון לא יכול להציג דפים כרגע: Android System WebView חסר, כבוי או מתעדכן</string>
+    <string name="page_refused">אי אפשר לפתוח את זה מהדף הזה</string>
     <string name="settings_from_dashboard">איתור החדר, יומן ניפוי הבאגים והשפה מוגדרים בלוח הבקרה: הגדרות, משפחה, הטלפון הזה.</string>
     <plurals name="n_devices">
         <item quantity="one">מכשיר אחד</item>

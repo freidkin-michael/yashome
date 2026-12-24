@@ -47,7 +47,20 @@ def family_me_ui(request: Request, lang: str = ""):
     if uid is None:
         raise HTTPException(404, "not a family phone")
     s = _screen_get(uid)
-    return _ui.screen(_rights(uid), s.get("items") or [], lang, s.get("rooms"))
+    out = _ui.screen(_rights(uid), s.get("items") or [], lang, s.get("rooms"))
+    if pages := _app_pages(request, lang):
+        out["pages"] = pages
+    return out
+
+
+def _app_pages(request, lang: str) -> list:
+    """The plug-in pages this phone may open in the app (core.app_pages), named in the app's language; none when
+    Settings -> Family -> App has them off."""
+    if _settings.get("app_pages", True) is False:
+        return []
+    lang = lang if re.fullmatch(r"[a-z]{2}", lang or "") else core.house_lang()
+    lang = "he" if lang == "iw" else lang                       # Android's old name of Hebrew
+    return [{**p, "label": _ui.tr(p["label"], lang)} for p in core.app_pages(request)]
 
 
 @core.app.get("/api/family/me/app")
@@ -131,12 +144,14 @@ class FamilySettings(core.Body):
     widget_push: Optional[bool] = None
     pretty_names: Optional[bool] = None         # the page shows a person's name capitalised, not the stored id
     call_answer: Optional[bool] = None          # after a call the page says calling / answered / no answer
+    app_pages: Optional[bool] = None            # the app's menu lists the plug-in pages the phone may open
     server_url: Optional[str] = Field(default=None, max_length=200)      # "" = this house's own address on its network
 
 
 def _settings_view() -> dict:
     return {"widget_push": bool(_settings.get("widget_push")), "pretty_names": _settings.get("pretty_names", True) is not False,
-            "call_answer": _settings.get("call_answer", True) is not False, "cloud": CLOUD, "server_url": _settings.get("server_url") or "",
+            "call_answer": _settings.get("call_answer", True) is not False,
+            "app_pages": _settings.get("app_pages", True) is not False, "cloud": CLOUD, "server_url": _settings.get("server_url") or "",
             "server_url_default": default_server_url(), "server_url_warning": _server_url_warning()}
 
 
@@ -166,6 +181,8 @@ def family_settings_put(body: FamilySettings, request: Request):
         _settings["pretty_names"] = body.pretty_names
     if body.call_answer is not None:
         _settings["call_answer"] = body.call_answer
+    if body.app_pages is not None:
+        _settings["app_pages"] = body.app_pages
     core.save_settings()
     return _settings_view()
 

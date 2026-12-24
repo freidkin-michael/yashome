@@ -247,6 +247,7 @@ const stHere = p => stOk(p.needs) && (!(p.tabs || []).length || p.tabs.some(t =>
 const ST = {page: '', tab: '', dirty: false, index: null, back: ''};
 const stPhone = () => matchMedia('(max-width:700px)').matches;
 function openSettings(page, tab){                         // the gear, a help line and every "Settings -> X" go here
+  if(APP_PAGE) return;                                    // a page of the app has no Settings
   const h = '#settings' + (page ? '/' + page + (tab ? '/' + tab : '') : '');
   if(location.hash === h) stRoute(); else location.hash = h;
 }
@@ -255,6 +256,7 @@ function stLeave(){                                       // unsaved text asks f
   ST.dirty = false; return true;
 }
 function stRoute(){
+  if(APP_PAGE) return;
   const m = location.hash.match(/^#settings(?:\/([^/]+))?(?:\/([^/]+))?$/);
   if(!m){                                                 // Back out of Settings asks too; a No puts the page back
     if(ST.page && ST.dirty && !stLeave()){ history.pushState(null, '', ST.back); return; }
@@ -580,7 +582,7 @@ function stGuests(sec){
 // a browser asks at /guest: every screen with the house token hears it on the live link (_meta.guest)
 const _guestSeen = new Set();
 function guestNotice(list){
-  if(!Array.isArray(list) || TOKEN.startsWith('yg_')) return;
+  if(APP_PAGE || !Array.isArray(list) || TOKEN.startsWith('yg_')) return;
   for(const g of list){
     if(_guestSeen.has(g.id)) continue;
     _guestSeen.add(g.id);

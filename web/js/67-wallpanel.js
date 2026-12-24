@@ -1,6 +1,6 @@
 // Wall panel mode: this screen shows only the scenes (and All lights off per room) as big buttons;
 // no tabs, no Settings gear, no help. A switch in Settings -> This screen, kept on this screen only.
-const wallOn = () => localStorage.getItem('screen.wall') === '1';
+const wallOn = () => !APP_PAGE && localStorage.getItem('screen.wall') === '1';
 function applyWallMode(){
   document.body.classList.toggle('wallpanel', wallOn());
 }

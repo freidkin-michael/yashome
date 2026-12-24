@@ -11,12 +11,16 @@ function schedulePack(){
 // UI frozen on "online" otherwise.
 let _wsDelay = 1000, _wsLast = 0, _wsWatch = 0, _wsRefused = 0;   // _wsRefused: closes before open in a row
 function connectWS(){
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const ws = new WebSocket(withToken(`${proto}://${location.host}/ws`));
+  if(APP_PAGE && appState() === 'refused') return;          // the key is dead: no more tries
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws', url = `${proto}://${location.host}/ws`;
+  // a page of the app: the key as a subprotocol, never in the address (core/http_auth.py _ws_key_scope)
+  const ws = APP_PAGE ? new WebSocket(url, ['yash', 'yash.key.' + btoa(TOKEN).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')])
+    : new WebSocket(withToken(url));
   let opened = false;
   const retry = ()=>{
     clearInterval(_wsWatch);
     $('#conn').textContent=i18n('No connection, reconnecting'); $('#conn').title = i18n('What you see may be old until the link comes back.'); $('#conn').classList.remove('live');
+    if(APP_PAGE && appState() === 'refused') return;
     // Refused before it ever opened: ask the API why. A 401 brings up the token prompt. If the
     // API answers, a restart would explain one or two misses; three in a row with a healthy API
     // mean the socket itself is refused -- an Origin the backend does not accept.

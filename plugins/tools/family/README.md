@@ -134,6 +134,16 @@ Under "The app on this phone" the dashboard sets room finding by beacons, the de
 link as `{cmd: "prefs", ...}` / `{cmd: "log"}`, else waits for its next pull (the phone is tickled); `GET /api/family/me`
 carries `prefs` (with `log_wanted` until a log arrives), so a phone that was away takes them at its next start.
 
+## Pages of other plug-ins in the app
+
+A plug-in may offer its dashboard tab to the app (docs/plugins.md, "A page in the app"). From version 0.52.0 the app's menu lists
+the pages this phone may see, above Settings, each with its icon and its name in the app's language; one opens as a page of its own
+with the phone's key, and Back returns to the app. The list comes with the screen: `GET /api/family/me/ui` has `pages:
+[{id, label, icon}]` when there is at least one; an older app ignores it. What a page may do is decided by the house at every
+request, by the phone's rights. Settings -> House -> Family -> App -> "Plug-in pages in the app" (`app_pages` of
+`GET/PUT /api/family/settings`, on by default) hides the entries on every phone; it changes no rights. A house whose address has a
+path (`https://name/house`) has no pages in the app.
+
 ## Widgets on the phone
 
 The Yash! app has one home-screen widget, Channel (1x1): a switch, a lock, a dimmer (top third

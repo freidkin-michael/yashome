@@ -38,7 +38,7 @@ import app as core
 
 from . import _ui
 
-PLUGIN = {"name": "Family phones", "version": "2.3.0", "icon": "people",
+PLUGIN = {"name": "Family phones", "version": "2.4.0", "icon": "people",
           "title": "Family phones",
           "description": ("The Yash! app on the family's phones: their devices, who is home, ringing a "
                           "phone, the door while away."),

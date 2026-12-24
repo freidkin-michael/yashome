@@ -22,7 +22,7 @@ async function renderPage(box){
 }
 
 let phonesNow = [];
-let opts = {pretty_names: true, call_answer: true};      // Settings -> Family -> App: how the page names people and answers a call
+let opts = {pretty_names: true, call_answer: true, app_pages: true};      // Settings -> Family -> App: how the page names people and answers a call
 
 // a person as shown: the stored name (or the id) with a capital and spaces; off in the settings: as stored
 function whoName(name, pretty, show){
@@ -298,6 +298,8 @@ function renderApp(box){
       <span class="rval"><input type="checkbox" id="fam-pretty"></span></div>
     <div class="row"><span class="rlabel">${esc(i18n('Say what came of a call'))}<br><span class="bindcaption">${esc(i18n('After Ring the page says calling, reached the phone or no sign yet.'))}</span></span>
       <span class="rval"><input type="checkbox" id="fam-answer"></span></div>
+    <div class="row"><span class="rlabel">${esc(i18n('Plug-in pages in the app'))}<br><span class="bindcaption">${esc(i18n('The app menu lists the pages of plug-ins that the phone may see. Off hides the entries only: the rights of a phone stay as they are.'))}</span></span>
+      <span class="rval"><input type="checkbox" id="fam-pages"></span></div>
     <pre class="bindcaption" id="fam-app-log" style="white-space:pre-wrap"></pre>
     <div class="bindcaption" id="fam-srv-now"></div>
     <details id="fam-srv-adv"><summary>${esc(i18n('Advanced'))}</summary>
@@ -320,7 +322,7 @@ function renderApp(box){
   };
   Home.api('/api/family/settings').then(st => {
     show(st);
-    for(const [id, key] of [['fam-pretty', 'pretty_names'], ['fam-answer', 'call_answer']]){
+    for(const [id, key] of [['fam-pretty', 'pretty_names'], ['fam-answer', 'call_answer'], ['fam-pages', 'app_pages']]){
       const cb = document.getElementById(id);
       cb.checked = st[key] !== false;
       cb.onchange = async () => {
@@ -586,6 +588,7 @@ HomePlugins.register({
     {id: 'family.srv', screen: 'settings:family/app', sel: '#fam-srv', at: 'label', title: 'Address for the phones', text: 'Empty: this house on its own network. A name over https (behind a proxy) lets the phones reach it away from home too.'},
     {id: 'family.pretty', screen: 'settings:family/app', sel: '#fam-pretty', at: 'label', title: 'Names with a capital', text: 'The page shows a person as Kid, not kid; off: as stored.'},
     {id: 'family.answer', screen: 'settings:family/app', sel: '#fam-answer', at: 'label', title: 'Say what came of a call', text: 'After Ring the page says calling, reached the phone or no sign yet.'},
+    {id: 'family.pages', screen: 'settings:family/app', sel: '#fam-pages', at: 'label', title: 'Plug-in pages in the app', text: 'The app menu lists the pages of plug-ins that the phone may see. Off hides the entries only: the rights of a phone stay as they are.'},
     {id: 'family.srvsave', screen: 'settings:family/app', sel: '#fam-srv-save', title: 'Save', text: 'The next pairing QR holds the new address; phones paired before keep theirs until a New QR.'},
     {id: 'family.rename', screen: 'family-phone', screenName: 'Family phone', sel: '[data-rename]', title: 'Rename', text: 'Changes the name people see; the phone stays connected.'},
     {id: 'family.rights', screen: 'family-phone', screenName: 'Family phone', sel: '[data-rights]', title: 'Rights', text: 'What this phone sees and may switch.'},

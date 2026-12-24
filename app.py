@@ -11,6 +11,7 @@ Run:
     uvicorn app:app --host 0.0.0.0 --port 8765
 """
 import asyncio
+import base64
 import contextlib
 import copy
 import hashlib

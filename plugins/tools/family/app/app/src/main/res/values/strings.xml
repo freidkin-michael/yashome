@@ -198,6 +198,10 @@
     <string name="tile_off">Off</string>
     <string name="tile_offline">Not answering</string>
     <string name="close">Close</string>
+    <string name="page_unreached">The house cannot be reached. Away from home, turn on the VPN, then try again.</string>
+    <string name="page_not_yours">This phone may not see this page</string>
+    <string name="page_no_view">This phone cannot show pages now: Android System WebView is missing, off or being updated</string>
+    <string name="page_refused">This page cannot open that here</string>
     <string name="settings_from_dashboard">Room finding, the debug log and the language are set in the dashboard: Settings, Family, this phone.</string>
     <plurals name="n_devices">
         <item quantity="one">%d device</item>

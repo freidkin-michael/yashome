@@ -1,6 +1,6 @@
 // PWA: register service worker + custom "Install" button (Chrome auto-prompt
 // isn't guaranteed; the button fires the captured beforeinstallprompt).
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
+if (!APP_PAGE && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
 (function(){
   let prompt = null;
   const btn = document.getElementById('install-btn');
@@ -14,10 +14,11 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 
 Object.assign(window, {Home, HomePlugins, closeModal, logout, openHelp, openRoomSensors, openSettings, setLang, viewToggleLock});
 let _initDone = false;
-init().catch(e=>{
+appStart(() => init().catch(e=>{
   if(e.message === '401') return;                    // the sign-in card is on screen
+  if(APP_PAGE){ console.warn('init', e); appLost(true, true); return; }
   $('#app').innerHTML = `<div class="skeleton">${i18n('Error:')} ${escapeHtml(e.message)}</div>`;
-});
+}));
 
 // --- auto-refresh structural data on resume -------------------------------
 // Devices / favorites load once in init(); live values come

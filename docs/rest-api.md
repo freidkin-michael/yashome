@@ -1,7 +1,9 @@
 # REST API
 
 Everything under `/api` needs `Authorization: Bearer <DASHBOARD_TOKEN>` (or the header
-`X-Token`); `/ws` takes it as `?token=` because a browser cannot set headers on a WebSocket.
+`X-Token`); `/ws` takes it as `?token=` because a browser cannot set headers on a WebSocket. A page that must not have
+a key in an address offers two subprotocols instead, `yash` and `yash.key.<the key in base64url, no padding>`: the house answers
+`yash` and reads the key as a Bearer header (one that is sent too wins). For a WebSocket only; over HTTP it counts for nothing.
 The page itself accepts `/?token=<token>&tab=<tab>` once to sign a device in (see security.md).
 Any method but GET, HEAD and OPTIONS with an `Origin` other than the dashboard's host gets 403 (the
 host is `Host` or `X-Forwarded-Host`; `DASHBOARD_ORIGINS` adds names a proxy uses). The page, its script,
@@ -258,3 +260,6 @@ switch's auto-off, the owner's notices, a channel's longest on (0: none) (house 
 `GET /api/family/me/problems[?key=<notice key>]` is the house's problems for an administrator's phone (its own token; any other
 caller 403): `{count, problems: [{key, notice, check, level, resolved, since, until, title, name, text, hint, device, room}], focus}`,
 the watchdog's open issues and those solved in the last day, in the house's language; the family README describes it.
+`GET /api/family/me/ui?lang=<xx>` is a phone's own screen (its own token); it has `pages: [{id, label, icon}]`, the plug-in pages
+this phone may open in the app, only when there is at least one. `GET|PUT /api/family/settings` `{app_pages}` (default true; PUT
+with the house token) lists them or not; docs/plugins.md, "A page in the app", says how a plug-in offers one.

@@ -1,7 +1,7 @@
 # Security model
 
 - **One bearer token.** `DASHBOARD_TOKEN` gates `/api` and `/ws`, sent as a header
-  (`Authorization: Bearer`); only the WebSocket takes it as `?token=`. A link of the form
+  (`Authorization: Bearer`); only the WebSocket takes it as `?token=`, or as a subprotocol (docs/rest-api.md). A link of the form
   `http://<host>:8765/?token=<token>&tab=<tab>` signs a device in once: the page stores the token,
   removes it from the address bar at once, and the backend masks `token=` in its logs. Treat such
   a link like the token itself. Without a configured
@@ -114,6 +114,20 @@ It **cannot** (these need the house token, the dashboard's):
 - backups, the update helper, the sign-in codes for new devices, the health report, the ESP MQTT block.
 
 A plug-in that adds a route a phone should use marks it: `@core.use_route` above `@core.app.post(...)`.
+
+## A plug-in's page in the app
+
+The Yash! app opens a plug-in's tab of the dashboard (docs/plugins.md, "A page in the app") in a WebView with the phone's own
+key. The page can do what that key can do and no more: the house judges every request, and the list of pages is only a menu.
+
+- The key is given to the loaded page and stays in its memory: not in an address, a cookie, the page's storage or a log. The live
+  link carries it as a WebSocket subprotocol, which the house does not echo.
+- The WebView loads the house's own origin only and follows no redirect of the page and its files. It has no file access, no mixed
+  content, no debugging and no JavaScript interface of the app; an invalid certificate is refused. An https link of another
+  site that is tapped opens in the phone's browser, without the key.
+- The WebView's storage, cookies and cache are cleared when the page closes, before one opens, when the house refuses the key and
+  when the phone is paired anew; after a crash at the next start of the app.
+- `/?app=<id>` opened in a browser uses no stored key and offers no sign-in: it shows a sentence.
 
 ## Restricted mode (the public demo)
 

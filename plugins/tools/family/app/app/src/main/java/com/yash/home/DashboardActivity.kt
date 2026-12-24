@@ -40,6 +40,7 @@ private const val KEEP_COLOUR = "keep-colour"
 class DashboardActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_DEVICE = "device"              // a device's whole card opens once the screen is in (from a problem)
+        private const val PAGE_ITEM = 100              // the menu ids of the plug-in pages: this and up
     }
 
     private val io = Executors.newSingleThreadExecutor()
@@ -65,6 +66,7 @@ class DashboardActivity : AppCompatActivity() {
     private var query = ""
     private var admin = false                                     // the house says so (/api/family/me): the problems icon
     private var problemCount = 0
+    private var pages: List<PageActivity.Page> = emptyList()      // plug-in pages the house lists for this phone: entries of the menu
     private var wantDevice: String? = null                        // EXTRA_DEVICE not opened yet
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,6 +107,8 @@ class DashboardActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        PageStore.sweep(this)
+        if (!HomeApi.configured(this)) setPages(emptyList())
         if (HomeApi.configured(this)) PullWorker.enqueue(this, false, all = true)         // opening the screen refreshes the widgets too
         started = true
         val paired = Cloud.uid() != null
@@ -132,9 +136,23 @@ class DashboardActivity : AppCompatActivity() {
         menu.add(0, 5, 0, R.string.ask_title).setIcon(android.R.drawable.ic_btn_speak_now).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 4, 0, R.string.mouse_title).setIcon(R.drawable.ic_mouse).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 6, 0, R.string.media_title).setIcon(R.drawable.tm_playpause).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)   // beside Touchmouse, never in the menu
+        if (pages.isNotEmpty()) showMenuIcons(menu)
+        pages.forEachIndexed { i, p ->
+            menu.add(0, PAGE_ITEM + i, 1, p.label).icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(this, PageActivity.icon(p.icon))
+                ?.mutate()?.apply { setTint(getColor(R.color.brand_text)) }
+        }
         menu.add(0, 2, 1, R.string.settings)
         return true
     }
+
+    /** The overflow menu hides icons unless told otherwise. */
+    @android.annotation.SuppressLint("RestrictedApi")
+    private fun showMenuIcons(menu: Menu) { (menu as? androidx.appcompat.view.menu.MenuBuilder)?.setOptionalIconsVisible(true) }
+
+    private fun setPages(p: List<PageActivity.Page>) { if (p != pages) { pages = p; invalidateOptionsMenu() } }
+
+    private fun openPage(p: PageActivity.Page) = startActivity(Intent(this, PageActivity::class.java)
+        .putExtra(PageActivity.EXTRA_ID, p.id).putExtra(PageActivity.EXTRA_LABEL, p.label))
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
         2 -> { startActivity(Intent(this, SetupActivity::class.java)); true }
@@ -142,7 +160,7 @@ class DashboardActivity : AppCompatActivity() {
         6 -> { startActivity(Intent(this, MediaActivity::class.java)); true }
         5 -> { startActivity(Intent(this, AskActivity::class.java)); true }
         7 -> { startActivity(Intent(this, ProblemsActivity::class.java)); true }
-        else -> super.onOptionsItemSelected(item)
+        else -> pages.getOrNull(item.itemId - PAGE_ITEM)?.let { openPage(it); true } ?: super.onOptionsItemSelected(item)
     }
 
     @Deprecated("the back key closes an open room first")
@@ -160,16 +178,21 @@ class DashboardActivity : AppCompatActivity() {
                 PhonePrefs.fromMe(this, me)                                  // the app's settings from the dashboard; a log it asked for
                 val isAdmin = me?.optBoolean("admin") == true
                 val count = try { if (isAdmin) HomeApi.problems(this, "").optInt("count") else 0 } catch (_: Exception) { 0 }
+                val listed = PageActivity.list(this, scr)
                 main.post {
                     screen = scr
                     render()
+                    setPages(listed)
                     if (isAdmin != admin || count != problemCount) { admin = isAdmin; problemCount = count; invalidateOptionsMenu() }
                     wantDevice?.let { openDevice(it) }
                     connectLive()
                     askBeacons()
                 }
             } catch (e: Exception) {
-                main.post { setStatus(errorText(e)); retryLater { load() } }
+                main.post {
+                    if (e is HomeApi.ApiError && e.code == 401) setPages(emptyList())
+                    setStatus(errorText(e)); retryLater { load() }
+                }
             }
         }
     }
@@ -476,7 +499,8 @@ class DashboardActivity : AppCompatActivity() {
             try {
                 HomeApi.putScreen(this, JSONArray(items))
                 val scr = HomeApi.ui(this, lang())
-                main.post { screen = scr; render() }
+                val listed = PageActivity.list(this, scr)
+                main.post { screen = scr; render(); setPages(listed) }
             } catch (e: Exception) {
                 main.post { android.widget.Toast.makeText(this, HomeApi.why(e), android.widget.Toast.LENGTH_LONG).show() }
             }

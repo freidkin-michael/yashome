@@ -1,5 +1,6 @@
 """panels: a tablet gets a key of its own once, after a human bound it, and the key opens only a panel's
 needs; layouts are checked (topics, hardware, widgets) and merged; rename, delete and device renames."""
+import base64
 import json
 import os
 import pathlib
@@ -177,6 +178,17 @@ def test_the_key_opens_only_its_panel_and_the_devices_on_it():
     assert c.get("/api/devices", headers=_key("ypk_not-a-key")).status_code == 401
     c.delete("/api/panels/bind/tab1", headers=HOUSE)
     assert me._ws_trim(_Ws(key), {on: 1, off: 2}) == {}
+
+
+def test_a_panels_key_in_the_websocket_subprotocol_opens_the_live_link_only():
+    c = TestClient(core.app)
+    key = _paired(c)
+    on = sorted(core.DEVICES)[0]
+    me._layouts["hall"]["widgets"] = [_w(cmd_topic=f"home/cmd/{on}/state", state_topic=f"home/state/{on}/state")]
+    item = "yash.key." + base64.urlsafe_b64encode(key.encode()).decode().rstrip("=")
+    assert c.get("/api/devices", headers={"Sec-WebSocket-Protocol": "yash, " + item}).status_code == 401
+    with c.websocket_connect("/ws", subprotocols=["yash", item]) as ws:
+        assert ws.accepted_subprotocol == "yash" and set(json.loads(ws.receive_text())) == {on}
 
 
 def test_only_register_and_its_poll_are_open():

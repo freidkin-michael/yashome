@@ -183,6 +183,7 @@ function helpUnder(x, y, marks){                     // the innermost marked ele
 // the header's "?": a tap (or Enter) opens the sheet; dragged, it turns green over a control that has an entry and,
 // let go there, shows that entry. A finger would hide the control: on touch the "?" rides 56 px above it.
 function helpDrag(){
+  if(APP_PAGE) return;                               // no header there, so no "?" and no first-visit tip
   const btn = document.getElementById('helpbtn');
   btn.setAttribute('aria-haspopup', 'dialog');
   btn.addEventListener('pointerdown', ev => {
@@ -230,6 +231,7 @@ function helpPopTop(r, h, vh, navBottom){
 }
 function helpPopClose(){ document.querySelectorAll('.hq-pop').forEach(p => p.remove()); }
 function helpPop(btn, e){
+  if(APP_PAGE) return;
   const was = document.querySelector('.hq-pop');
   helpPopClose();
   if(was && was.dataset.hq === e.id) return;
@@ -266,6 +268,7 @@ function helpScreenName(s, named){
   return named ? i18n(named) : s;                     // a plug-in's window: the screenName of its entries
 }
 function openHelp(focusId){
+  if(APP_PAGE) return;
   helpPopClose();
   let sh = document.getElementById('hqsheet');
   if(sh) sh.remove();

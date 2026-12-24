@@ -177,6 +177,27 @@ class Isolation(unittest.TestCase):
             self.assertEqual(self.load(**{name: code}), [], name)
             self.assertIn(name, app._PLUGIN_ERRORS)
 
+    def test_an_app_page_is_checked_field_by_field_and_a_failed_plugin_takes_its_pages_back(self):
+        good = {"id": "'fish'", "label": "'Fish'", "icon": "'heart'", "route": "'/api/fish'", "allow": "lambda request: True"}
+        code = lambda f: ("import app as core\ncore.APP_PAGES.append({" + ", ".join(f"'{k}': {v}" for k, v in f.items()) + "})\n")   # noqa: E731
+        before = list(app.APP_PAGES)
+        bad = [{k: v for k, v in good.items() if k != gone} for gone in good] + [{**good, "more": "1"}]
+        bad += [{**good, k: v} for k, vs in {
+            "id": ("''", "'Fish'", "'p:fish'", "'1f'", "'f' * 33", "'fish\\n'", "7"),
+            "label": ("''", "' '", "'x' * 61", "'a\\nb'", "7"),
+            "icon": ("''", "'a-b'", "'../x'", "7"),
+            "route": ("'/fish'", "'/api/'", "'/api/f?a=1'", "'/api/' + 'x' * 200", "7"),
+            "allow": ("True", "None", "__import__('asyncio').sleep")}.items() for v in vs]
+        for i, f in enumerate(bad):
+            self.assertEqual(self.load(**{f"pg{i}": code(f)}), [], f)
+            self.assertIn("APP_PAGES", app._PLUGIN_ERRORS[f"pg{i}"], f)
+            self.assertEqual(app.APP_PAGES, before, f)
+        self.assertEqual(self.load(pgboom=code(good) + "raise RuntimeError('boom')\n"), [])
+        self.assertEqual(app.APP_PAGES, before)
+        self.addCleanup(app.APP_PAGES.__setitem__, slice(None), before)
+        self.assertEqual(self.load(pgok=code(good)), ["pgok"])
+        self.assertEqual([p["id"] for p in app.APP_PAGES[len(before):]], ["fish"])
+
     def test_open_route_only_for_own_routes(self):
         code = ("import app as core\n\n\n@core.open_route\n@core.app.post('/api/pairtest/register')\n"
                 "def reg():\n    return {'ok': True}\n")

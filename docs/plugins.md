@@ -127,6 +127,7 @@ PLUGIN = {"name": "Hello", "version": "1.0.0", "icon": "puzzle",  # icon: a name
 | `core.plugin_ui_v(dir) -> int \| None` | the build of a plug-in's script: the newest mtime of its `ui.js`, or of its `ui/` parts and that folder; the map compares it with the build a page loaded |
 | `core.is_house_token(headers) -> bool` | the request carries the house token itself, not a token a plug-in issued (a phone, a panel): guard what only the dashboard may do |
 | `core.is_admin_request(request) -> bool`, `core.ADMIN_CHECKS.append(fn(request) -> bool)` | an administrator of the house calls: the house token, or a key an `ADMIN_CHECKS` fn returns True for (the family plug-in: a phone marked Administrator); never a guest `yg_` key, a failing fn counts as no. Guards what lets people in (the guest answers) |
+| `core.APP_PAGES.append({id, label, icon, route, allow})`, `core.app_pages(request) -> [{id, label, icon}]` | a dashboard tab of yours that the family's Yash! app may open, and those of them the caller may see: "A page in the app" below |
 | `core.RESTRICTED`, `core.RESTRICTED_ALLOW[(method, path)] = "view" \| "control"`, `core.RESTRICTED_ROLE.append(fn(token, method, path) -> "view" \| "control" \| None)`, `core.RESTRICTED_LANGS.append("ru")` (what it speaks besides English; none: English only), `core.restricted_role(headers, query, method, path)`, `core.RESTRICTED_CHECKS.append(fn(method, path, params, body) -> why \| None)`, `core.RESTRICTED_REFUSED`, `core.RESTRICTED_BODY_MAX`, `core.RESTRICTED_WS_MAX` | restricted mode (`YASHOME_RESTRICTED=1`, `YASHOME_DEMO=1` is read too; the public demo plug-in turns it on and fills the table): a route runs only when `RESTRICTED_ALLOW` names its method and route path (`WS` for a WebSocket); "control" ones only for the guest in control; every other route answers 403 `RESTRICTED_REFUSED`, so a new route is refused until it is listed. A body over `RESTRICTED_BODY_MAX` is 413 before it is parsed; a `RESTRICTED_CHECKS` answer is 400 (an exception refuses too); `GET /api/plugins` names no paths and no errors. `RESTRICTED_ROLE` tells whose demo session a token is; in demo mode `is_house_token` is true for the guest in control, and for a watcher only on a route listed "view"; a session holds at most `RESTRICTED_WS_MAX` WebSockets; the house has English only. In the page `window.RESTRICTED` is true and the map is read-only; a plug-in lets one session edit it with `window.RESTRICTED_EDIT = () => true` while it may, firing `restricted-role` on `window` when that changes |
 | `core.ON_EVENT.append(fn(event))` | called inline with every event of the house: `{kind: state | command | rule | offline | online | ..., device, code, old, new, source, ts}`; keep it fast, it must not raise (the history plug-in uses it) |
 | `core.GUEST_NOTIFY.append(fn(req))` | called inline when a browser asks to come in (`/guest`): `{id, code, ua}`, no secret; keep it fast (hand sending to a thread), it must not raise (the family plug-in tells the administrators' phones) |
@@ -430,5 +431,43 @@ header for a `fetch` of your own - an image as a blob, SDP; the core never takes
 `img-src` allows `blob:`), and `i18n(text)` /
 `i18nPlural(key, n)`. Every call into a plug-in is guarded (a thrown error or a rejected promise
 is logged in the console); the dashboard keeps working.
+
+## A page in the app
+
+The family plug-in's Yash! app has screens of its own and none for a plug-in. A plug-in offers one of its dashboard tabs to
+it with one entry (optional: without it nothing changes):
+
+```python
+if hasattr(core, 'APP_PAGES'):      # an older house has no such list: the plug-in still loads there
+    core.APP_PAGES.append({'id': 'hello', 'label': 'Hello', 'icon': 'puzzle',
+                           'route': '/api/hello', 'allow': core.is_admin_request})
+```
+
+| field (all five) | what |
+|---|---|
+| `id` | the id of the tab in your `ui.js`, without `p:`; a-z, 0-9, `_`, `-`, at most 32 characters, a letter first |
+| `label` | its name in the app's menu, English, 1-60 characters; your `i18n.json` translates it |
+| `icon` | `check`, `archive`, `chart`, `map`, `home`, `people`, `heart`, `shield`, `chat` or `puzzle`; any other name is drawn as `puzzle` |
+| `route` | the GET the tab reads first, the path as it is asked (`/api/...`, no `?`) |
+| `allow` | a plain function `fn(request) -> bool`, not async: the same check the route's handler makes. Everyone the gate lets through: `lambda request: True` |
+
+A wrong entry refuses the plug-in like any other hook. The house lists a page to a phone only when the route exists, the
+phone's key passes the gate for it and `allow(request)` is exactly `True` (an exception means no); any other phone hears neither
+the name nor that it exists. The list is only a menu: every request of the page is judged again, so keep the check in the
+handler too. The switch Settings -> House -> Family -> App -> Plug-in pages in the app hides the menu entries for all phones.
+
+The app opens `/?app=<id>`: the dashboard with that one tab and nothing else - no other tab, no Settings, no help, no sign-in.
+The phone's key is handed to the loaded page and stays in its memory. For the tab this means:
+
+- use the colour variables (`--bg`, `--card`, `--card2`, `--line`, `--txt`, `--dim`, `--accent` ...): the page is light when the phone is;
+- ask the house with `Home.api`, or `fetch` with `Home.authHeaders()`; a picture as a blob. Do not read the key from localStorage;
+- `Home.openTab` stays on this page, `Home.openModal` works and the phone's Back closes the window first;
+- downloads, file pickers and other pages of the house do not open there; an https link of another site opens in the phone's browser;
+- `visible()` returns false only after the route answered 401 or 403. A probe that failed for another reason keeps the tab, and the tab
+  shows its own "no connection" text: else the page tells the person that the phone may not see it;
+- the page opens `/ws` with the subprotocol `yash` and the key as a second one (docs/rest-api.md). A WebSocket route of your own that
+  is opened this way gets the key as a Bearer header and has to accept with the subprotocol `yash`, or the browser closes the socket.
+
+## More helpers
 
 `core.retained_topics(filters, listen=2.5)` returns the topics under the filters (wildcards allowed) that hold a retained value; to clear leftovers publish an empty retained message to each.

@@ -1,6 +1,7 @@
 """Guest access (core/guest.py): a browser asks, a signed-in screen allows it, the browser gets a short key
 that never reaches a lock and never sets the house up."""
 import atexit
+import base64
 import json
 import os
 import shutil
@@ -228,6 +229,19 @@ class Guest(unittest.TestCase):
         tok = self.key("view")
         with self.c.websocket_connect("/ws?token=" + tok) as ws:
             self.assertNotIn("_meta", json.loads(ws.receive_text()))
+
+    def test_a_guest_key_in_the_websocket_subprotocol_is_a_guest_and_no_key_for_http(self):
+        self.ask()                                               # a browser waits: a house screen hears of it, a guest does not
+        item = lambda key: "yash.key." + base64.urlsafe_b64encode(key.encode()).decode().rstrip("=")   # noqa: E731
+        with self.c.websocket_connect("/ws", subprotocols=["yash", item(HOUSE)]) as ws:
+            self.assertEqual(ws.accepted_subprotocol, "yash")
+            self.assertIn("guest", json.loads(ws.receive_text())["_meta"])
+        tok = self.key("view")
+        with self.c.websocket_connect("/ws", subprotocols=["yash", item(tok)]) as ws:
+            self.assertNotIn("_meta", json.loads(ws.receive_text()))
+        for key in (HOUSE, tok):
+            r = self.c.get("/api/devices", headers={"Sec-WebSocket-Protocol": "yash, " + item(key)})
+            self.assertEqual(r.status_code, 401)
 
     def test_the_notify_hooks_hear_a_request_without_its_secret_and_a_failing_one_stops_nothing(self):
         heard = []

@@ -19,7 +19,7 @@ function rememberTab(id){ localStorage.setItem('home.tab', id); sessionStorage.s
 // View only: a UI mode kept on this screen (not access control). While it holds, Order, Remove cards,
 // Add device and the set-up tabs are hidden; the lock button in the header opens them until the page reloads.
 const VIEW_HIDE_TABS = ['p:panels', 'p:ir', 'auto', 'button'];
-const viewOnlyOn = () => localStorage.getItem('view.only') === '1';
+const viewOnlyOn = () => !APP_PAGE && localStorage.getItem('view.only') === '1';
 let viewUnlocked = false;
 const viewLocked = () => viewOnlyOn() && !viewUnlocked;
 const viewTabShown = id => !(viewLocked() && VIEW_HIDE_TABS.includes(id));
@@ -141,6 +141,7 @@ function kindsSelectHtml(tabs, count, cur){
     + '</select>';
 }
 function renderTabs(){
+  if(APP_PAGE){ appTabs(); return; }
   const bar = document.getElementById('tabs'), kinds = document.getElementById('kinds');
   const pbadge = t => { const v = t.plugin.badge ? HomePlugins.safe(t.plugin.badge) : '';
     return (typeof v === 'number' || typeof v === 'string') ? escapeHtml(String(v)) : ''; };
@@ -218,6 +219,7 @@ function renderSearch(app){
 }
 function renderPage(){
   const app=$('#app'); app.innerHTML='';
+  if(APP_PAGE && !appDraw(app)) return;
   if(wallOn()){ renderWall(app); return; }
   if(activeTab === 'search'){ renderSearch(app); return; }
   if(activeTab.startsWith('room:')){ renderRoom(app, activeTab.slice(5)); return; }

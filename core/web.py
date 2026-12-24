@@ -50,7 +50,8 @@ async def ws(websocket: WebSocket):
     if not _same_origin(websocket.headers) or not _token_ok(websocket.headers, websocket.query_params, "WS", websocket.url.path):
         await websocket.close(code=4401)
         return
-    await websocket.accept()
+    # a page of the app offers the subprotocol yash beside its key (_ws_key_scope): a browser wants it answered
+    await websocket.accept(subprotocol="yash" if "yash" in (websocket.scope.get("subprotocols") or []) else None)
     last, sent_at = None, 0.0
     try:
         while True:

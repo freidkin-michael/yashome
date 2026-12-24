@@ -531,7 +531,7 @@ class WallPanel(unittest.TestCase):
             r"^const lightPower = .*?;$", r"^const isLightDev = .*?;$", r"^function roomHasLights\(.*?^}",
             r"^async function roomLightsOff\(.*?^}", r"^const wallOn = .*?;$", r"^function applyWallMode\(.*?^}",
             r"^function setWallMode\(.*?^}", r"^function wallButtons\(.*?^}", r"^function renderWall\(.*?^}"))
-        js = SCENE_STUBS + "var ROOMS = [];\n" + funcs.replace("let ROOMS", "ROOMS") + "\n" + WALL_SCENARIOS.replace("let ROOMS = ", "ROOMS = ")
+        js = SCENE_STUBS + "const APP_PAGE = '';\nvar ROOMS = [];\n" + funcs.replace("let ROOMS", "ROOMS") + "\n" + WALL_SCENARIOS.replace("let ROOMS = ", "ROOMS = ")
         r = subprocess.run([node, "-"], input=js, capture_output=True, text=True, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
         o = json.loads(r.stdout.strip().splitlines()[-1])

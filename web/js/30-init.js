@@ -58,10 +58,11 @@ async function init(){
   }).observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['class']});
   // a tablet may boot before the backend: keep asking (the WebSocket starts only after this)
   for(let wait = 2000;; wait = Math.min(wait * 2, 30000)){
-    try{ DEVICES = localizeDevices(await api('/api/devices')); break; }
+    try{ DEVICES = localizeDevices(await api('/api/devices')); if(APP_PAGE) appLost(false); break; }
     catch(e){
       if(e.message === '401') throw e;   // the sign-in card is on screen
-      $('#app').innerHTML = `<div class="skeleton">${i18n('Error:')} ${escapeHtml(e.message)} \u2014 ${i18n('reconnecting\u2026')}</div>`;
+      if(APP_PAGE) appLost(true);
+      else $('#app').innerHTML = `<div class="skeleton">${i18n('Error:')} ${escapeHtml(e.message)} \u2014 ${i18n('reconnecting\u2026')}</div>`;
       await new Promise(res => setTimeout(res, wait));
     }
   }
@@ -77,6 +78,7 @@ async function init(){
   let wanted = activeTab;                          // a plug-in tab may only become visible after its reload
   if(!allTabs().some(t => t.id === activeTab) && !(activeTab.startsWith('room:') && roomById(activeTab.slice(5)))) activeTab = 'fav';
   HomePlugins.reload().then(() => {
+    if(APP_PAGE){ appReady(); return; }
     const shown = id => id.startsWith('room:') || allTabs().some(t => t.id === id);
     if(!shown(wanted) && shown('p:' + wanted) && localStorage.getItem('home.tab') === wanted){   // ?tab=<plug-in tab id>
       wanted = 'p:' + wanted; rememberTab(wanted);

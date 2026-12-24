@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- App 0.52.0 (family plug-in 2.4.0): the Yash! app opens a plug-in's tab of the dashboard. A plug-in declares it with one entry in
+  `core.APP_PAGES` (docs/plugins.md, "A page in the app"); the app's menu lists the pages this phone may see, and one opens as
+  a page of its own with the phone's key, without other tabs, Settings or a sign-in. `GET /api/family/me/ui` has an optional
+  `pages`; Settings -> House -> Family -> App -> Plug-in pages in the app (on by default) hides the entries. `/ws` also takes
+  the key as a WebSocket subprotocol, so that it is in no address. The app has to be built and updated once.
+
 - API: `POST /api/notice` `{key, title, text}` lets a script on the host (a backup, a job runner) put a notice on the
   administrators' phones. House token only. `sent: true` means handed over to a plug-in, not delivered to a phone;
   when nobody takes it (the family plug-in is off) the answer is 503 with `sent: false`.

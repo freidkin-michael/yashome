@@ -65,7 +65,7 @@ class UxPolish(unittest.TestCase):
         self.assertEqual((r["a"], r["none"], r["off"]), ("Salon", "", ""))
 
     def test_view_only_mode(self):
-        code = (re.search(r"const VIEW_HIDE_TABS = [^\n]*\n", PAGE).group(0)
+        code = ("const APP_PAGE = '';\n" + re.search(r"const VIEW_HIDE_TABS = [^\n]*\n", PAGE).group(0)
                 + re.search(r"const viewOnlyOn = [^\n]*\n", PAGE).group(0)
                 + "let viewUnlocked = false;\n"
                 + re.search(r"const viewLocked = [^\n]*\n", PAGE).group(0)

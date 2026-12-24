@@ -353,7 +353,7 @@ _HOOK_DICTS = ("TRANSPORTS", "ASYNC_CONTROL", "CONTROL_KINDS", "SETTINGS_SECTION
 _HOOK_LISTS = ("MQTT_SUBSCRIPTIONS", "MQTT_HANDLERS", "STARTUP_TASKS", "DEVICE_FIELDS", "ON_MQTT_CONNECT", "TOKEN_CHECKS", "KEY_REFUSALS", "MERGE_PLAN", "DEVICE_MERGED",
                "HEALTH_CHECKS", "MQTT_SHARED_READ", "ON_EVENT", "ON_REPORT", "VALUE_FILTERS",
                "RESYNC_HOOKS", "ON_RENAME", "NAME_OWNERS", "WS_FILTERS", "DEVICE_REMOVED", "DISCOVERY_IGNORE",
-               "WIRING_CHANGED", "WIRING_MIGRATORS", "ROOM_REFS", "DEVICE_PARTS", "MAP_THINGS", "MAP_LINKS", "VIRTUAL_PREFIXES", "ON_ROOM_MOVE", "RESTRICTED_ROLE", "RESTRICTED_LANGS", "RESTRICTED_CHECKS", "GUEST_NOTIFY", "OWNER_NOTICE", "ADMIN_CHECKS")
+               "WIRING_CHANGED", "WIRING_MIGRATORS", "ROOM_REFS", "DEVICE_PARTS", "MAP_THINGS", "MAP_LINKS", "VIRTUAL_PREFIXES", "ON_ROOM_MOVE", "RESTRICTED_ROLE", "RESTRICTED_LANGS", "RESTRICTED_CHECKS", "GUEST_NOTIFY", "OWNER_NOTICE", "ADMIN_CHECKS", "APP_PAGES")
 _NS_OWNER: dict = {}           # MQTT namespace -> the plug-in that claimed it
 _TRANSPORT_OWNER: dict = {}    # transport -> the plug-in that registered it (its devices are its own)
 # names the core owns: a plug-in may not take them over
@@ -415,6 +415,29 @@ def _core_topic(levels: list, name: str, devices=()) -> bool:
                                 or name in ("cmd", "state") or name in devices)
 
 
+_APP_PAGE_ID = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+_APP_PAGE_ICON = re.compile(r"[a-z][a-z0-9_]{0,31}")
+
+
+def _app_page_check(e) -> None:
+    """One APP_PAGES entry, all five fields required; else a ValueError that says which one."""
+    def bad(why):
+        raise ValueError(f"APP_PAGES: {why}")
+    if not isinstance(e, dict) or set(e) != {"id", "label", "icon", "route", "allow"}:
+        bad("a dict with exactly id, label, icon, route, allow")
+    if not isinstance(e["id"], str) or not _APP_PAGE_ID.fullmatch(e["id"]):
+        bad(f"id {e['id']!r}: the tab's id, a-z 0-9 _ -, at most 32 characters")
+    if not isinstance(e["label"], str) or not e["label"].strip() or len(e["label"]) > 60 or not e["label"].isprintable():
+        bad("label: 1-60 printable characters")
+    if not isinstance(e["icon"], str) or not _APP_PAGE_ICON.fullmatch(e["icon"]):
+        bad(f"icon {e['icon']!r}: the name of an icon, a-z 0-9 _")
+    r = e["route"]
+    if not isinstance(r, str) or not r.startswith("/api/") or not 6 <= len(r) <= 200 or "?" in r:
+        bad(f"route {r!r}: the path of a GET under /api/, without ?")
+    if not callable(e["allow"]) or inspect.iscoroutinefunction(e["allow"]):
+        bad("allow: a plain function fn(request) -> bool")
+
+
 def _hooks_check(name: str, snap: dict):
     """What a plug-in registered must not reach into the core's own names or bus, nor into what
     an earlier plug-in registered."""
@@ -468,6 +491,8 @@ def _hooks_check(name: str, snap: dict):
                 or any(("+" in lv or "#" in lv) and lv not in ("+", "#") for lv in t.split("/")) \
                 or _core_topic(t.split("/"), name, snap["devices"]):
             raise ValueError(f"MQTT subscription {t!r}: a valid filter under a topic of the plug-in's own")
+    for e in APP_PAGES[len(snap["lists"]["APP_PAGES"]):]:
+        _app_page_check(e)
     for r in app.router.routes:
         rp = getattr(r, "path", "")
         if r in snap["routes"] or not rp.startswith("/plugins/"):

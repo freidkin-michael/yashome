@@ -87,6 +87,7 @@ const HomePlugins = {
   },
   // each header entry gets a box of its own in its slot ('brand' next to the name, 'conn' before Log out); then Ask
   renderHeader(){
+    if(APP_PAGE) return;                                                     // a page of the app has no header
     this.renderAsk();
     for(const slot of ['brand', 'conn']){
       const host = document.getElementById('plug-' + slot); if(!host) continue;
@@ -198,7 +199,7 @@ const Home = {
   newRule: preset => openRuleBuilder(null, preset),   // the rule window; {trigger: '<type>', gesture} starts it on a plug-in's trigger
   watchRules: f => { RULE_WATCH.add(f); return () => RULE_WATCH.delete(f); },   // f() after a rule changed; returns the unwatch
   help: {entries: () => helpEntries(), marks: () => helpMarks().map(m => m.e.id),         // the list; what the screen has hints for (ui_sweep)
-    pop: id => { const m = helpMarks().find(k => k.e.id === id); if(m) helpPop(m.ctl, m.e); return !!m; }},
+    pop: id => { const m = !APP_PAGE && helpMarks().find(k => k.e.id === id); if(m) helpPop(m.ctl, m.e); return !!m; }},
 };
 // every text the core translates somewhere: a plug-in may add words, never re-word these
 const CORE_WORDS = new Set(Object.values(I18N).flatMap(t => Object.keys(t)));

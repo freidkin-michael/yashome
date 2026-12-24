@@ -101,6 +101,11 @@
                   android:exported="false"
                   android:launchMode="singleTop"
                   android:label="@string/problems_title" />
+        <!-- A plug-in's page of the dashboard (the menu): rotation and light / dark keep it, the keyboard does not cover its fields -->
+        <activity android:name=".PageActivity"
+                  android:exported="false"
+                  android:windowSoftInputMode="adjustResize"
+                  android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode" />
         <activity android:name=".AskActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".DeviceWidgetConfig" android:exported="true" android:theme="@style/Theme.Yash">
             <intent-filter>

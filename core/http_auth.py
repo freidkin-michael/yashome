@@ -74,6 +74,24 @@ def is_admin_request(request) -> bool:
     return False
 
 
+def app_pages(request) -> list:
+    """The APP_PAGES this caller may open: [{id, label, icon}], in load order, an id once. A page counts when its
+    route exists, the gate admits this key to it, and the page's own allow(request) is True. A hint for a menu:
+    every request of the page is judged again."""
+    out: list = []
+    for e in list(APP_PAGES) if not RESTRICTED else ():
+        if any(p["id"] == e["id"] for p in out):
+            continue
+        scope = {"type": "http", "path": e["route"], "root_path": "", "method": "GET", "headers": [], "query_string": b""}
+        try:
+            if (_matched_route(scope) is not None and _token_ok(request.headers, None, "GET", e["route"])
+                    and e["allow"](request) is True):
+                out.append({k: e[k] for k in ("id", "label", "icon")})
+        except Exception:                             # noqa: BLE001  a failing check offers nothing
+            log.exception("[auth] an APP_PAGES check failed: that page is not offered")
+    return out
+
+
 def restricted_role(headers, query=None, method: str = "", path: str = "") -> "str | None":
     """Demo mode: "view" or "control" for the demo session whose token this request carries, else None."""
     tok = request_token(headers, query or {})
@@ -251,6 +269,42 @@ async def _require_token(request, call_next):
     return _refuse(401, "token required")
 
 
+_WS_KEY = "yash.key."          # a WebSocket subprotocol item that carries the caller's key, base64url without padding
+
+
+def _ws_key(coded: str) -> str:
+    """The key in the coded part of such an item: printable ASCII without spaces, else ''."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,1024}", coded):
+        return ""
+    try:
+        key = base64.urlsafe_b64decode(coded + "=" * (-len(coded) % 4)).decode("ascii")
+    except ValueError:                               # binascii.Error and UnicodeDecodeError are both one
+        return ""
+    return key if re.fullmatch(r"[!-~]+", key) else ""
+
+
+def _ws_key_scope(scope):
+    """A page of the app cannot set a header on a WebSocket, and an address is logged: its key comes as a subprotocol
+    item. -> a copy of the scope without the item (it is never echoed) and with the key as a Bearer header, unless
+    the request has a key header of its own. Without such an item: the very same scope. Never for HTTP."""
+    if scope["type"] != "websocket":
+        return scope
+    old = scope.get("headers") or []
+    items = [x.strip() for k, v in old if k.lower() == b"sec-websocket-protocol" for x in v.decode("latin-1").split(",")]
+    protos = list(scope.get("subprotocols") or [])
+    coded = next((x[len(_WS_KEY):] for x in items + protos if x.startswith(_WS_KEY)), None)
+    if coded is None:
+        return scope
+    rest = [x for x in items if x and not x.startswith(_WS_KEY)]
+    headers = [(k, v) for k, v in old if k.lower() != b"sec-websocket-protocol"]
+    if rest:
+        headers.append((b"sec-websocket-protocol", ", ".join(rest).encode("latin-1")))
+    key = _ws_key(coded)
+    if key and not any(k.lower() in (b"authorization", b"x-token") for k, _v in headers):
+        headers.append((b"authorization", b"Bearer " + key.encode("ascii")))
+    return {**scope, "headers": headers, "subprotocols": [x for x in protos if not x.startswith(_WS_KEY)]}
+
+
 class _WsTokenGuard:
     """The http middleware above never sees a WebSocket: this gives every WebSocket route (a
     plug-in's too, not only /ws) the same token and Origin check before its handler runs."""
@@ -259,6 +313,7 @@ class _WsTokenGuard:
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "websocket":
+            scope = _ws_key_scope(scope)
             ws = WebSocket(scope, receive, send)
             if RESTRICTED and _restricted_refusal("WS", scope, ws.headers, ws.query_params):
                 await ws.close(code=4403)

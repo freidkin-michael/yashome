@@ -1,5 +1,6 @@
 """family: a phone token admits only that phone's rights, in REST and in /ws; only the dashboard pairs,
 revokes, rings and sets rights; the app download is open; the bridge account never writes the core's bus."""
+import base64
 import hashlib
 import json
 import time
@@ -13,6 +14,7 @@ import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 import app as core
 
@@ -1559,6 +1561,140 @@ def test_display_options_are_settings(monkeypatch):
     r = c.put("/api/family/settings", headers=HOUSE, json={"pretty_names": False, "call_answer": False}).json()
     assert r["pretty_names"] is False and r["call_answer"] is False
     assert c.put("/api/family/settings", headers=HOUSE, json={"call_answer": True}).json()["pretty_names"] is False
+
+
+def _page(id, label="A page", icon="chart", route="/api/devices", allow=lambda request: True):
+    return {"id": id, "label": label, "icon": icon, "route": route, "allow": allow}
+
+
+@pytest.fixture
+def pages(monkeypatch):
+    """core.APP_PAGES of the test alone, and the plug-in's settings empty (never saved)."""
+    monkeypatch.setattr(core, "APP_PAGES", [])
+    monkeypatch.setattr(me, "_settings", {})
+    monkeypatch.setattr(core, "save_settings", lambda: None)
+    return core.APP_PAGES
+
+
+def _ui_of(tok, lang="en"):
+    r = TestClient(core.app).get("/api/family/me/ui", params={"lang": lang}, headers=_phone(tok))
+    assert r.status_code == 200, r.text
+    return r
+
+
+def test_a_phone_is_offered_only_the_pages_its_rights_open(phones, pages):
+    """The gate of the page's route and the page's own allow, both for this key; a page refused is not even named."""
+    pages += [_page("open", "Open page"), _page("rules", "Rules page", route="/api/rules"),
+              _page("chief", "Chief page", allow=core.is_admin_request)]
+    ids = lambda tok: [p["id"] for p in _ui_of(tok).json().get("pages", [])]
+    kid = _ui_of(PHONE)
+    assert kid.json()["pages"] == [{"id": "open", "label": "Open page", "icon": "chart"}]
+    assert not any(x in kid.text for x in ("Rules page", "Chief page", "chief", "/api/rules"))
+    adult = _ui_of(FULL)
+    assert [p["id"] for p in adult.json()["pages"]] == ["open", "rules"] and "hief" not in adult.text
+    _make_admin()
+    assert ids(FULL) == ["open", "rules", "chief"]
+    _make_admin(on=False)                                        # the next request already hears of the change
+    assert ids(FULL) == ["open", "rules"]
+    r = TestClient(core.app).put("/api/family/adult/rights", headers=HOUSE, json={"full": False, "devices": {phones["seen"]: "view"}})
+    assert r.status_code == 200 and ids(FULL) == ["open"]
+    r = TestClient(core.app).get("/api/family/me/ui", headers=_phone("yfd_unknown"))
+    assert r.status_code == 401 and "pages" not in r.text
+
+
+def test_the_list_of_pages_none_one_several_twice_and_a_broken_one(phones, pages, monkeypatch):
+    before = _ui_of(FULL).json()
+    assert "pages" not in before                                 # no plug-in offers one: the answer of today
+    pages.append(_page("one"))
+    got = _ui_of(FULL).json()
+    assert [p["id"] for p in got.pop("pages")] == ["one"] and got == before
+
+    def broken(request):
+        raise RuntimeError("no")
+    pages += [_page("nowhere", route="/api/no/such/route"), _page("broken", allow=broken), _page("truthy", allow=lambda r: "yes"),
+              _page("two", "Second"), _page("one", "One again"), _page("three")]
+    assert [(p["id"], p["label"]) for p in _ui_of(FULL).json()["pages"]] == [("one", "A page"), ("two", "Second"), ("three", "A page")]
+    pages[:] = [_page("late", "Refused", allow=lambda r: False), _page("late", "Allowed")]
+    assert [p["label"] for p in _ui_of(FULL).json()["pages"]] == ["Allowed"]      # the first allowed entry of an id
+    monkeypatch.setattr(core, "RESTRICTED", True)                                 # the demo offers none
+    assert core.app_pages(type("R", (), {"headers": _phone(FULL)})()) == []
+
+
+def test_a_page_is_named_in_the_apps_language(phones, pages, monkeypatch):
+    pages.append(_page("one", "Aquarium"))
+    words = {"ru": {"Aquarium": "ru:Aquarium"}, "he": {"Aquarium": "he:Aquarium"}}
+    monkeypatch.setattr(me._ui, "_table", lambda lang: words.get(lang, {}))
+    label = lambda lang: _ui_of(FULL, lang).json()["pages"][0]["label"]
+    assert [label(x) for x in ("en", "ru", "he", "iw")] == ["Aquarium", "ru:Aquarium", "he:Aquarium", "he:Aquarium"]
+    monkeypatch.setattr(core, "house_lang", lambda: "ru")
+    assert label("") == label("../x") == "ru:Aquarium"
+
+
+def test_the_pages_in_the_app_are_a_setting_of_the_dashboard(phones, pages):
+    pages.append(_page("one"))
+    c = TestClient(core.app)
+    assert c.get("/api/family/settings", headers=HOUSE).json()["app_pages"] is True
+    assert c.put("/api/family/settings", headers=_phone(FULL), json={"app_pages": False}).status_code == 403
+    assert "pages" in _ui_of(FULL).json()
+    r = c.put("/api/family/settings", headers=HOUSE, json={"app_pages": False}).json()
+    assert r["app_pages"] is False and r["call_answer"] is True and me._settings == {"app_pages": False}
+    assert "pages" not in _ui_of(FULL).json()
+    assert c.put("/api/family/settings", headers=HOUSE, json={"pretty_names": True}).json()["app_pages"] is False
+    assert c.put("/api/family/settings", headers=HOUSE, json={"app_pages": True}).json()["app_pages"] is True
+    assert "pages" in _ui_of(FULL).json()
+
+
+def _ws_item(key):
+    return "yash.key." + base64.urlsafe_b64encode(key.encode()).decode().rstrip("=")
+
+
+def _ws_close(c, url="/ws", **kw):
+    """The code a refused WebSocket closes with."""
+    with pytest.raises(WebSocketDisconnect) as e:
+        with c.websocket_connect(url, **kw) as ws:
+            ws.receive_text()
+    return e.value.code
+
+
+def test_a_page_of_the_app_carries_its_key_in_the_websocket_subprotocol(phones):
+    c = TestClient(core.app)
+    want = {phones["seen"], phones["ctl"]}
+    with c.websocket_connect("/ws", subprotocols=["yash", _ws_item(PHONE)]) as ws:
+        assert ws.accepted_subprotocol == "yash"                                  # never the item with the key
+        assert set(json.loads(ws.receive_text())) - {"_meta"} == want
+    with c.websocket_connect("/ws", subprotocols=[_ws_item(PHONE)]) as ws:         # yash not offered: not answered
+        assert ws.accepted_subprotocol is None
+    with c.websocket_connect("/ws", subprotocols=["yash", _ws_item(FULL)]) as ws:
+        assert set(core.DEVICES) <= set(json.loads(ws.receive_text()))
+    for bad in (_ws_item("yfd_unknown"), "yash.key.", "yash.key.a", "yash.key.!!!!", _ws_item(PHONE + " x"), _ws_item("\u00e9" * 8),
+                _ws_item("x" * 300), "yash.key." + "A" * 1025):
+        assert _ws_close(c, subprotocols=["yash", bad]) == 4401, bad[:40]
+    assert _ws_close(c, subprotocols=["yash", _ws_item(FULL)], headers=_phone("yfd_unknown")) == 4401      # a header wins
+    with c.websocket_connect("/ws", subprotocols=["yash", _ws_item("yfd_unknown")], headers=_phone(PHONE)) as ws:
+        assert set(json.loads(ws.receive_text())) - {"_meta"} == want
+    with c.websocket_connect("/ws?token=" + PHONE) as ws:                          # the clients of today
+        assert ws.accepted_subprotocol is None and set(json.loads(ws.receive_text())) - {"_meta"} == want
+    with c.websocket_connect("/ws", subprotocols=["other"], headers=_phone(PHONE)) as ws:
+        assert ws.accepted_subprotocol is None
+
+
+def test_the_key_item_leaves_the_scope_and_a_scope_without_one_is_untouched():
+    plain = {"type": "websocket", "headers": [(b"sec-websocket-protocol", b"a, b")], "subprotocols": ["a", "b"]}
+    assert core._ws_key_scope(plain) is plain
+    item = _ws_item(PHONE)
+    http = {"type": "http", "headers": [(b"sec-websocket-protocol", item.encode())]}
+    assert core._ws_key_scope(http) is http
+    scope = {"type": "websocket", "headers": [(b"host", b"x"), (b"sec-websocket-protocol", f"yash, {item}".encode())], "subprotocols": ["yash", item]}
+    got = core._ws_key_scope(scope)
+    assert got["subprotocols"] == ["yash"] and item in scope["subprotocols"]
+    assert got["headers"] == [(b"host", b"x"), (b"sec-websocket-protocol", b"yash"), (b"authorization", b"Bearer " + PHONE.encode())]
+
+
+def test_an_http_request_never_takes_its_key_from_the_websocket_header(phones):
+    c = TestClient(core.app)
+    for key in (PHONE, FULL, os.environ["DASHBOARD_TOKEN"]):
+        r = c.get("/api/devices", headers={"Sec-WebSocket-Protocol": "yash, " + _ws_item(key)})
+        assert r.status_code == 401, r.text
 
 
 def test_names_and_call_answers_in_words():

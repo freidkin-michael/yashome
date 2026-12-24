@@ -197,6 +197,10 @@
     <string name="tile_off">Выкл</string>
     <string name="tile_offline">Не отвечает</string>
     <string name="close">Закрыть</string>
+    <string name="page_unreached">Нет связи с домом. Если вы не дома, включите VPN и попробуйте ещё раз.</string>
+    <string name="page_not_yours">Этому телефону эта страница недоступна</string>
+    <string name="page_no_view">Телефон сейчас не может показать страницу: Android System WebView отсутствует, выключен или обновляется</string>
+    <string name="page_refused">Из этой страницы это открыть нельзя</string>
     <string name="settings_from_dashboard">Поиск комнаты, журнал отладки и язык задаются в дашборде: Настройки, Семья, этот телефон.</string>
     <plurals name="n_devices">
         <item quantity="one">%d устройство</item>

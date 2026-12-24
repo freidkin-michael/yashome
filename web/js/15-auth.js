@@ -4,10 +4,11 @@ const TOKEN_KEY = 'hs_token';
 // ?token=... once (kiosks, screenshots, first visit from a link) and ?tab=... as a deep link;
 // both leave the address bar so they are not bookmarked or shared by accident
 const _qs = new URLSearchParams(location.search);
-if(_qs.get('token')){ localStorage.setItem(TOKEN_KEY, _qs.get('token').trim()); }
-if(_qs.get('tab')){ rememberTab(_qs.get('tab')); }
+// (on a page of the app neither counts, both only leave)
+if(!APP_PAGE && _qs.get('token')){ localStorage.setItem(TOKEN_KEY, _qs.get('token').trim()); }
+if(!APP_PAGE && _qs.get('tab')){ rememberTab(_qs.get('tab')); }
 if(_qs.has('token') || _qs.has('tab') || _qs.has('lang')){ _qs.delete('token'); _qs.delete('tab'); _qs.delete('lang'); history.replaceState(null, '', location.pathname + (_qs.toString() ? '?' + _qs : '') + location.hash); }   // the hash stays: #settings/...
-let TOKEN = localStorage.getItem(TOKEN_KEY) || '';
+let TOKEN = APP_PAGE ? '' : localStorage.getItem(TOKEN_KEY) || '';        // a page of the app never looks at a stored key
 // a one-time sign-in code from a signed-in screen (Settings -> This screen -> Sign-in -> Another browser), typed at the prompt
 async function signinWithCode(code){
   try {
@@ -26,6 +27,7 @@ function authHeaders(h){ return Object.assign({}, h || {}, TOKEN ? {'Authorizati
 function withToken(url){ return url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN); }
 // The front door: a card with one field for the 6-digit code (or the token) instead of a bare 401
 function askToken(msg){
+  if(APP_PAGE){ appRefused(); return; }              // no way to sign in as someone else there
   if(window.RESTRICTED){ location.replace('/try'); return; }   // the public demo signs in on its own page (the demo plug-in)
   document.body.classList.add('signedout');
   const conn = $('#conn'); if(conn){ conn.textContent = i18n('not signed in'); conn.classList.remove('live'); }
@@ -49,6 +51,7 @@ function askToken(msg){
   inp.focus();
 }
 function logout(){
+  if(APP_PAGE) return;
   const guest = TOKEN.startsWith('yg_');
   localStorage.removeItem(TOKEN_KEY); TOKEN = '';
   if(!guest){ location.reload(); return; }
@@ -66,7 +69,7 @@ async function api(path, opts){
   const r = await fetch(path, opts);
   if(r.status === 401){
     // only forget the token this request carried, never one typed in meanwhile
-    if(localStorage.getItem(TOKEN_KEY) === sent) localStorage.removeItem(TOKEN_KEY);
+    if(!APP_PAGE && localStorage.getItem(TOKEN_KEY) === sent) localStorage.removeItem(TOKEN_KEY);
     if(!_tokenAsked){ _tokenAsked = true; askToken(sent ? i18n('Token rejected \u2014 enter it again') : ''); }
     throw new Error('401');
   }
